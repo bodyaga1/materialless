@@ -365,22 +365,45 @@ public class PluginSettingsActivity extends BasePreferencesActivity implements N
     }
 
     private void scrollToTargetSetting() {
-        if (targetSetting == null || listView == null || listView.adapter == null
-                || layoutManager == null) {
+        final String target = targetSetting;
+        final UniversalRecyclerView targetList = listView;
+        final PluginsController.SettingsAdmission admission = settingsAdmission;
+        if (target == null || layoutManager == null) {
             return;
         }
-        for (int i = 0; i < listView.adapter.getItemCount(); i++) {
-            UItem item = listView.adapter.getItem(i);
+        final int position = findTargetSettingPosition(targetList, target, null, admission);
+        if (position == RecyclerView.NO_POSITION) {
+            return;
+        }
+        final int rowId = targetList.adapter.getItem(position).id;
+        layoutManager.scrollToPositionWithOffset(position, AndroidUtilities.dp(48));
+        RecyclerListView.IntReturnCallback resolve = () -> findTargetSettingPosition(targetList, target, rowId, admission);
+        AndroidUtilities.runOnUIThread(() -> {
+            int current = resolve.run();
+            if (current == RecyclerView.NO_POSITION) return;
+            if (current != position && layoutManager != null) {
+                layoutManager.scrollToPositionWithOffset(current, AndroidUtilities.dp(48));
+            }
+            targetList.highlightRow(resolve);
+        }, 200);
+        targetSetting = null;
+    }
+
+    private int findTargetSettingPosition(UniversalRecyclerView targetList, String target, Integer rowId,
+                                          PluginsController.SettingsAdmission admission) {
+        if (isFinished || targetList == null || listView != targetList || targetList.adapter == null
+                || settingsAdmission != admission) {
+            return RecyclerView.NO_POSITION;
+        }
+        for (int i = 0; i < targetList.adapter.getItemCount(); i++) {
+            UItem item = targetList.adapter.getItem(i);
             JSONObject row = rowOf(item);
-            if (row != null && (targetSetting.equals(optNonEmpty(row, "key"))
-                    || targetSetting.equals(optNonEmpty(row, "link_alias")))) {
-                final int position = i;
-                layoutManager.scrollToPositionWithOffset(position, AndroidUtilities.dp(48));
-                AndroidUtilities.runOnUIThread(() -> listView.highlightRow(() -> position), 200);
-                targetSetting = null;
-                return;
+            if (row != null && (rowId == null || item.id == rowId)
+                    && (target.equals(optNonEmpty(row, "key")) || target.equals(optNonEmpty(row, "link_alias")))) {
+                return i;
             }
         }
+        return RecyclerView.NO_POSITION;
     }
 
     /**

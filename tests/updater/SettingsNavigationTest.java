@@ -1,5 +1,6 @@
 import java.util.*;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import org.telegram.messenger.R;
 import org.telegram.ui.Components.AlertsCreator;
@@ -11,20 +12,20 @@ public class SettingsNavigationTest {
     static class BaseNekoSettingsActivity extends Fragment {
         static final int TYPE_SHADOW=1, TYPE_HEADER=4, TYPE_CHECK=3, TYPE_DETAIL_SETTINGS=6;
         final Map<String,Integer> rowMap = new HashMap<>();
-        final HashMap<Integer,String> searchRows = new HashMap<>();
+        final HashMap<Integer,String> rowMapReverse = new HashMap<>();
         int rowCount;
         Fragment opened;
         Adapter listAdapter = new Adapter();
-        void updateRows() { rowCount=0; rowMap.clear(); searchRows.clear(); }
+        protected void updateRows() { rowCount=0; rowMap.clear(); rowMapReverse.clear(); }
         int addRow() { return rowCount++; }
         int addRow(String key) {
             int row = rowCount++;
             rowMap.put(key, row);
-            searchRows.put(row, key);
+            rowMapReverse.put(row, key);
             return row;
         }
-        public HashMap<Integer,String> getSearchRows() { return searchRows; }
-        void buildRowsForSearch() { updateRows(); }
+        public String getSearchRowTitle(String key) { return null; }
+        // PRODUCTION_SEARCH_ROWS
         // PRODUCTION_RESOLVE_KEY
         void presentFragment(Fragment target) { opened=target; }
         Object getParentLayout() { return null; }
@@ -96,7 +97,8 @@ public class SettingsNavigationTest {
         static boolean scrollAppear(){return values.getOrDefault(SCROLL_APPEAR,true);}
         static boolean scrollBlur(){return values.getOrDefault(SCROLL_BLUR,true);}
         static int blur=1; static int scrollBlurStrength(){return blur;}
-        static final String NEXT_CHAT_PREVIEW="next_chat_preview";
+        static final String NEXT_CHAT_PREVIEW="next_chat_preview", ROUND_RECORDER_PANEL="round_recorder_panel";
+        static boolean roundRecorderPanel(){return bool(ROUND_RECORDER_PANEL);}
         static boolean nextChatPreview(){return values.getOrDefault(NEXT_CHAT_PREVIEW, true);}
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
@@ -404,6 +406,46 @@ public class SettingsNavigationTest {
         }
     }
 
+    static void verifyFirstVisit() {
+        MateriallessSettingsActivity screen = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
+        screen.updateRows();
+        expect(screen.rowMap.containsKey("floatingDockSettings"), "navigation must be discoverable without expanding advanced groups");
+        expect(!screen.rowMap.containsKey("animationStudio") && !screen.rowMap.containsKey("inputPlate")
+                && !screen.rowMap.containsKey("splashSpeed"), "advanced appearance groups must start collapsed");
+        var preferences = new HashMap<>(BuiltInFeatures.values);
+        screen.buildRowsForSearch();
+        for (String key : List.of("animationStudio", "inputPlate", "splashSpeed")) {
+            expect(!screen.rowMap.containsKey(key), "building the search index opened the collapsed UI: " + key);
+            expect(screen.getSearchRows().containsValue(key), "collapsed row disappeared from search: " + key);
+            expect(screen.getSearchRowTitle(key) != null, "collapsed search row lost its localized title: " + key);
+            MateriallessSettingsActivity deepLink = MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
+            expect(deepLink.page == MateriallessSettingsActivity.PAGE_INTERFACE && deepLink.resolveRowKey(key) != null,
+                    "deep link did not open the correct collapsed group: " + key);
+        }
+        var motion = screen.rows.stream().filter(r -> "Customize animations".equals(r.title)).findFirst().orElseThrow();
+        expect(motion.subtitle.startsWith("Expand"), "collapsed state is not explained");
+        motion.action.run();
+        expect(screen.rowMap.containsKey("animationStudio") && !screen.rowMap.containsKey("inputPlate"),
+                "expanding motion must not expand surface controls");
+        motion = screen.rows.stream().filter(r -> "Customize animations".equals(r.title)).findFirst().orElseThrow();
+        expect(motion.subtitle.startsWith("Collapse"), "expanded state is not explained");
+        screen.buildRowsForSearch();
+        expect(screen.rowMap.containsKey("animationStudio") && !screen.rowMap.containsKey("inputPlate"),
+                "indexing must preserve an already expanded group");
+        motion.action.run();
+        expect(!screen.rowMap.containsKey("animationStudio"), "collapse did not hide motion options");
+        expect(preferences.equals(BuiltInFeatures.values), "group navigation modified a persistent preference");
+    }
+
+    static void expandAllAppearance(MateriallessSettingsActivity screen) {
+        screen.buildRowsForSearch();
+        for (String key : List.of("animationStudio", "inputPlate", "splashSpeed")) {
+            if (screen.getSearchRows().containsValue(key)) {
+                expect(screen.expandGroupFor(key), "cannot expand available group: " + key);
+            }
+        }
+    }
+
     static void verifyAppearanceGroups() {
         for (int page = MateriallessSettingsActivity.PAGE_MAIN; page <= MateriallessSettingsActivity.PAGE_LOCAL_PREMIUM; page++) {
             verifySectionPalette(new MateriallessSettingsActivity(page));
@@ -422,6 +464,7 @@ public class SettingsNavigationTest {
                             ChatCardStyle.setEnabled(cards);
                             MateriallessSettingsActivity screen = new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE);
                             screen.updateRows();
+                            expandAllAppearance(screen);
                             screen.verifyRows();
                             verifySectionPalette(screen);
                             ArrayList<String> actual = new ArrayList<>();
@@ -436,6 +479,10 @@ public class SettingsNavigationTest {
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.add("profileStudio");
                                 expected.add("profilePublicDesign");
+                                expected.addAll(List.of("@Navigation and settings", "floatingDock", "floatingDockSettings", "dialogsSearchLeft", "dialogsDockSearchOnly", "dialogsGhostButton",
+                                        "materialSettingsListSwitch", "materialSettingsList"));
+                                if (expressive) expected.add("hideUnusedSettings");
+                                expected.add("hideShortcuts");
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
@@ -443,10 +490,7 @@ public class SettingsNavigationTest {
                                         "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
                                         "separateMediaActions", "chatCards"));
                                 if (cards) expected.add("chatBackdrop");
-                                expected.addAll(List.of("@Navigation and settings", "dialogsSearchLeft", "dialogsDockSearchOnly", "dialogsGhostButton",
-                                        "floatingDock", "floatingDockSettings", "materialSettingsListSwitch", "materialSettingsList"));
-                                if (expressive) expected.add("hideUnusedSettings");
-                                expected.addAll(List.of("hideShortcuts", "@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
+                                expected.addAll(List.of("@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
                                         "newYearHat", "hatTilt", "selectionGarland"));
                                 if (AppearanceConfig.md3Player()) expected.addAll(List.of("@Music", "musicPlayerStyle"));
                             }
@@ -492,6 +536,7 @@ public class SettingsNavigationTest {
     }
 
     public static void main(String[] args) {
+        verifyFirstVisit();
         verifyAppearanceGroups();
         BadgesAdminActivity.owner=false;
         expect(MateriallessSettingsActivity.forRow("BADGES").resolveRowKey("BADGES") == null,
@@ -504,7 +549,7 @@ public class SettingsNavigationTest {
         Fragment setup = root.open("onboarding");
         expect(setup instanceof SetupWizard && ((SetupWizard) setup).fromSettings,
                 "setup wizard remains available from settings in manual mode");
-        MateriallessSettingsActivity appearance=(MateriallessSettingsActivity)root.open("interface");appearance.updateRows();appearance.verifyRows();
+        MateriallessSettingsActivity appearance=(MateriallessSettingsActivity)root.open("interface");appearance.updateRows();expandAllAppearance(appearance);appearance.verifyRows();
         MateriallessSettingsActivity chats=(MateriallessSettingsActivity)root.open("messages");chats.updateRows();chats.verifyRows();
         expect(!chats.rowMap.containsKey("localPremiumReactions"), "reactions moved out of chat settings");
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");

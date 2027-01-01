@@ -1,6 +1,9 @@
 package app.exteraless.chats;
 
+import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -9,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
 import android.util.Pair;
+import android.view.View;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -19,26 +23,128 @@ import org.telegram.messenger.MediaController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.SharedConfig;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ChatActivity;
+import org.telegram.ui.BubbleActivity;
+import org.telegram.ui.LaunchActivity;
+import org.telegram.ui.ActionBar.INavigationLayout;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.ChatAttachAlert;
 import org.telegram.ui.Components.ChatAttachAlertPhotoLayout;
+import org.telegram.ui.iv.ChatAttachAlertRichLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.WeakHashMap;
 
 public final class AttachMediaPicker {
+
+    private static final int REQUEST_FIRST = 32000;
+    private static final int REQUEST_LAST = 32699;
+    private static int nextRequestCode = REQUEST_FIRST;
+    private static int issuedRequests;
+    private static final HashMap<Integer, PickerOrigin> pendingRequests = new HashMap<>();
+    private static final WeakHashMap<ChatActivity, PickerOrigin> pendingResults = new WeakHashMap<>();
+
+    private static final class PickerOrigin {
+        final WeakReference<ChatActivity> fragment;
+        final WeakReference<Activity> activity;
+        final WeakReference<INavigationLayout> navigation;
+        final int account;
+        final UserConfig.AccountSession session;
+        final long dialog, topic;
+
+        PickerOrigin(ChatActivity chat) {
+            fragment = new WeakReference<>(chat);
+            activity = new WeakReference<>(chat.getParentActivity());
+            navigation = new WeakReference<>(chat.getParentLayout());
+            account = chat.getCurrentAccount();
+            session = chat.getUserConfig().getAccountSession();
+            dialog = chat.getDialogId();
+            topic = chat.getTopicId();
+        }
+
+        ChatActivity currentFragment() {
+            ChatActivity chat = fragment.get();
+            Activity host = activity.get();
+            INavigationLayout nav = navigation.get();
+            if (!(host instanceof LaunchActivity || host instanceof BubbleActivity) || host.isFinishing() || host.isDestroyed()
+                    || chat == null || chat.isFinished || chat.isRemovingFromStack() || !chat.isLastFragment()
+                    || chat.getParentActivity() != host || nav == null || chat.getParentLayout() != nav
+                    || nav.getView().getVisibility() != View.VISIBLE || SharedConfig.appLocked || SharedConfig.isWaitingForPasscodeEnter
+                    || chat.getCurrentAccount() != account || !chat.getUserConfig().matchesAccountSession(session)
+                    || chat.getDialogId() != dialog || chat.getTopicId() != topic || isRichTarget(chat)) return null;
+            return chat;
+        }
+    }
+
+    private static boolean isPickerRequest(int code) {
+        return code >= REQUEST_FIRST && code <= REQUEST_LAST;
+    }
+
+    private static int registerRequest(PickerOrigin origin) {
+        ChatActivity chat = origin.currentFragment();
+        if (chat == null || issuedRequests >= REQUEST_LAST - REQUEST_FIRST + 1) return -1;
+        try {
+            SharedPreferences prefs = chat.getParentActivity().getApplicationContext()
+                    .getSharedPreferences("materialless_media_picker", Context.MODE_PRIVATE);
+            if (issuedRequests == 0) {
+                int saved = prefs.getInt("next_request", REQUEST_FIRST);
+                nextRequestCode = isPickerRequest(saved) ? saved : REQUEST_FIRST;
+            }
+            int code = nextRequestCode;
+            int next = code == REQUEST_LAST ? REQUEST_FIRST : code + 1;
+            if (!prefs.edit().putInt("next_request", next).commit()) return -1;
+            issuedRequests++;
+            nextRequestCode = next;
+            pendingRequests.values().removeIf(previous -> previous.fragment.get() == chat);
+            pendingRequests.put(code, origin);
+            pendingResults.put(chat, origin);
+            return code;
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+            return -1;
+        }
+    }
+
+    private static void retire(PickerOrigin origin) {
+        ChatActivity chat = origin.fragment.get();
+        if (chat != null && pendingResults.get(chat) == origin) pendingResults.remove(chat);
+    }
+
+    public static boolean dispatchActivityResult(Activity activity, int code, int resultCode, Intent data) {
+        if (!isPickerRequest(code)) return false;
+        PickerOrigin origin = pendingRequests.get(code);
+        if (origin == null || origin.activity.get() != activity) return true;
+        pendingRequests.remove(code);
+        ChatActivity chat = origin.currentFragment();
+        if (chat != null && pendingResults.get(chat) == origin && resultCode == Activity.RESULT_OK && data != null) {
+            handlePickerResult(origin, chat, data);
+        } else {
+            retire(origin);
+        }
+        return true;
+    }
+
+    public static void onActivityDestroyed(Activity activity) {
+        pendingRequests.values().removeIf(origin -> origin.activity.get() == activity || origin.activity.get() == null);
+        pendingResults.values().removeIf(origin -> origin.activity.get() == activity || origin.activity.get() == null);
+    }
 
     private AttachMediaPicker() {
     }
 
     public static boolean launchPicker(ChatAttachAlert alert) {
-        if (!(alert.baseFragment instanceof ChatActivity)) {
+        if (!(alert.baseFragment instanceof ChatActivity chat) || isRichTarget(chat)) {
             return false;
         }
+        PickerOrigin origin = new PickerOrigin(chat);
+        int requestCode = -1;
         try {
             final Intent videoPickerIntent = new Intent(Intent.ACTION_GET_CONTENT);
             videoPickerIntent.setType("video/*");
@@ -62,8 +168,12 @@ public final class AttachMediaPicker {
             }
             extraIntents.add(videoPickerIntent);
             chooserIntent.putExtra(Intent.EXTRA_INITIAL_INTENTS, extraIntents.toArray(new Intent[0]));
-            alert.baseFragment.startActivityForResult(chooserIntent, 1);
+            requestCode = registerRequest(origin);
+            if (requestCode < 0) return false;
+            alert.baseFragment.startActivityForResult(chooserIntent, requestCode);
         } catch (Exception e) {
+            pendingRequests.remove(requestCode);
+            retire(origin);
             FileLog.e(e);
             return false;
         }
@@ -71,10 +181,12 @@ public final class AttachMediaPicker {
         return true;
     }
 
-    public static boolean handlePickerResult(ChatActivity fragment, Intent data) {
-        if (data == null) {
-            return false;
-        }
+    private static boolean isRichTarget(ChatActivity fragment) {
+        return fragment.chatAttachAlert != null
+                && fragment.chatAttachAlert.getCurrentAttachLayout() instanceof ChatAttachAlertRichLayout;
+    }
+
+    private static void handlePickerResult(PickerOrigin origin, ChatActivity fragment, Intent data) {
         final ArrayList<Uri> uris = new ArrayList<>();
         final ClipData clipData = data.getClipData();
         if (clipData != null) {
@@ -89,7 +201,9 @@ public final class AttachMediaPicker {
             uris.add(data.getData());
         }
         if (uris.isEmpty()) {
-            return false;
+            retire(origin);
+            BulletinFactory.of(fragment).createErrorBulletin(LocaleController.getString(R.string.UnsupportedAttachment)).show();
+            return;
         }
         Utilities.globalQueue.postRunnable(() -> {
             final ArrayList<MediaController.PhotoEntry> entries = new ArrayList<>();
@@ -103,9 +217,24 @@ public final class AttachMediaPicker {
                     FileLog.e(e);
                 }
             }
-            AndroidUtilities.runOnUIThread(() -> presentEntries(fragment, entries));
+            AndroidUtilities.runOnUIThread(() -> {
+                boolean current = pendingResults.get(fragment) == origin && origin.currentFragment() == fragment;
+                retire(origin);
+                if (!current) {
+                    discardEntries(entries);
+                    return;
+                }
+                presentEntries(fragment, entries);
+            });
         });
-        return true;
+    }
+
+    private static void discardEntries(List<MediaController.PhotoEntry> entries) {
+        for (MediaController.PhotoEntry entry : entries) {
+            if (!entry.canDeleteAfter) continue;
+            if (entry.path != null) new File(entry.path).delete();
+            if (entry.thumbPath != null) new File(entry.thumbPath).delete();
+        }
     }
 
     private static MediaController.PhotoEntry buildEntry(Uri uri) {
@@ -145,7 +274,7 @@ public final class AttachMediaPicker {
             height = options.outHeight;
         } catch (Exception ignore) {
         }
-        final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, ChatAttachAlertPhotoLayout.lastImageId--, 0L, path, orientation.first, false, width, height, 0L).setOrientation(orientation);
+        final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, 0, 0L, path, orientation.first, false, width, height, 0L).setOrientation(orientation);
         entry.canDeleteAfter = true;
         return entry;
     }
@@ -183,7 +312,7 @@ public final class AttachMediaPicker {
             FileLog.e(e);
         }
         SharedConfig.saveConfig();
-        final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, ChatAttachAlertPhotoLayout.lastImageId--, 0L, path, 0, true, bitmap.getWidth(), bitmap.getHeight(), 0L);
+        final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, 0, 0L, path, 0, true, bitmap.getWidth(), bitmap.getHeight(), 0L);
         entry.duration = duration;
         entry.thumbPath = cacheFile.getAbsolutePath();
         entry.canDeleteAfter = true;
@@ -192,6 +321,7 @@ public final class AttachMediaPicker {
 
     private static void presentEntries(ChatActivity fragment, List<MediaController.PhotoEntry> entries) {
         if (fragment.getParentActivity() == null) {
+            discardEntries(entries);
             return;
         }
         if (entries.isEmpty()) {
@@ -201,15 +331,20 @@ public final class AttachMediaPicker {
         fragment.createChatAttachView();
         final ChatAttachAlert alert = fragment.chatAttachAlert;
         if (alert == null) {
+            discardEntries(entries);
             return;
         }
         final ChatAttachAlertPhotoLayout layout = alert.getPhotoLayout();
         List<MediaController.PhotoEntry> trimmed = entries;
         if (alert.maxSelectedPhotos >= 0 && alert.maxSelectedPhotos < entries.size()) {
+            discardEntries(entries.subList(alert.maxSelectedPhotos, entries.size()));
             trimmed = entries.subList(0, alert.maxSelectedPhotos);
         }
         if (trimmed.isEmpty()) {
             return;
+        }
+        for (MediaController.PhotoEntry entry : trimmed) {
+            entry.imageId = ChatAttachAlertPhotoLayout.lastImageId--;
         }
         ChatAttachAlertPhotoLayout.mediaFromExternalCamera = true;
         ChatAttachAlertPhotoLayout.openIndex = ChatAttachAlertPhotoLayout.cameraPhotos.size();

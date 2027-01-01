@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.function.Supplier;
 
 import app.exteraless.ai.ui.AiSettingsActivity;
 import app.exteraless.icons.IconPacksActivity;
@@ -566,34 +567,35 @@ public class SettingsHelper {
 
     public static ArrayList<SettingsSearchResult> onCreateSearchArray(Callback callback) {
         ArrayList<SettingsSearchResult> items = new ArrayList<>();
-        ArrayList<BaseNekoXSettingsActivity> fragments = new ArrayList<>();
-        fragments.add(new NekoTranslatorSettingsActivity());
+        ArrayList<Supplier<? extends BaseNekoXSettingsActivity>> fragments = new ArrayList<>();
+        fragments.add(NekoTranslatorSettingsActivity::new);
 
-        ArrayList<BaseNekoSettingsActivity> exteralessFragments = new ArrayList<>();
-        exteralessFragments.add(new OpenExteraGeneralActivity());
-        exteralessFragments.add(new OpenExteraAppearanceActivity());
-        exteralessFragments.add(new OpenExteraChatsActivity());
-        exteralessFragments.add(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_MENUS));
-        exteralessFragments.add(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_MEDIA));
-        exteralessFragments.add(new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_HIDING));
-        exteralessFragments.add(new OpenExteraOtherActivity());
-        exteralessFragments.add(new OpenExteraAyuMomentsActivity());
-        exteralessFragments.add(new PillStackSettingsActivity());
-        exteralessFragments.add(new AiSettingsActivity());
-        exteralessFragments.add(new MateriallessSettingsActivity());
-        exteralessFragments.add(new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE));
-        exteralessFragments.add(new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_CHATS));
-        exteralessFragments.add(new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_NOTIFICATIONS));
-        exteralessFragments.add(new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_LOCAL_PREMIUM));
-        exteralessFragments.add(new MessageMotionSettingsActivity());
-        exteralessFragments.add(new QuickStickersSettingsActivity());
-        exteralessFragments.add(new InAppNotificationsSettingsActivity());
-        exteralessFragments.add(new OpenExteraCloudActivity());
-        exteralessFragments.add(new OpenExteraGlyphActivity());
+        ArrayList<Supplier<? extends BaseNekoSettingsActivity>> exteralessFragments = new ArrayList<>();
+        exteralessFragments.add(OpenExteraGeneralActivity::new);
+        exteralessFragments.add(OpenExteraAppearanceActivity::new);
+        exteralessFragments.add(OpenExteraChatsActivity::new);
+        exteralessFragments.add(() -> new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_MENUS));
+        exteralessFragments.add(() -> new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_MEDIA));
+        exteralessFragments.add(() -> new OpenExteraChatsActivity(OpenExteraChatsActivity.SCREEN_HIDING));
+        exteralessFragments.add(OpenExteraOtherActivity::new);
+        exteralessFragments.add(OpenExteraAyuMomentsActivity::new);
+        exteralessFragments.add(PillStackSettingsActivity::new);
+        exteralessFragments.add(AiSettingsActivity::new);
+        exteralessFragments.add(MateriallessSettingsActivity::new);
+        exteralessFragments.add(() -> new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_INTERFACE));
+        exteralessFragments.add(() -> new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_CHATS));
+        exteralessFragments.add(() -> new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_NOTIFICATIONS));
+        exteralessFragments.add(() -> new MateriallessSettingsActivity(MateriallessSettingsActivity.PAGE_LOCAL_PREMIUM));
+        exteralessFragments.add(MessageMotionSettingsActivity::new);
+        exteralessFragments.add(QuickStickersSettingsActivity::new);
+        exteralessFragments.add(InAppNotificationsSettingsActivity::new);
+        exteralessFragments.add(OpenExteraCloudActivity::new);
+        exteralessFragments.add(OpenExteraGlyphActivity::new);
 
         String e_title = "materialless";
         String m_title = getString(R.string.OpenExtera);
-        for (BaseNekoSettingsActivity fragment : exteralessFragments) {
+        for (Supplier<? extends BaseNekoSettingsActivity> factory : exteralessFragments) {
+            BaseNekoSettingsActivity fragment = factory.get();
             final String section = fragment instanceof MateriallessSettingsActivity
                     || fragment instanceof MessageMotionSettingsActivity || fragment instanceof QuickStickersSettingsActivity
                     || fragment instanceof InAppNotificationsSettingsActivity ? m_title : e_title;
@@ -615,9 +617,9 @@ public class SettingsHelper {
                     continue;
                 }
                 Runnable open = () -> {
-                    fragment.resetFragment();
-                    callback.presentFragment(fragment);
-                    AndroidUtilities.runOnUIThread(() -> fragment.scrollToRow(key, null));
+                    BaseNekoSettingsActivity target = factory.get();
+                    callback.presentFragment(target);
+                    AndroidUtilities.runOnUIThread(() -> target.scrollToRow(key, null));
                 };
                 items.add(new SettingsSearchResult(
                         uid + entry.getKey(), title, section, f_title, drawable, open));
@@ -646,7 +648,8 @@ public class SettingsHelper {
                 }));
 
         String n_title = getString(R.string.Language);
-        for (BaseNekoXSettingsActivity fragment: fragments) {
+        for (Supplier<? extends BaseNekoXSettingsActivity> factory : fragments) {
+            BaseNekoXSettingsActivity fragment = factory.get();
             int uid = fragment.getBaseGuid();
             int drawable = fragment.getDrawable();
             String f_title = fragment.getTitle();
@@ -662,8 +665,9 @@ public class SettingsHelper {
                     continue;
                 }
                 Runnable open = () -> {
-                    callback.presentFragment(fragment);
-                    AndroidUtilities.runOnUIThread(() -> fragment.scrollToRow(key, null));
+                    BaseNekoXSettingsActivity target = factory.get();
+                    callback.presentFragment(target);
+                    AndroidUtilities.runOnUIThread(() -> target.scrollToRow(key, null));
                 };
                 SettingsSearchResult result = new SettingsSearchResult(
                         guid, title, n_title, f_title, drawable, open

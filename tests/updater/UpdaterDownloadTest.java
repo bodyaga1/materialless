@@ -29,7 +29,10 @@ public class UpdaterDownloadTest {
     interface DownloadListener { void onProgress(long done, long total); void onFinished(boolean ok, boolean canceled); }
     static class Request {
         static class Builder {
-            Builder url(String url) { return this; }
+            Builder url(String url) {
+                if (url == null || !url.startsWith("https://")) throw new IllegalArgumentException("Invalid update URL");
+                return this;
+            }
             Builder header(String key, String value) { return this; }
             Request build() { return new Request(); }
         }
@@ -158,7 +161,53 @@ public class UpdaterDownloadTest {
         }
     }
 
+    static void rejectSecondDownload() throws Exception {
+        File cache = Files.createTempDirectory("updater-busy-").toFile();
+        Listener first = new Listener(), second = new Listener();
+        installed = 0;
+        try {
+            Activity activity = new Activity(cache);
+            download(activity, new Release(), first);
+            Call owningCall = download;
+            download(activity, new Release(), second);
+            if (!second.finished || second.success || second.canceled || download != owningCall) {
+                throw new AssertionError("Rejected second download never leaves its busy UI state");
+            }
+            Runnable progress = AndroidUtilities.callbacks.poll(5, TimeUnit.SECONDS);
+            Runnable completion = AndroidUtilities.callbacks.poll(5, TimeUnit.SECONDS);
+            if (progress == null || completion == null) throw new AssertionError("Owning download callback missing");
+            progress.run();completion.run();
+            if (!first.finished || !first.success || installed != 1 || download != null) {
+                throw new AssertionError("Rejecting a second request disturbed the active download");
+            }
+        } finally {
+            new File(cache,"updates/update.apk").delete();new File(cache,"updates").delete();cache.delete();
+        }
+    }
+
+    static void rejectInvalidUrl() throws Exception {
+        File cache = Files.createTempDirectory("updater-invalid-url-").toFile();
+        Listener listener = new Listener();
+        installed = 0;
+        File previous = new File(cache,"updates/previous.apk");
+        previous.getParentFile().mkdir();
+        Files.writeString(previous.toPath(), "previous verified file");
+        try {
+            Release malformed = new Release();
+            malformed.apkUrl = "";
+            download(new Activity(cache), malformed, listener);
+            if (!listener.finished || listener.success || listener.canceled || download != null || installed != 0) {
+                throw new AssertionError("Invalid asset URL was not reported as a failed download");
+            }
+            if (!previous.exists()) throw new AssertionError("Invalid URL erased a previously downloaded APK");
+        } finally {
+            previous.delete();previous.getParentFile().delete();cache.delete();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        rejectInvalidUrl();
+        rejectSecondDownload();
         check(true);
         check(false);
         rejectArchiveOrStale(false, true, false, false);

@@ -1,3 +1,36 @@
+## 1.9.5-beta.2
+
+**Navigation and settings**
+- Reorganized the Materialless settings menu. The setup wizard is near the top, with clearer categories and descriptions for appearance, chats, notifications, transfer and maintenance.
+- Dock settings are easier to find. Advanced animation, surface, launch and decoration options are collapsible; search expands the correct section and highlights the target setting.
+- The default compact menu uses meaningful categories instead of arbitrary groups of three. Custom order, hidden items and saved appearance preferences are preserved.
+- Fixed repeated opening of settings search results by creating fresh screens, including translation settings. The reorder editor measures rows for wrapped text, larger font sizes and RTL while preserving uniform drag slots.
+
+**Native Floating Dock Studio**
+- Replaced the bundled Python editor with a native Java studio. Settings, launcher button editing and opening `.fdock` files all use the same studio and native live preview.
+- Added ten new appearance presets with distinct frames, indicators, surfaces and typography. Personal button order, labels, search placement and action settings remain intact.
+- Preserved custom profiles and styles, history, recent colors and the existing `.fdock` format. Unconfirmed previews do not write live settings.
+- Fixed lost buttons when importing partial presets, inconsistent search placement, clipped labels, oversized icons and inaccurate 40–47 dp previews. Corrected menu and press motion settings, lifecycle refresh and stale actions.
+
+**Appearance and accessibility**
+- Improved legibility of primary and secondary text on generated light/dark palettes, tinted settings cards and destructive sheet actions, preserving colors that already meet contrast requirements.
+- Prevented repeated callbacks when rapidly pressing dismissing action sheets. Text and cards adapt better to narrow displays and larger font sizes.
+
+**Media and mini player**
+- The mini player adapts secondary controls to available width while preserving the title and essential controls; wider windows restore user-selected artwork and actions.
+- Fixed round-video preview polling after an error and stale events from a replaced player.
+- Improved local LRC parsing: global timing offsets apply irrespective of tag order, including BOM and zero-time word synchronization.
+- Media picker results are bound to their originating chat, account and topic. Stale callbacks no longer open another screen or change selection; unused temporary copies are cleaned up. Restored the rich-editor picker route.
+
+**Plugins**
+- Removed three redundant bundled Python plugins whose functions already have native implementations. Third-party plugin SDK, existing installed plugins and backups remain supported.
+- Fixed merging distinct journal events, copying or expanding the wrong row after refresh, delayed settings highlights, and duplicate or late journal exports.
+
+**Updates and stability**
+- Fixed inconsistent automatic update intervals and switching Beta/Stable while downloading: obsolete downloads are canceled and the selected channel is checked again.
+- Full version labels are readable; duplicate download requests terminate correctly, malformed asset URLs and unavailable optional changelogs are handled separately, and metadata requests have a bounded timeout.
+- APK integrity and signing checks are preserved. Android build code 1393. Public Beta 1.9.5-beta.2; Stable 1.9.4 is unchanged.
+
 ## 1.9.5 v1
 
 **New design**

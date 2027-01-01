@@ -21,6 +21,7 @@ public class UpdaterWithdrawnBetaTest {
     private static JSONObject releases, latestStable;
     private static int unexpectedTargets, latestRequests;
     private static boolean failLatest;
+    private static Integer compareAhead;
     private static AutomaticCheck retireAfterList;
 
     static class Build { static String[] SUPPORTED_ABIS = {"arm64-v8a"}; }
@@ -71,6 +72,9 @@ public class UpdaterWithdrawnBetaTest {
             if (failLatest) throw new IllegalStateException("latest Stable offline");
             return latestStable;
         }
+        if (url.contains("/compare/") && compareAhead != null) {
+            return new JSONObject().put("ahead_by", compareAhead);
+        }
         throw new AssertionError("Unexpected network request: " + url);
     }
 
@@ -99,6 +103,7 @@ public class UpdaterWithdrawnBetaTest {
         unexpectedTargets = latestRequests = 0;
         latestStable = null;
         failLatest = false;
+        compareAhead = null;
         retireAfterList = null;
     }
 
@@ -180,6 +185,36 @@ public class UpdaterWithdrawnBetaTest {
             throw new AssertionError("Retired automatic lookup issued another request");
     }
 
+    private static void verifyClosedBetaUpgrade() throws Exception {
+        // Public Stable 1.9.4 (1391), public Beta 1.9.5-beta.1 (1392), and
+        // closed CI-only build 1.9.5-beta.1-closed.1 (1392) built on its descendant.
+        String closed = "1.9.5-beta.1-closed.1-998f838";
+        JSONObject publicStable = release("v1.9.4", STABLE, false, 1391, "2026-12-30T19:13:36Z");
+        JSONObject publicBeta = release("1.9.5-beta.1", "af1c800fffe0a71b6b239e32f2540d64435f6fb0", true,
+                1392, "2026-12-31T13:12:58Z");
+        fixture(closed, "998f838c8a8c068c67dcce4256df938492f6da2d", publicBeta, publicStable);
+        BuildConfig.VERSION_CODE = 1392;
+        compareAhead = 0;
+        expect(false, null); // Stable is not an installable downgrade.
+        if (!Boolean.FALSE.equals(newer(expect(true, "1.9.5-beta.1"), true))) {
+            throw new AssertionError("Closed Beta was offered its public ancestor again");
+        }
+        JSONObject nextBeta = release("1.9.5-beta.2", NEXT, true, 1393, "2027-01-01T10:00:00Z");
+        fixture(closed, "998f838c8a8c068c67dcce4256df938492f6da2d", nextBeta, publicBeta, publicStable);
+        BuildConfig.VERSION_CODE = 1392;
+        expect(false, null);
+        if (!Boolean.TRUE.equals(newer(expect(true, "1.9.5-beta.2"), true))) {
+            throw new AssertionError("Closed Beta cannot migrate to the next public Beta");
+        }
+        JSONObject nextStable = release("v1.9.5", STABLE, false, 1394, "2027-01-01T11:00:00Z");
+        fixture(closed, "998f838c8a8c068c67dcce4256df938492f6da2d", nextStable, nextBeta, publicBeta, publicStable);
+        BuildConfig.VERSION_CODE = 1392;
+        if (!Boolean.TRUE.equals(newer(expect(false, "v1.9.5"), false))
+                || !Boolean.TRUE.equals(newer(expect(true, "v1.9.5"), true))) {
+            throw new AssertionError("Closed Beta cannot migrate to the newer public Stable");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
             // Actual release sets before the corrected 1.9.3 candidate is published.
@@ -210,6 +245,7 @@ public class UpdaterWithdrawnBetaTest {
         expect(false, "v1.9.3");
         expect(true, "v1.9.3");
         verifyRetainedBetaHistory();
+        verifyClosedBetaUpgrade();
         System.out.println("Updater withdrawn Beta and retained history checks passed");
     }
 }

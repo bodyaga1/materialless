@@ -126,6 +126,40 @@ public class UpdaterAutomaticChannelTest {
     }
 
     public static void main(String[] args) throws Exception {
+        // A legacy Off selection must agree with the Expressive update screen's
+        // interval chips. Explicitly choosing a positive interval there must
+        // resume periodic checks, even if it equals the remembered interval.
+        reset(false);
+        setUpdateChannel(UpdateHelper.UPDATE_OFF, false);
+        expect(autoHours()==0, "native interval UI reports periodic checks while channel is Off");
+        check(false);refreshAvailable(null);noRequest();
+        setAutoHours(6);
+        expect(autoHours()==6&&NaConfig.INSTANCE.getAutoUpdateChannel().Int()!=UpdateHelper.UPDATE_OFF,
+                "time interval did not re-enable automatic checking");
+        check(false);request(false);response().run();
+        expect(available()!=null&&!available().beta&&offers.get()==1,
+                "automatic checking did not restart on the selected Stable channel");
+
+        // Off is a separate legacy policy, not a destructive interval migration:
+        // reopening the old channel selector should restore the saved interval.
+        reset(true);
+        setAutoHours(12);
+        setUpdateChannel(UpdateHelper.UPDATE_OFF, false);
+        expect(autoHours()==0, "Off did not override remembered interval");
+        setAutoHours(0); // selecting the already-visible Off chip is a no-op
+        setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, true);
+        expect(autoHours()==12, "legacy Off destroyed the remembered interval");
+
+        // Beta opt-in can be selected independently of periodic polling. Restore
+        // that choice when the native interval explicitly turns polling back on.
+        reset(false);
+        setUpdateChannel(UpdateHelper.UPDATE_OFF, false);
+        setBetaUpdates(true);
+        setAutoHours(1);
+        expect(autoHours()==1&&betaUpdates(),"positive interval lost explicitly selected Beta policy");
+        check(false);request(true);response().run();
+        expect(available()!=null&&available().beta&&offers.get()==1,"re-enabled interval queried wrong channel");
+
         // A user choosing an enabled channel is an immediate, explicit
         // check even when periodic background polling is disabled.
         reset(false);setAutoHours(0);

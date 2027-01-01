@@ -3,7 +3,6 @@ package app.exteraless.plugins.ui;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
-import android.text.TextUtils;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -67,14 +66,14 @@ public class PluginActivityLogActivity extends BaseFragment {
     private final String pluginId;
     private UniversalRecyclerView listView;
     private String searchQuery;
-    /**
-     * Развёрнутые строки — по индексу записи в текущем списке.
-     *
-     * Подробность в строку не влезает: путь к файлу, адрес с портом, имя
-     * класса. Обрезать её насовсем — значит спрятать ровно то, ради чего
-     * журнал и открывают, поэтому строка раскрывается по нажатию.
-     */
-    private final Set<Integer> expanded = new HashSet<>();
+    private record EntryKey(long ts, String pluginId, String event, String category,
+                            String detail, boolean allowed, String stack) {
+        EntryKey(PluginAuditJournal.Entry entry) {
+            this(entry.ts, entry.pluginId, entry.event, entry.category, entry.detail, entry.allowed, entry.stack);
+        }
+    }
+
+    private final Set<EntryKey> expanded = new HashSet<>();
 
     public PluginActivityLogActivity(String pluginId) {
         this.pluginId = pluginId;
@@ -154,6 +153,13 @@ public class PluginActivityLogActivity extends BaseFragment {
 
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         List<PluginAuditJournal.Entry> entries = PluginAuditJournal.merged(pluginId);
+        if (!expanded.isEmpty()) {
+            Set<EntryKey> live = new HashSet<>();
+            for (PluginAuditJournal.Entry entry : entries) {
+                live.add(new EntryKey(entry));
+            }
+            expanded.retainAll(live);
+        }
         if (searchQuery != null) {
             fillSearch(items, entries);
             return;
@@ -180,34 +186,8 @@ public class PluginActivityLogActivity extends BaseFragment {
             items.add(UItem.asShadow(getString(R.string.PluginActivityNothing)));
         } else {
             int from = Math.max(0, entries.size() - MAX_ROWS);
-            CharSequence previousTitle = null;
-            int repeats = 0;
-            int lastIndex = -1;
             for (int i = entries.size() - 1; i >= from; i--) {
-                PluginAuditJournal.Entry entry = entries.get(i);
-                CharSequence title = describe(entry);
-                // Разные события могут читаться одной фразой (exec и compile —
-                // оба «собрал код на ходу»). Показывать их двумя одинаковыми
-                // строками незачем.
-                if (previousTitle != null && previousTitle.toString().equals(title.toString())
-                        && !expanded.contains(i + 1)) {
-                    repeats += Math.max(1, entry.count);
-                    UItem last = items.get(items.size() - 1);
-                    last.textValue = countAndTime(repeats, entry.ts);
-                    continue;
-                }
-                previousTitle = title;
-                repeats = Math.max(1, entry.count);
-                lastIndex = i;
-                UItem row = UItem.asButton(ID_ENTRY_BASE + i, title, countAndTime(repeats, entry.ts));
-                if (!entry.allowed) {
-                    row.red();
-                }
-                items.add(row);
-                if (expanded.contains(i)) {
-                    items.add(UItem.asShadow(fullDetail(entry)));
-                    previousTitle = null;
-                }
+                addEntry(items, entries.get(i), i);
             }
         }
 
@@ -223,20 +203,27 @@ public class PluginActivityLogActivity extends BaseFragment {
             if (!matches(entry)) {
                 continue;
             }
-            UItem row = UItem.asButton(ID_ENTRY_BASE + i, describe(entry), countAndTime(Math.max(1, entry.count), entry.ts));
-            if (!entry.allowed) {
-                row.red();
-            }
-            items.add(row);
-            if (expanded.contains(i)) {
-                items.add(UItem.asShadow(fullDetail(entry)));
-            }
+            addEntry(items, entry, i);
             shown++;
         }
         if (shown == 0) {
             items.add(UItem.asShadow(getString(R.string.NoResult)));
         } else {
             items.add(UItem.asShadow(null));
+        }
+    }
+
+    private void addEntry(ArrayList<UItem> items, PluginAuditJournal.Entry entry, int index) {
+        EntryKey key = new EntryKey(entry);
+        // Presentation text can be identical for distinct events; only journal-provided counts are authoritative.
+        UItem row = UItem.asButton(ID_ENTRY_BASE + index, describe(entry), countAndTime(Math.max(1, entry.count), entry.ts));
+        row.object2 = key;
+        if (!entry.allowed) {
+            row.red();
+        }
+        items.add(row);
+        if (expanded.contains(key)) {
+            items.add(UItem.asShadow(fullDetail(key)));
         }
     }
 
@@ -248,7 +235,7 @@ public class PluginActivityLogActivity extends BaseFragment {
         final List<PluginAuditJournal.Entry> entries = PluginAuditJournal.merged(pluginId);
         final ArrayList<CharSequence> lines = new ArrayList<>(entries.size());
         for (PluginAuditJournal.Entry entry : entries) {
-            lines.add(fullDetail(entry));
+            lines.add(fullDetail(new EntryKey(entry)));
         }
         Plugin plugin = PluginsController.getInstance().getPlugin(pluginId);
         final String title = plugin != null ? plugin.getDisplayName() + " (" + pluginId + ")" : pluginId;
@@ -258,26 +245,39 @@ public class PluginActivityLogActivity extends BaseFragment {
             if (dir != null) {
                 String safeId = pluginId.replaceAll("[^A-Za-z0-9._-]", "_");
                 String stamp = new SimpleDateFormat("yyyy_MM_dd-HH_mm_ss", Locale.US).format(new Date());
-                out = new File(dir, "audit-" + safeId + "-" + stamp + ".log");
-                try (OutputStream stream = new FileOutputStream(out)) {
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(title).append('\n').append('\n');
-                    for (CharSequence line : lines) {
-                        sb.append(line).append('\n').append('\n');
+                try {
+                    out = File.createTempFile("audit-" + safeId + "-" + stamp + "-", ".log", dir);
+                    try (OutputStream stream = new FileOutputStream(out)) {
+                        StringBuilder sb = new StringBuilder();
+                        sb.append(title).append('\n').append('\n');
+                        for (CharSequence line : lines) {
+                            sb.append(line).append('\n').append('\n');
+                        }
+                        stream.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                     }
-                    stream.write(sb.toString().getBytes(StandardCharsets.UTF_8));
                 } catch (Exception e) {
                     org.telegram.messenger.FileLog.e(e);
+                    if (out != null) out.delete();
                     out = null;
                 }
             }
             final File file = out;
             AndroidUtilities.runOnUIThread(() -> {
-                if (file == null) {
-                    BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
+                if (isFinished || isPaused() || isFinishing() || !isLastFragment()
+                        || getParentActivity() != activity || activity.isFinishing() || activity.isDestroyed()) {
+                    if (file != null) org.telegram.messenger.Utilities.globalQueue.postRunnable(file::delete);
                     return;
                 }
-                tw.nekomimi.nekogram.utils.ShareUtil.shareFile(activity, file);
+                if (file != null) {
+                    try {
+                        tw.nekomimi.nekogram.utils.ShareUtil.shareFile(activity, file);
+                        return;
+                    } catch (RuntimeException e) {
+                        org.telegram.messenger.FileLog.e(e);
+                        org.telegram.messenger.Utilities.globalQueue.postRunnable(file::delete);
+                    }
+                }
+                BulletinFactory.of(this).createErrorBulletin(getString(R.string.ErrorOccurred)).show();
             });
         });
     }
@@ -339,9 +339,8 @@ public class PluginActivityLogActivity extends BaseFragment {
         return "…" + tail + suffix;
     }
 
-    /** Время, а при повторах — сколько раз. */
     /** Полный вид записи: событие, подробность целиком и точное время. */
-    private CharSequence fullDetail(PluginAuditJournal.Entry entry) {
+    private CharSequence fullDetail(EntryKey entry) {
         StringBuilder sb = new StringBuilder();
         sb.append(entry.event);
         if (!entry.allowed) {
@@ -358,6 +357,7 @@ public class PluginActivityLogActivity extends BaseFragment {
         return sb.toString();
     }
 
+    /** Время, а при повторах — сколько раз. */
     private CharSequence countAndTime(int count, long ts) {
         String time = LocaleController.getInstance().getFormatterDay().format(new Date(ts));
         if (count > 1) {
@@ -403,15 +403,10 @@ public class PluginActivityLogActivity extends BaseFragment {
     }
 
     private boolean onItemLongClick(UItem item, View view, int position, float x, float y) {
-        if (item.id < ID_ENTRY_BASE) {
+        if (!(item.object2 instanceof EntryKey key)) {
             return false;
         }
-        List<PluginAuditJournal.Entry> entries = PluginAuditJournal.merged(pluginId);
-        int index = item.id - ID_ENTRY_BASE;
-        if (index < 0 || index >= entries.size()) {
-            return false;
-        }
-        AndroidUtilities.addToClipboard(fullDetail(entries.get(index)).toString());
+        AndroidUtilities.addToClipboard(fullDetail(key).toString());
         BulletinFactory.of(this)
                 .createSimpleBulletin(R.raw.copy, getString(R.string.TextCopied))
                 .show();
@@ -419,10 +414,9 @@ public class PluginActivityLogActivity extends BaseFragment {
     }
 
     private void onItemClick(UItem item, View view, int position, float x, float y) {
-        if (item.id >= ID_ENTRY_BASE) {
-            int index = item.id - ID_ENTRY_BASE;
-            if (!expanded.remove(index)) {
-                expanded.add(index);
+        if (item.object2 instanceof EntryKey key) {
+            if (!expanded.remove(key)) {
+                expanded.add(key);
             }
             if (listView != null) {
                 listView.adapter.update(true);
@@ -432,6 +426,7 @@ public class PluginActivityLogActivity extends BaseFragment {
         if (item.id != ID_CLEAR) {
             return;
         }
+        expanded.clear();
         PythonPluginsEngine.getInstance().forgetAudit(pluginId);
         if (listView != null) {
             listView.adapter.update(true);

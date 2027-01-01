@@ -50,17 +50,55 @@ public final class ExpressiveStyle {
         ColorUtils.colorToHSL(accent, seed);
         if (seed[1] < .06f) seed[0] = 25;
         seed[1] = Math.max(.34f, Math.min(.69f, seed[1]));
-        canvas = mix(background, tone(0, dark ? .063f : .972f, .34f), .78f);
+        canvas = mix(background, tone(0, dark ? .063f : .972f, .34f), .78f) | 0xff000000;
         surface = tone(0, dark ? .112f : .923f, .38f);
         hero = tone(0, dark ? .195f : .855f, .94f);
-        primary = tone(0, dark ? .754f : .367f, 1f);
+        primary = readablePrimary();
         text = tone(0, dark ? .931f : .117f, .46f);
-        secondary = mix(text, surface, dark ? .27f : .24f);
+        secondary = readableSecondary();
         outline = mix(canvas, text, .19f);
     }
 
     private int tone(float shift, float lightness, float saturation) {
         return ColorUtils.HSLToColor(new float[]{(seed[0] + shift + 360) % 360, seed[1] * saturation, lightness});
+    }
+
+    private int readablePrimary() {
+        float initial = dark ? .754f : .367f;
+        for (int step = 0; step <= 100; step++) {
+            float lightness = Math.max(0, Math.min(1, initial + step * (dark ? .01f : -.01f)));
+            int candidate = tone(0, lightness, 1f);
+            int tonal = mix(surface, candidate, .09f) | 0xff000000;
+            if (readableOnPalette(candidate, tonal)) return candidate;
+        }
+        return dark ? Color.WHITE : Color.BLACK;
+    }
+
+    private int readableSecondary() {
+        int initial = mix(text, surface, dark ? .27f : .24f) | 0xff000000;
+        int tonal = mix(surface, primary, .09f) | 0xff000000;
+        for (int step = 0; step <= 10; step++) {
+            int candidate = mix(initial, text, step / 10f) | 0xff000000;
+            if (readableOnPalette(candidate, tonal)) return candidate;
+        }
+        return text;
+    }
+
+    /** Resolve muted text against a concrete tinted card without changing the shared palette. */
+    public int secondaryOn(int background) {
+        background |= 0xff000000;
+        for (int step = 0; step <= 10; step++) {
+            int candidate = mix(secondary, text, step / 10f) | 0xff000000;
+            if (ColorUtils.calculateContrast(candidate, background) >= 4.5) return candidate;
+        }
+        return ink(background);
+    }
+
+    private boolean readableOnPalette(int foreground, int tonal) {
+        return ColorUtils.calculateContrast(foreground, canvas) >= 4.5
+                && ColorUtils.calculateContrast(foreground, surface) >= 4.5
+                && ColorUtils.calculateContrast(foreground, hero) >= 4.5
+                && ColorUtils.calculateContrast(foreground, tonal) >= 4.5;
     }
 
     public int pastel(float shift) { return tone(shift, dark ? .76f : .825f, 1f); }
@@ -86,6 +124,18 @@ public final class ExpressiveStyle {
         bg |= 0xff000000;
         if (ColorUtils.calculateContrast(0xff211812, bg) >= 4.5) return 0xff211812;
         return ColorUtils.calculateContrast(Color.WHITE, bg) >= 4.5 ? Color.WHITE : Color.BLACK;
+    }
+
+    /** Preserve a theme's text hue unless it is unreadable on a tinted surface. */
+    public static int readableInk(int preferred, int background) {
+        preferred |= 0xff000000;
+        background |= 0xff000000;
+        int target = ink(background);
+        for (int step = 0; step <= 10; step++) {
+            int candidate = mix(preferred, target, step / 10f) | 0xff000000;
+            if (ColorUtils.calculateContrast(candidate, background) >= 4.5) return candidate;
+        }
+        return target;
     }
 
     public static GradientDrawable shape(int color, int top, int bottom) {
@@ -127,6 +177,10 @@ public final class ExpressiveStyle {
 
     public int settingsAccent(int seed) {
         return pastel(SETTINGS_HUES[Math.floorMod(seed ^ (seed >>> 11), SETTINGS_HUES.length)]);
+    }
+
+    public int settingsCardSurface(int accent) {
+        return mix(surface, accent, dark ? .21f : .34f) | 0xff000000;
     }
 
     public static Drawable settingsBadge(int seed, int color) {

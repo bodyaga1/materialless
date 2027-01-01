@@ -113,7 +113,10 @@ public final class PluginAuditJournal {
         synchronized (ENTRIES) {
             for (Entry entry : ENTRIES) {
                 if (pluginId == null || pluginId.equals(entry.pluginId)) {
-                    out.add(entry);
+                    Entry snapshot = new Entry(entry.ts, entry.pluginId, entry.event, entry.category,
+                            entry.detail, entry.allowed, entry.stack);
+                    snapshot.count = entry.count;
+                    out.add(snapshot);
                 }
             }
         }

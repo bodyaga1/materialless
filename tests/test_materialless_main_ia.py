@@ -51,6 +51,7 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     static final int PAGE_MAIN=0, PAGE_INTERFACE=1, PAGE_CHATS=2, PAGE_NOTIFICATIONS=3, PAGE_LOCAL_PREMIUM=4;
     final int page; int groupIndex=-1, groupStyle;
     final ArrayList<Row> rows = new ArrayList<>();
+    final HashMap<String,String> searchTitles = new HashMap<>();
     Object opened; static String external; static boolean russian;
     MateriallessSettingsActivity(int page) { this.page=page; }
     static String tr(String ru,String en) { return russian ? ru : en; }
@@ -86,8 +87,8 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
     void verifyMain(boolean badges) {
         currentAccount=badges?1:0; addMainRows();
-        String[] expected={"interface","messages","notifications","privacy","general","activeInstallStats","plugins","localPremiumMenu",
-            "onboarding","cloud","other","updates","supporter","collectibleSeals","about","source","channel"};
+        String[] expected={"onboarding","interface","messages","notifications","privacy","general","activeInstallStats","plugins","localPremiumMenu",
+            "cloud","other","updates","supporter","collectibleSeals","about","source","channel"};
         ArrayList<String> keys = new ArrayList<>(); ArrayList<String> headers = new ArrayList<>();
         HashMap<String,Integer> styles = new HashMap<>(); int style=-1;
         for (Row row: rows) {
@@ -100,8 +101,8 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
         }
         expect(keys.equals(Arrays.asList(expected)),"grouped visible route order");
-        expect(headers.equals(Arrays.asList(russian?new String[]{"Оформление и общение","Приватность и сеть","Расширения","Настройка и перенос","О проекте"}:
-            new String[]{"Experience","Privacy and network","Extensions","Setup and transfer","Project"})),"five localized groups");
+        expect(headers.equals(Arrays.asList(russian?new String[]{"Начало и оформление","Приватность и сеть","Расширения","Перенос и обслуживание","О проекте"}:
+            new String[]{"Getting started","Privacy and network","Extensions","Transfer and maintenance","Project"})),"five localized groups");
         expect(new HashSet<>(styles.values()).size()==5,"distinct section accents");
         expect(visible.containsKey("badges")==badges,"badge route keeps current-account authorization");
         expect(((MateriallessSettingsActivity)open("interface")).page==PAGE_INTERFACE,"interface route");

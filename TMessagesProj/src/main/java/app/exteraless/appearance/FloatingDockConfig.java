@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 import tw.nekomimi.nekogram.NekoConfig;
@@ -381,8 +382,7 @@ public final class FloatingDockConfig {
 
     private static String limitLabel(String s) {
         String t = s.trim().replaceAll("\\s+", " ");
-        if (t.length() <= 32) return t;
-        return t.substring(0, Character.isHighSurrogate(t.charAt(31)) ? 31 : 32);
+        return NativeDockStudioState.truncate(t, 32);
     }
 
     public static int toInt(Object value, int def) {
@@ -459,30 +459,44 @@ public final class FloatingDockConfig {
         return out;
     }
 
-    public static List<String> enabledKeys() {
-        ArrayList<String> order = new ArrayList<>();
-        for (String t : splitKeys(str("order"))) {
-            if (BUTTONS.containsKey(t) && !order.contains(t)) {
-                order.add(t);
-            }
+    private static List<String> orderedKeys(String raw) {
+        List<String> order = new ArrayList<>();
+        for (String key : splitKeys(raw)) {
+            if (BUTTONS.containsKey(key) && !order.contains(key)) order.add(key);
         }
-        for (String k : DEFAULT_ORDER) {
-            if (!order.contains(k)) {
-                order.add(k);
-            }
-        }
-        ArrayList<String> keys = new ArrayList<>();
-        for (String k : order) {
-            if (bool("btn_" + k)) {
-                keys.add(k);
-            }
-        }
-        if (num("search_placement") != 0) {
-            keys.remove("search");
-        } else if (!keys.contains("search")) {
-            keys.add("search");
-        }
+        for (String key : DEFAULT_ORDER) if (!order.contains(key)) order.add(key);
+        return order;
+    }
+
+    private static List<String> withSearchPlacement(List<String> keys, int placement) {
+        if (placement != 0) keys.remove("search");
+        else if (!keys.contains("search")) keys.add("search");
         return normalizeKeys(keys);
+    }
+
+    public static List<String> enabledKeys() {
+        List<String> keys = orderedKeys(str("order"));
+        keys.removeIf(key -> !bool("btn_" + key));
+        return withSearchPlacement(keys, num("search_placement"));
+    }
+
+    /** Keep partial button flags, order and search placement consistent before previewing or saving. */
+    static void reconcileButtonGroup(Map<String, Object> changes, String baseOrder,
+                                     Predicate<String> baseEnabled, int basePlacement) {
+        List<String> keys;
+        if (changes.containsKey("order")) {
+            keys = splitKeys((String) changes.get("order"));
+        } else {
+            keys = orderedKeys(baseOrder);
+            keys.removeIf(key -> {
+                Object flag = changes.get("btn_" + key);
+                return !(flag instanceof Boolean ? (Boolean) flag : baseEnabled.test(key));
+            });
+        }
+        int placement = (Integer) changes.getOrDefault("search_placement", basePlacement);
+        keys = withSearchPlacement(keys, placement);
+        changes.put("order", join(keys));
+        for (String key : DEFAULT_ORDER) changes.put("btn_" + key, keys.contains(key));
     }
 
     /** Сохраняет выбранные кнопки и их порядок. */
@@ -573,7 +587,7 @@ public final class FloatingDockConfig {
             JSONObject root = new JSONObject();
             root.put("plugin", "floatingdock");
             root.put("schema", 1);
-            if (name != null && !name.trim().isEmpty()) root.put("name", limitLabel(name));
+            if (name != null && !name.isEmpty()) root.put("name", NativeDockStudioState.name(name));
             root.put("settings", new JSONObject(settings));
             return root.toString(2);
         } catch (JSONException e) {
@@ -659,7 +673,8 @@ public final class FloatingDockConfig {
                 String k = it.next();
                 raw.put(k, settings.get(k));
             }
-            return new Document(limitLabel(root.optString("name", "")), clean(raw));
+            String name = root.optString("name", "");
+            return new Document(name.isEmpty() ? "" : NativeDockStudioState.name(name), clean(raw));
         } catch (JSONException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
@@ -737,8 +752,12 @@ public final class FloatingDockConfig {
                 && !key.equals("order") && !key.equals("long_press") && !key.equals("haptic") && !key.equals("show_badges");
     }
 
-    private static boolean styleKey(String key) {
+    static boolean styleKey(String key) {
         return appearanceKey(key) || key.startsWith("button_color_") || key.startsWith("icon_normal_") || key.startsWith("icon_active_");
+    }
+
+    static Map<String, Object> studioDefaults() {
+        return new LinkedHashMap<>(DEFAULTS);
     }
 
     public static Map<String, Object> snapshot(boolean style) {
@@ -749,7 +768,21 @@ public final class FloatingDockConfig {
             out.put("order", join(enabled));
             for (String key : DEFAULT_ORDER) out.put("btn_" + key, enabled.contains(key));
         }
-        return out;
+        // Old preferences may contain invalid text. Project it to a safe snapshot
+        // without changing preferences or discarding other valid customizations.
+        try {
+            return clean(out);
+        } catch (IllegalArgumentException ignored) {
+            for (Map.Entry<String, Object> entry : out.entrySet()) {
+                String key = entry.getKey();
+                try {
+                    entry.setValue(clean(Collections.singletonMap(key, entry.getValue())).get(key));
+                } catch (IllegalArgumentException invalid) {
+                    entry.setValue(defaultValue(key));
+                }
+            }
+            return clean(out);
+        }
     }
 
     public static final int APPEARANCE = 1, BUTTONS_GROUP = 2, SEARCH = 4, MOTION = 8, ALL = 15;
@@ -772,34 +805,31 @@ public final class FloatingDockConfig {
         return filtered;
     }
 
-    // Each history item stores just the changed keys and their previous typed values.
+    // Legacy native arrays are read only for migration. Studio v1 state is authoritative.
     private static final String UNDO = PREFIX + "undo", REDO = PREFIX + "redo", RECENT = PREFIX + "colors";
 
-    private static JSONArray loadArray(String key) {
+    private static JSONArray legacyArray(String key) {
         SharedPreferences p = prefs();
-        if (p != null) try {
-            return new JSONArray(p.getString(key, "[]"));
-        } catch (JSONException | ClassCastException ignored) { }
-        return new JSONArray();
+        if (p == null) return new JSONArray();
+        try {
+            String raw = p.getString(key, "[]");
+            if (raw.length() > NativeDockStudioState.MAX_STATE) throw new IllegalArgumentException("legacy state too large");
+            org.json.JSONTokener input = new org.json.JSONTokener(raw);
+            JSONArray array = new JSONArray(input);
+            if (input.nextClean() != 0) throw new IllegalArgumentException("invalid legacy state");
+            return array;
+        } catch (JSONException | ClassCastException error) {
+            throw new IllegalArgumentException("invalid legacy state", error);
+        }
     }
 
     public static int historySize(boolean redo) {
-        return loadArray(redo ? REDO : UNDO).length();
+        NativeDockStudioState.History history = NativeDockStudioState.history();
+        return (redo ? history.redo : history.undo).size();
     }
 
     public static void step(boolean redo) {
-        String source = redo ? REDO : UNDO;
-        JSONArray history = loadArray(source);
-        if (history.length() == 0) return;
-        JSONObject last = history.optJSONObject(history.length() - 1);
-        if (last == null) return;
-        history.remove(history.length() - 1);
-        Map<String, Object> values = new LinkedHashMap<>();
-        for (String key : DEFAULTS.keySet()) {
-            Object value = last.opt(key);
-            if (DEFAULTS.get(key).getClass().isInstance(value)) values.put(key, value);
-        }
-        commit(values, redo ? UNDO : REDO, source, history);
+        if (redo) NativeDockStudioState.redo(); else NativeDockStudioState.undo();
     }
 
     public static Map<String, Object> merged(Map<String, Object> values) {
@@ -810,14 +840,10 @@ public final class FloatingDockConfig {
 
     private static Map<String, Object> changesFor(Map<String, Object> values) {
         Map<String, Object> changes = clean(values);
-        if (changes.containsKey("order") || changes.containsKey("search_placement")) {
-            List<String> keys = changes.containsKey("order") ? splitKeys((String) changes.get("order")) : enabledKeys();
-            int placement = changes.containsKey("search_placement") ? (Integer) changes.get("search_placement") : num("search_placement");
-            if (placement != 0) keys.remove("search");
-            else if (!keys.contains("search")) keys.add("search");
-            keys = normalizeKeys(keys);
-            changes.put("order", join(keys));
-            for (String key : DEFAULT_ORDER) changes.put("btn_" + key, keys.contains(key));
+        if (changes.containsKey("order") || changes.containsKey("search_placement")
+                || changes.keySet().stream().anyMatch(key -> key.startsWith("btn_"))) {
+            List<String> enabled = enabledKeys();
+            reconcileButtonGroup(changes, str("order"), enabled::contains, num("search_placement"));
         }
         if (!changes.containsKey("style_preset")) {
             boolean custom = false;
@@ -830,38 +856,45 @@ public final class FloatingDockConfig {
     }
 
     public static void apply(Map<String, Object> values) {
-        commit(changesFor(values), UNDO, REDO, new JSONArray());
+        applyWithHistory(values);
     }
 
-    private static void commit(Map<String, Object> values, String push, String pop, JSONArray remaining) {
+    static boolean applyWithHistory(Map<String, Object> values) {
+        synchronized (NativeDockStudioState.LOCK) {
+            return commit(changesFor(values), null);
+        }
+    }
+
+    static boolean commitHistory(Map<String, Object> values, NativeDockStudioState.History history) {
+        synchronized (NativeDockStudioState.LOCK) {
+            return commit(changesFor(values), history);
+        }
+    }
+
+    private static boolean commit(Map<String, Object> values, NativeDockStudioState.History history) {
         SharedPreferences p = prefs();
-        if (p == null) return;
+        if (p == null) return false;
         SharedPreferences.Editor edit = p.edit();
-        Map<String, Object> previous = new LinkedHashMap<>();
+        boolean changed = false;
         for (Map.Entry<String, Object> e : values.entrySet()) {
             String key = e.getKey();
-            Object before = read(key);
-            if (before.equals(e.getValue())) continue;
-            previous.put(key, before);
+            if (read(key).equals(e.getValue())) continue;
             write(edit, key, e.getValue());
+            changed = true;
         }
-        if (previous.isEmpty()) return;
-        JSONArray stack = loadArray(push);
-        while (stack.length() >= 20) stack.remove(0);
-        stack.put(new JSONObject(previous));
-        edit.putString(push, stack.toString()).putString(pop, remaining.toString()).apply();
+        if (!changed) return false;
+        if (history == null) history = NativeDockStudioState.afterApply();
+        // Stage the live settings and both compatible Studio history representations
+        // in one SharedPreferences transaction before notifying the dock.
+        for (Map.Entry<String, String> entry : NativeDockStudioState.historyState(history).entrySet()) {
+            edit.putString(STUDIO_PREFIX + entry.getKey(), entry.getValue());
+        }
+        edit.apply();
         notifyChanged();
+        return true;
     }
 
-    public static List<String> recentColors() {
-        List<String> colors = new ArrayList<>();
-        JSONArray array = loadArray(RECENT);
-        for (int i = 0; i < array.length() && colors.size() < 12; i++) {
-            String hex = array.optString(i);
-            if (parseHex(hex) != null) colors.add(hex);
-        }
-        return colors;
-    }
+    public static List<String> recentColors() { return NativeDockStudioState.recentColors(); }
 
     public static void saveColor(String key, String hex) {
         if (!COLOR_KEYS.contains(key) || prefs() == null) return;
@@ -869,129 +902,102 @@ public final class FloatingDockConfig {
         Integer color = parseHex(hex);
         if (color == null) throw new IllegalArgumentException("invalid HEX");
         String canonical = String.format(Locale.ROOT, "#%06X", color & 0xffffff);
-        List<String> colors = recentColors();
-        colors.remove(canonical);
-        colors.add(0, canonical);
-        prefs().edit().putString(RECENT, new JSONArray(colors.subList(0, Math.min(12, colors.size()))).toString()).apply();
         set(key, canonical);
+        NativeDockStudioState.rememberColor(canonical);
     }
 
-    /** Local libraries stay outside the .fdock payload and the undo stack. */
+    /** Settings UI adapter keyed by a stable entry id rather than a mutable display name. */
     public static final class Library {
         private final boolean style;
-        private final String key;
-        private final int limit;
-        private final LinkedHashMap<String, Map<String, Object>> entries = new LinkedHashMap<>();
+        private final Map<String, String> ids = new LinkedHashMap<>();
 
         public Library(boolean style) {
             this.style = style;
-            String previousKey = PREFIX + (style ? "styles" : "profiles");
-            key = previousKey + ":native_v2";
-            limit = style ? 24 : 40;
-            SharedPreferences p = prefs();
-            if (p == null) return;
-            if (p.contains(key)) {
-                readEntries(loadArray(key), false);
-                return;
-            }
-            // The former Python Studio had its own library, initially imported from
-            // the old native library. Prefer that newer snapshot (including deletions).
-            // Leave both originals intact; only persist after successfully parsing.
-            String studioKey = STUDIO_PREFIX + (style ? "_dock_styles_v1" : "_dock_profiles_v1");
-            String studio = p.getString(studioKey, null);
-            if (studio != null) {
-                try {
-                    readEntries(new JSONArray(studio), true);
-                    persist();
-                    return;
-                } catch (JSONException | IllegalArgumentException ignored) {
-                    entries.clear();
-                }
-            }
-            readEntries(loadArray(previousKey), false);
-            if (studio == null) persist();
+            refresh();
         }
 
-        private void readEntries(JSONArray list, boolean studio) {
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject entry = list.optJSONObject(i);
-                if (entry == null || entry.optString("name").isEmpty()) continue;
-                try {
-                    JSONObject document = studio
-                            ? new JSONObject(Map.of("plugin", "floatingdock", "schema", 1, "settings", entry.getJSONObject("settings")))
-                            : entry.getJSONObject("data");
-                    Map<String, Object> data = parseJson(document.toString());
-                    if (style) data.keySet().removeIf(k -> !styleKey(k));
-                    if (!data.isEmpty()) {
-                        String name = entry.getString("name");
-                        if (entries.containsKey(name)) name = uniqueName(name);
-                        entries.put(name, Collections.unmodifiableMap(data));
-                    }
-                } catch (JSONException | IllegalArgumentException ignored) {
-                    if (studio) throw new IllegalArgumentException("Invalid Studio library", ignored);
-                }
+        private List<NativeDockStudioState.Entry> entries() {
+            return style ? NativeDockStudioState.styles() : NativeDockStudioState.profiles();
+        }
+
+        private void refresh() {
+            ids.clear();
+            java.util.Set<String> used = new java.util.HashSet<>();
+            for (NativeDockStudioState.Entry entry : entries()) {
+                String display = NativeDockStudioState.uniqueName(entry.name, used);
+                ids.put(display, entry.id);
+                used.add(NativeDockStudioState.fold(display));
             }
         }
 
-        public List<String> names() { return new ArrayList<>(entries.keySet()); }
-        public Map<String, Object> get(String name) { return entries.get(name); }
-        public boolean full() { return entries.size() >= limit; }
+        public List<String> names() { return new ArrayList<>(ids.keySet()); }
+
+        public Map<String, Object> get(String name) {
+            String id = ids.get(name);
+            if (id == null) return null;
+            for (NativeDockStudioState.Entry entry : entries()) if (id.equals(entry.id)) return entry.settings;
+            return null;
+        }
+
+        public boolean full() {
+            return entries().size() >= (style ? NativeDockStudioState.STYLE_LIMIT : NativeDockStudioState.PROFILE_LIMIT);
+        }
 
         public String add(String name, String copyOf) {
-            return store(name, copyOf == null ? snapshot(style) : entries.get(copyOf));
+            synchronized (NativeDockStudioState.LOCK) {
+                if (full()) return null;
+                Map<String, Object> data = copyOf == null ? NativeDockStudioState.current() : get(copyOf);
+                if (data == null) return null;
+                return store(name, data);
+            }
         }
 
         public String importDocument(String name, Map<String, Object> values) {
             if (style) throw new IllegalArgumentException("configuration library required");
-            return store(name, merged(values));
-        }
-
-        private String store(String name, Map<String, Object> data) {
-            if (full() || data == null) return null;
-            String unique = uniqueName(name);
-            entries.put(unique, Collections.unmodifiableMap(data));
-            persist();
-            return unique;
-        }
-
-        public void rename(String oldName, String name) {
-            Map<String, Object> saved = entries.remove(oldName);
-            if (saved == null) return;
-            entries.put(uniqueName(name), saved);
-            persist();
-        }
-
-        public void replace(String name) {
-            if (!entries.containsKey(name)) return;
-            entries.put(name, Collections.unmodifiableMap(snapshot(style)));
-            persist();
-        }
-
-        public void delete(String name) {
-            if (entries.remove(name) != null) persist();
-        }
-
-        private String uniqueName(String title) {
-            String base = limitLabel(title);
-            if (base.isEmpty()) base = style ? tr("Мой стиль", "My style") : tr("Моя панель", "My dock");
-            String name = base;
-            for (int n = 2; entries.containsKey(name); n++) name = base + " (" + n + ")";
-            return name;
-        }
-
-        private void persist() {
-            JSONArray list = new JSONArray();
-            for (Map.Entry<String, Map<String, Object>> entry : entries.entrySet()) {
-                try {
-                    JSONObject item = new JSONObject();
-                    item.put("name", entry.getKey());
-                    item.put("data", new JSONObject(exportJson(entry.getValue())));
-                    list.put(item);
-                } catch (JSONException error) {
-                    throw new IllegalStateException(error);
-                }
+            synchronized (NativeDockStudioState.LOCK) {
+                if (full()) return null;
+                return store(name, merged(values));
             }
-            prefs().edit().putString(key, list.toString()).apply();
+        }
+
+        private String store(String title, Map<String, Object> settings) {
+            String name = title == null || title.trim().isEmpty() ? style ? tr("Мой стиль", "My style") : tr("Моя панель", "My dock") : title;
+            NativeDockStudioState.Entry saved = NativeDockStudioState.save(style, name, settings);
+            refresh();
+            for (Map.Entry<String, String> item : ids.entrySet()) if (saved.id.equals(item.getValue())) return item.getKey();
+            return saved.name;
+        }
+
+        public boolean apply(String name) {
+            synchronized (NativeDockStudioState.LOCK) {
+                String id = ids.get(name);
+                if (get(name) == null) return false;
+                return style ? NativeDockStudioState.applyStyle(id) : NativeDockStudioState.applyProfile(id);
+            }
+        }
+
+        public boolean rename(String oldName, String name) {
+            synchronized (NativeDockStudioState.LOCK) {
+                if (!NativeDockStudioState.rename(style, ids.get(oldName), name)) return false;
+                refresh();
+                return true;
+            }
+        }
+
+        public boolean replace(String name) {
+            synchronized (NativeDockStudioState.LOCK) {
+                if (!NativeDockStudioState.update(style, ids.get(name), null)) return false;
+                refresh();
+                return true;
+            }
+        }
+
+        public boolean delete(String name) {
+            synchronized (NativeDockStudioState.LOCK) {
+                if (!NativeDockStudioState.delete(style, ids.get(name))) return false;
+                refresh();
+                return true;
+            }
         }
     }
 
@@ -1003,48 +1009,97 @@ public final class FloatingDockConfig {
                 || "_dock_recent_colors_v1".equals(key);
     }
 
+    private static String nativeV2Key(String key) {
+        return NativeDockStudioState.PROFILES.equals(key) ? PREFIX + "profiles:native_v2"
+                : NativeDockStudioState.STYLES.equals(key) ? PREFIX + "styles:native_v2" : null;
+    }
+
+    private static String studioStorageKey(SharedPreferences preferences, String key) {
+        String base = STUDIO_PREFIX + key;
+        String nativeV2 = nativeV2Key(key);
+        if (nativeV2 != null && (preferences.getString(base + ":native_v3", null) != null
+                || preferences.getString(nativeV2, null) != null)) return base + ":native_v3";
+        return base;
+    }
+
     static String readStudioState(String key) {
-        SharedPreferences p = prefs();
-        if (p == null || !isStudioState(key)) return null;
-        String stored = p.getString(STUDIO_PREFIX + key, null);
-        if (stored != null) return stored;
-        String migrated = switch (key) {
-            case "_dock_profiles_v1" -> studioLibrary(false);
-            case "_dock_styles_v1" -> studioLibrary(true);
-            case "_dock_recent_colors_v1" -> new JSONArray(recentColors()).toString();
-            case "_dock_history_v1" -> new JSONObject(Map.of("schema", 1, "undo", studioHistory(UNDO), "redo", studioHistory(REDO))).toString();
-            default -> "";
-        };
-        writeStudioState(key, migrated);
-        return migrated;
+        synchronized (NativeDockStudioState.LOCK) {
+            SharedPreferences p = prefs();
+            if (p == null || !isStudioState(key)) return null;
+            String storage = studioStorageKey(p, key);
+            String stored = p.getString(storage, null);
+            if (stored != null) return stored;
+            String v2 = nativeV2Key(key);
+            if (v2 != null && p.getString(v2, null) != null) {
+                // Preserve both old library formats; the native Beta may have
+                // added/removed entries after migrating from Python.
+                String migratedV2 = studioLibrary(NativeDockStudioState.STYLES.equals(key), v2);
+                writeStudioState(key, migratedV2);
+                return migratedV2;
+            }
+            // If Studio already stored a single checkpoint, keep it available for
+            // the history reader before falling back to an older native delta stack.
+            if (NativeDockStudioState.HISTORY.equals(key)) {
+                String checkpoint = p.getString(STUDIO_PREFIX + NativeDockStudioState.CHECKPOINT, null);
+                if (checkpoint != null && !checkpoint.isEmpty()) return null;
+            }
+            String migrated = switch (key) {
+                case NativeDockStudioState.PROFILES -> studioLibrary(false);
+                case NativeDockStudioState.STYLES -> studioLibrary(true);
+                case NativeDockStudioState.COLORS -> new JSONArray(NativeDockStudioState.normalizeColors(legacyArray(RECENT))).toString();
+                case NativeDockStudioState.HISTORY -> new JSONObject(Map.of("schema", 1, "undo", studioHistory(UNDO), "redo", studioHistory(REDO))).toString();
+                default -> "";
+            };
+            writeStudioState(key, migrated);
+            return migrated;
+        }
     }
 
     static void writeStudioState(String key, String value) {
-        SharedPreferences p = prefs();
-        if (p != null && isStudioState(key) && value.length() <= 1_000_000) {
-            p.edit().putString(STUDIO_PREFIX + key, value).apply();
+        synchronized (NativeDockStudioState.LOCK) {
+            SharedPreferences p = prefs();
+            if (p == null || !isStudioState(key) || value.length() > NativeDockStudioState.MAX_STATE) {
+                throw new IllegalArgumentException("Studio state unavailable or too large");
+            }
+            p.edit().putString(studioStorageKey(p, key), value).apply();
         }
     }
 
     private static String studioLibrary(boolean styles) {
-        Library library = new Library(styles);
+        return studioLibrary(styles, PREFIX + (styles ? "styles" : "profiles"));
+    }
+
+    private static String studioLibrary(boolean styles, String sourceKey) {
+        JSONArray old = legacyArray(sourceKey);
+        int limit = styles ? NativeDockStudioState.STYLE_LIMIT : NativeDockStudioState.PROFILE_LIMIT;
+        if (old.length() > limit) throw new IllegalArgumentException("invalid legacy library size");
         JSONArray data = new JSONArray();
-        int id = 0;
-        for (String name : library.names()) {
-            data.put(new JSONObject(Map.of("id", String.format(Locale.ROOT, "%016x", ++id),
-                    "name", name, "settings", new JSONObject(library.get(name)))));
+        java.util.Set<String> used = new java.util.HashSet<>();
+        try {
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject row = old.getJSONObject(i);
+                String name = NativeDockStudioState.uniqueName(row.getString("name"), used);
+                used.add(NativeDockStudioState.fold(name));
+                Map<String, Object> settings = parseJson(row.getJSONObject("data").toString());
+                if (styles) settings.keySet().removeIf(k -> !styleKey(k));
+                if (settings.isEmpty()) throw new IllegalArgumentException("invalid legacy library entry");
+                data.put(new JSONObject(Map.of("id", String.format(Locale.ROOT, "%016x", i + 1),
+                        "name", name, "settings", new JSONObject(settings))));
+            }
+        } catch (JSONException e) {
+            throw new IllegalArgumentException("invalid legacy library", e);
         }
         return data.toString();
     }
 
     private static JSONArray studioHistory(String key) {
-        JSONArray old = loadArray(key);
+        JSONArray old = legacyArray(key);
         Map<String, Object> values = snapshot(false);
         List<JSONObject> entries = new ArrayList<>();
-        for (int i = old.length() - 1; i >= Math.max(0, old.length() - 20); i--) {
+        for (int i = old.length() - 1; i >= Math.max(0, old.length() - NativeDockStudioState.HISTORY_LIMIT); i--) {
             JSONObject changes = old.optJSONObject(i);
             if (changes == null) continue;
-            var settings = changes.keys();
+            java.util.Iterator<String> settings = changes.keys();
             while (settings.hasNext()) {
                 String setting = settings.next();
                 if (has(setting)) values.put(setting, changes.opt(setting));

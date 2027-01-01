@@ -276,6 +276,18 @@ public final class ExpressiveActionSheet extends BottomSheet {
         addAction(title, icon, style, action, false);
     }
 
+    private int actionFill(int style) {
+        if (style == 2) return colors.primary;
+        return ExpressiveStyle.mix(colors.surface, style == 1 ? getThemedColor(Theme.key_text_RedRegular) : colors.primary,
+                style == 1 ? .30f : .09f) | 0xff000000;
+    }
+
+    private int actionInk(int style) {
+        if (style == 2) return ExpressiveStyle.ink(actionFill(style));
+        if (style == 1) return ExpressiveStyle.readableInk(getThemedColor(Theme.key_text_RedRegular), actionFill(style));
+        return colors.text;
+    }
+
     private void addAction(CharSequence title, int icon, int style, Runnable action, boolean defer) {
         TextView row = new TextView(getContext());
         row.setText(title);
@@ -285,7 +297,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         row.setMinHeight(dp(56));
         row.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
         row.setCompoundDrawablePadding(dp(20));
-        int ink = style == 2 ? ExpressiveStyle.ink(colors.primary) : style == 1 ? getThemedColor(Theme.key_text_RedRegular) : colors.text;
+        int ink = actionInk(style);
         row.setTextColor(ink);
         if (icon != 0) {
             android.graphics.drawable.Drawable drawable = iconResources.getDrawable(icon).mutate();
@@ -294,9 +306,9 @@ public final class ExpressiveActionSheet extends BottomSheet {
             row.setCompoundDrawablesRelative(drawable, null, null, null);
         }
         row.setOnClickListener(v -> {
+            if (isDismissed() || confirmationHandled) return;
+            confirmationHandled = true;
             if (defer) {
-                if (isDismissed() || confirmationHandled) return;
-                confirmationHandled = true;
                 try {
                     action.run();
                 } finally {
@@ -312,16 +324,12 @@ public final class ExpressiveActionSheet extends BottomSheet {
         card.addView(row, LayoutHelper.createLinear(-1, -2));
         for (int i = 0; i < actions.size(); i++) {
             int rowStyle = actionStyles.get(i);
-            boolean red = rowStyle == 1;
             boolean primary = rowStyle == 2;
             boolean first = i == 0 || rowStyle != actionStyles.get(i - 1);
             boolean last = i == actions.size() - 1 || rowStyle != actionStyles.get(i + 1);
-            int fill = primary ? colors.primary : red ? ExpressiveStyle.mix(colors.surface, getThemedColor(Theme.key_text_RedRegular), .30f) :
-                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
             View item = actions.get(i);
-            item.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill | 0xff000000,
-                    primary ? 40 : first ? 24 : 4, primary ? 40 : last ? 24 : 4),
-                    primary ? ExpressiveStyle.ink(colors.primary) : red ? getThemedColor(Theme.key_text_RedRegular) : colors.text));
+            item.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(actionFill(rowStyle),
+                    primary ? 40 : first ? 24 : 4, primary ? 40 : last ? 24 : 4), actionInk(rowStyle)));
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) item.getLayoutParams();
             lp.topMargin = i == 0 ? 0 : dp(first ? 12 : 2);
             item.setLayoutParams(lp);

@@ -7635,6 +7635,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onActivityResult(requestCode, resultCode, data);
         if (OnboardingPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
         if (SettingsBackupPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
+        if (app.exteraless.chats.AttachMediaPicker.dispatchActivityResult(this, requestCode, resultCode, data)) return;
         if (requestCode == PICK_ICON_IMAGE) {
             handleIconImage(resultCode, data);
             return;
@@ -7942,6 +7943,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         GramWalletStorageAuth.onActivityDestroyed(this);
         OnboardingPickerOrigin.onActivityDestroyed(this);
         SettingsBackupPickerOrigin.onActivityDestroyed(this);
+        app.exteraless.chats.AttachMediaPicker.onActivityDestroyed(this);
         PipCoordinator.getInstance().onActivityDestroy(this);
         isActive = false;
         activeInstanceCount--;

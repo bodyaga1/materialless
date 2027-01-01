@@ -27,6 +27,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
 
@@ -75,12 +77,16 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         String key, title, subtitle;
         Runnable action;
         BooleanSupplier checked;
+        Boolean expanded;
     }
 
     private final int page;
     private boolean material;
     private int groupStyle, groupIndex;
     private final ArrayList<Row> rows = new ArrayList<>();
+    private enum AppearanceGroup { MOTION, SURFACES, LAUNCH }
+    private final EnumSet<AppearanceGroup> expandedAppearanceGroups = EnumSet.noneOf(AppearanceGroup.class);
+    private final HashMap<String, String> searchTitles = new HashMap<>();
     private final LongConsumer premiumStateChanged = this::onPremiumStateChanged;
 
     private void onPremiumStateChanged(long userId) {
@@ -165,6 +171,36 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         row(TYPE_SHADOW, null, null, null, 0, null);
     }
 
+    @Override
+    protected List<CollapsibleGroup> collapsibleGroups() {
+        if (page != PAGE_INTERFACE) return Collections.emptyList();
+        List<CollapsibleGroup> groups = new ArrayList<>();
+        for (AppearanceGroup group : AppearanceGroup.values()) {
+            groups.add(new CollapsibleGroup(() -> expandedAppearanceGroups.contains(group), expanded -> {
+                if (expanded) expandedAppearanceGroups.add(group);
+                else expandedAppearanceGroups.remove(group);
+            }));
+        }
+        return groups;
+    }
+
+    private boolean advancedAppearance(AppearanceGroup group, String title, String detail, int icon) {
+        boolean expanded = expandedAppearanceGroups.contains(group);
+        row(TYPE_DETAIL_SETTINGS, null, title, (expanded ? tr("Свернуть", "Collapse") : tr("Раскрыть", "Expand")) + " · " + detail,
+                icon, () -> {
+                    if (!expandedAppearanceGroups.remove(group)) expandedAppearanceGroups.add(group);
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                }).expanded = expanded;
+        return expanded;
+    }
+
+    @Override
+    protected void onSearchRowsBuilt() {
+        searchTitles.clear();
+        for (Row row : rows) if (row.key != null) searchTitles.put(row.key, row.title);
+    }
+
     private void addAppearanceRows() {
         header("Стиль клиента", "Client style");
         toggle("materiallessRedesigns", tr("Редизайны materialless", "Materialless redesigns"), R.drawable.msg_theme,
@@ -203,78 +239,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     publicDesignSubtitle(), R.drawable.msg_openprofile, this::choosePublicProfileDesign);
         }
 
-        header("Анимации и переходы", "Motion and transitions");
-        link("animationStudio", AnimationStudioActivity.title(),
-                AnimationStudioActivity.name(app.exteraless.appearance.MaterialMotion.preset()), R.drawable.msg_speed,
-                () -> presentFragment(new AnimationStudioActivity()));
-        toggle("materialMotion", tr("Анимации Material", "Material animations"), R.drawable.msg_autodelete,
-                BuiltInFeatures::materialMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.MATERIAL_MOTION, !BuiltInFeatures.materialMotion()));
-        toggle("springNavigation", tr("Плавные переходы экранов", "Smooth screen transitions"), R.drawable.msg_speed,
-                BuiltInFeatures::springNavigation, () -> BuiltInFeatures.setBool(BuiltInFeatures.SPRING_NAVIGATION, !BuiltInFeatures.springNavigation()));
-        link("sectionAnimationEditor", tr("Переходы экранов", "Screen transitions"),
-                tr("Пресеты, скорость и предпросмотр", "Presets, speed and preview"), R.drawable.msg_speed,
-                () -> presentFragment(new SectionAnimationSettingsActivity()));
-        toggle("profileDropdownMotion", tr("Анимация открытия профилей", "Profile opening animation"), R.drawable.msg_openprofile,
-                BuiltInFeatures::profileDropdownMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_DROPDOWN_MOTION, !BuiltInFeatures.profileDropdownMotion()));
-        toggle("settingsCardCollapse", tr("Сворачивание карточки настроек", "Collapsing settings card"), R.drawable.msg_openprofile,
-                BuiltInFeatures::settingsCardCollapse, () -> BuiltInFeatures.setBool(BuiltInFeatures.SETTINGS_CARD_COLLAPSE, !BuiltInFeatures.settingsCardCollapse()));
-        toggle("scrollAppear", tr("Появление карточек при прокрутке", "Card appearance on scroll"), R.drawable.msg_list,
-                BuiltInFeatures::scrollAppear, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_APPEAR, !BuiltInFeatures.scrollAppear()));
-        link("scrollAnimationEditor", tr("Редактор анимаций списков", "List animation editor"),
-                tr("Скорость, масштаб, смещение и пружина", "Speed, scale, travel and spring"), R.drawable.msg_speed,
-                () -> presentFragment(new ScrollAnimationSettingsActivity()));
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            toggle("scrollBlur", tr("Размытие при прокрутке", "Motion blur on scroll"), R.drawable.msg_list,
-                    BuiltInFeatures::scrollBlur, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_BLUR, !BuiltInFeatures.scrollBlur()));
-            link("scrollBlurStrength", tr("Интенсивность размытия в движении", "Motion blur intensity"),
-                    scrollBlurStrengthNames()[BuiltInFeatures.scrollBlurStrength()], R.drawable.msg_list, this::chooseScrollBlurStrength);
-        }
-
-        header("Подложки и чаты", "Surfaces and chats");
-        link("headerStyle", app.exteraless.appearance.HeaderStylePicker.title(),
-                app.exteraless.appearance.HeaderStylePicker.name(BuiltInFeatures.headerStyle()), R.drawable.msg_customize,
-                () -> {
-                    if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
-                            getParentActivity(), getResourceProvider(), this::refreshDesign));
-                });
-        link("plateStyle", tr("Стиль подложек", "Surface style"), plateNames()[BuiltInFeatures.plateStyle()],
-                R.drawable.msg_theme, this::choosePlateStyle);
-        toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
-                BuiltInFeatures::headerSurface, () -> changePlate(BuiltInFeatures.HEADER_SURFACE, !BuiltInFeatures.headerSurface()));
-        toggle("headerPlate", tr("Подложка шапки чата", "Chat header plate"), R.drawable.msg_customize,
-                BuiltInFeatures::headerPlate, () -> changePlate(BuiltInFeatures.HEADER_PLATE, !BuiltInFeatures.headerPlate()));
-        toggle("headerPlateBlur", tr("Размытие под шапкой", "Blur behind the header"), R.drawable.msg_customize,
-                BuiltInFeatures::headerPlateBlur, () -> changePlate(BuiltInFeatures.HEADER_PLATE_BLUR, !BuiltInFeatures.headerPlateBlur()));
-        toggle("chatHeaderStackBlur", tr("Размытие всей шапки чата", "Blur the entire chat header"), R.drawable.msg_customize,
-                BuiltInFeatures::chatHeaderStackBlur, () -> changePlate(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, !BuiltInFeatures.chatHeaderStackBlur()));
-        toggle("groupHeaderButtons", tr("Объединять кнопки шапки", "Group header buttons"), R.drawable.msg_customize,
-                BuiltInFeatures::groupHeaderButtons, () -> changePlate(BuiltInFeatures.GROUP_HEADER_BUTTONS, !BuiltInFeatures.groupHeaderButtons()));
-        toggle("bottomSurface", tr("Общий фон нижних панелей", "Bottom bar backdrop"), R.drawable.msg_customize,
-                BuiltInFeatures::bottomSurface, () -> changePlate(BuiltInFeatures.BOTTOM_SURFACE, !BuiltInFeatures.bottomSurface()));
-        toggle("inputPlate", tr("Подложка панели ввода", "Input plate"), R.drawable.msg_customize,
-                BuiltInFeatures::inputPlate, () -> changePlate(BuiltInFeatures.INPUT_PLATE, !BuiltInFeatures.inputPlate()));
-        link("composerButtonShape", ComposerButtonShape.title(),
-                ComposerButtonShape.name(BuiltInFeatures.composerButtonShape()), R.drawable.msg_customize,
-                () -> {
-                    if (getParentActivity() != null) {
-                        showDialog(ComposerButtonShape.create(getParentActivity(), getResourceProvider(), this::refreshDesign));
-                    }
-                });
-        toggle("inputPlateBlur", tr("Размытие под панелью ввода", "Blur behind the composer"), R.drawable.msg_customize,
-                BuiltInFeatures::inputPlateBlur, () -> changePlate(BuiltInFeatures.INPUT_PLATE_BLUR, !BuiltInFeatures.inputPlateBlur()));
-        toggle("separateMediaActions", tr("Раздельные кнопки выбора медиа", "Separate media selection buttons"), R.drawable.msg_customize,
-                BuiltInFeatures::separateMediaActions, () -> changePlate(BuiltInFeatures.SEPARATE_MEDIA_ACTIONS, !BuiltInFeatures.separateMediaActions()));
-        toggle("chatCards", tr("Карточки чатов", "Chat cards"), R.drawable.msg_discussion,
-                ChatCardStyle::enabled, () -> {
-                    ChatCardStyle.setEnabled(!ChatCardStyle.enabled());
-                    refreshDesign();
-                });
-        if (ChatCardStyle.enabled()) {
-            link("chatBackdrop", tr("Фон списка чатов", "Chat list background"),
-                    chatBackdropNames()[ChatCardStyle.getBackdropPreset()], R.drawable.msg_theme, this::chooseChatBackdrop);
-        }
-
         header("Навигация и настройки", "Navigation and settings");
+        toggle("floatingDock", tr("Плавающая панель навигации", "Floating navigation dock"), R.drawable.msg_home,
+                () -> AppearanceConfig.floatingDock.Bool(), () -> {
+                    AppearanceConfig.floatingDock.toggleConfigBool();
+                    showRestartHint();
+                });
+        link("floatingDockSettings", tr("Настройки панели навигации", "Dock settings"),
+                tr("Кнопки, стили, порядок и цвета", "Buttons, styles, order and colors"), R.drawable.msg_home,
+                () -> presentFragment(new FloatingDockSettingsActivity()));
         toggle("dialogsSearchLeft", tr("Лупа слева при прокрутке", "Collapse search to the left"), R.drawable.outline_header_search,
                 BuiltInFeatures::searchLeft, () -> BuiltInFeatures.setBool(BuiltInFeatures.SEARCH_LEFT, !BuiltInFeatures.searchLeft()));
         toggle("dialogsDockSearchOnly", tr("Скрывать поиск сверху, если он есть в доке", "Hide top search when dock search is available"),
@@ -282,14 +255,6 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 () -> BuiltInFeatures.setBool(BuiltInFeatures.DOCK_SEARCH_ONLY, !BuiltInFeatures.dockSearchOnly()));
         toggle("dialogsGhostButton", tr("Кнопка «Призрак» в свободном углу", "Ghost button in the free corner"), R.drawable.ayu_ghost,
                 BuiltInFeatures::ghostButton, () -> BuiltInFeatures.setBool(BuiltInFeatures.GHOST_BUTTON, !BuiltInFeatures.ghostButton()));
-        toggle("floatingDock", tr("Плавающая панель навигации", "Floating navigation dock"), R.drawable.msg_home,
-                () -> AppearanceConfig.floatingDock.Bool(), () -> {
-                    AppearanceConfig.floatingDock.toggleConfigBool();
-                    showRestartHint();
-                });
-        link("floatingDockSettings", tr("Настройки dock", "Dock settings"),
-                tr("Кнопки, порядок, размеры и цвета", "Buttons, order, size and colors"), R.drawable.msg_home,
-                () -> presentFragment(new FloatingDockSettingsActivity()));
         toggle("materialSettingsListSwitch", tr("Настраиваемый список настроек", "Custom settings list"), R.drawable.msg_reorder,
                 MslConfig::enabled, () -> MslConfig.setBool(MslConfig.KEY_ENABLED, !MslConfig.enabled()));
         link("materialSettingsList", tr("Настройки списка", "List settings"),
@@ -309,27 +274,107 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     }
                 });
 
-        header("Запуск и украшения", "Launch and decoration");
-        toggle("newLoginDesign", tr("Новый дизайн входа", "New login design"), R.drawable.msg_customize,
-                () -> NaConfig.INSTANCE.getNewLoginDesign().Bool(),
-                () -> NaConfig.INSTANCE.getNewLoginDesign().toggleConfigBool());
-        link("splashStyle", app.exteraless.appearance.LaunchAnimationPicker.title(),
-                app.exteraless.appearance.LaunchAnimationPicker.name(BuiltInFeatures.splashStyle()),
-                R.drawable.msg_autodelete, this::chooseSplashStyle);
-        link("splashSpeed", tr("Скорость анимации запуска", "Launch animation speed"),
-                new String[]{tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")}[BuiltInFeatures.splashSpeed()],
-                R.drawable.msg_autodelete, this::chooseSplashSpeed);
-        toggle("newYearHat", tr("Новогодняя шапочка", "New Year hat"), R.drawable.msg_emoji_smiles,
-                NewYearHat::enabled, () -> NewYearHat.setEnabled(!NewYearHat.enabled()));
-        if (app.exteraless.badges.NewYearAnnouncement.canPreview(currentAccount)) {
-            link("newYearAnnouncementPreview", tr("Предпросмотр новогоднего объявления", "Preview New Year announcement"),
-                    tr("Тест без выдачи печати", "Test without issuing a seal"), R.drawable.msg_emoji_smiles,
-                    () -> app.exteraless.badges.NewYearAnnouncement.showPreview(this));
+        header("Анимации и переходы", "Motion and transitions");
+        if (advancedAppearance(AppearanceGroup.MOTION, tr("Настроить анимации", "Customize animations"),
+                tr("Скорость, переходы и прокрутка", "Speed, transitions and scrolling"), R.drawable.msg_speed)) {
+            link("animationStudio", AnimationStudioActivity.title(),
+                    AnimationStudioActivity.name(app.exteraless.appearance.MaterialMotion.preset()), R.drawable.msg_speed,
+                    () -> presentFragment(new AnimationStudioActivity()));
+            toggle("materialMotion", tr("Анимации Material", "Material animations"), R.drawable.msg_autodelete,
+                    BuiltInFeatures::materialMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.MATERIAL_MOTION, !BuiltInFeatures.materialMotion()));
+            toggle("springNavigation", tr("Плавные переходы экранов", "Smooth screen transitions"), R.drawable.msg_speed,
+                    BuiltInFeatures::springNavigation, () -> BuiltInFeatures.setBool(BuiltInFeatures.SPRING_NAVIGATION, !BuiltInFeatures.springNavigation()));
+            link("sectionAnimationEditor", tr("Переходы экранов", "Screen transitions"),
+                    tr("Пресеты, скорость и предпросмотр", "Presets, speed and preview"), R.drawable.msg_speed,
+                    () -> presentFragment(new SectionAnimationSettingsActivity()));
+            toggle("profileDropdownMotion", tr("Анимация открытия профилей", "Profile opening animation"), R.drawable.msg_openprofile,
+                    BuiltInFeatures::profileDropdownMotion, () -> BuiltInFeatures.setBool(BuiltInFeatures.PROFILE_DROPDOWN_MOTION, !BuiltInFeatures.profileDropdownMotion()));
+            toggle("settingsCardCollapse", tr("Сворачивание карточки настроек", "Collapsing settings card"), R.drawable.msg_openprofile,
+                    BuiltInFeatures::settingsCardCollapse, () -> BuiltInFeatures.setBool(BuiltInFeatures.SETTINGS_CARD_COLLAPSE, !BuiltInFeatures.settingsCardCollapse()));
+            toggle("scrollAppear", tr("Появление карточек при прокрутке", "Card appearance on scroll"), R.drawable.msg_list,
+                    BuiltInFeatures::scrollAppear, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_APPEAR, !BuiltInFeatures.scrollAppear()));
+            link("scrollAnimationEditor", tr("Редактор анимаций списков", "List animation editor"),
+                    tr("Скорость, масштаб, смещение и пружина", "Speed, scale, travel and spring"), R.drawable.msg_speed,
+                    () -> presentFragment(new ScrollAnimationSettingsActivity()));
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                toggle("scrollBlur", tr("Размытие при прокрутке", "Motion blur on scroll"), R.drawable.msg_list,
+                        BuiltInFeatures::scrollBlur, () -> BuiltInFeatures.setBool(BuiltInFeatures.SCROLL_BLUR, !BuiltInFeatures.scrollBlur()));
+                link("scrollBlurStrength", tr("Интенсивность размытия в движении", "Motion blur intensity"),
+                        scrollBlurStrengthNames()[BuiltInFeatures.scrollBlurStrength()], R.drawable.msg_list, this::chooseScrollBlurStrength);
+            }
         }
-        toggle("hatTilt", tr("Наклонить шапочку вправо", "Tilt the hat to the right"), R.drawable.msg_emoji_smiles,
-                NewYearHat::tilted, () -> NewYearHat.setTilted(!NewYearHat.tilted()));
-        toggle("selectionGarland", tr("Гирлянда на названии и при выборе чатов", "Title and chat selection lights"), R.drawable.deproko_baseline_lamp_filled_24,
-                BuiltInFeatures::garland, () -> BuiltInFeatures.setBool(BuiltInFeatures.GARLAND, !BuiltInFeatures.garland()));
+
+        header("Подложки и чаты", "Surfaces and chats");
+        if (advancedAppearance(AppearanceGroup.SURFACES, tr("Настроить панели и карточки", "Customize surfaces and cards"),
+                tr("Фон, размытие, шапка и поле ввода", "Background, blur, header and composer"), R.drawable.msg_theme)) {
+            link("headerStyle", app.exteraless.appearance.HeaderStylePicker.title(),
+                    app.exteraless.appearance.HeaderStylePicker.name(BuiltInFeatures.headerStyle()), R.drawable.msg_customize,
+                    () -> {
+                        if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
+                                getParentActivity(), getResourceProvider(), this::refreshDesign));
+                    });
+            link("plateStyle", tr("Стиль подложек", "Surface style"), plateNames()[BuiltInFeatures.plateStyle()],
+                    R.drawable.msg_theme, this::choosePlateStyle);
+            toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
+                    BuiltInFeatures::headerSurface, () -> changePlate(BuiltInFeatures.HEADER_SURFACE, !BuiltInFeatures.headerSurface()));
+            toggle("headerPlate", tr("Подложка шапки чата", "Chat header plate"), R.drawable.msg_customize,
+                    BuiltInFeatures::headerPlate, () -> changePlate(BuiltInFeatures.HEADER_PLATE, !BuiltInFeatures.headerPlate()));
+            toggle("headerPlateBlur", tr("Размытие под шапкой", "Blur behind the header"), R.drawable.msg_customize,
+                    BuiltInFeatures::headerPlateBlur, () -> changePlate(BuiltInFeatures.HEADER_PLATE_BLUR, !BuiltInFeatures.headerPlateBlur()));
+            toggle("chatHeaderStackBlur", tr("Размытие всей шапки чата", "Blur the entire chat header"), R.drawable.msg_customize,
+                    BuiltInFeatures::chatHeaderStackBlur, () -> changePlate(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, !BuiltInFeatures.chatHeaderStackBlur()));
+            toggle("groupHeaderButtons", tr("Объединять кнопки шапки", "Group header buttons"), R.drawable.msg_customize,
+                    BuiltInFeatures::groupHeaderButtons, () -> changePlate(BuiltInFeatures.GROUP_HEADER_BUTTONS, !BuiltInFeatures.groupHeaderButtons()));
+            toggle("bottomSurface", tr("Общий фон нижних панелей", "Bottom bar backdrop"), R.drawable.msg_customize,
+                    BuiltInFeatures::bottomSurface, () -> changePlate(BuiltInFeatures.BOTTOM_SURFACE, !BuiltInFeatures.bottomSurface()));
+            toggle("inputPlate", tr("Подложка панели ввода", "Input plate"), R.drawable.msg_customize,
+                    BuiltInFeatures::inputPlate, () -> changePlate(BuiltInFeatures.INPUT_PLATE, !BuiltInFeatures.inputPlate()));
+            link("composerButtonShape", ComposerButtonShape.title(),
+                    ComposerButtonShape.name(BuiltInFeatures.composerButtonShape()), R.drawable.msg_customize,
+                    () -> {
+                        if (getParentActivity() != null) {
+                            showDialog(ComposerButtonShape.create(getParentActivity(), getResourceProvider(), this::refreshDesign));
+                        }
+                    });
+            toggle("inputPlateBlur", tr("Размытие под панелью ввода", "Blur behind the composer"), R.drawable.msg_customize,
+                    BuiltInFeatures::inputPlateBlur, () -> changePlate(BuiltInFeatures.INPUT_PLATE_BLUR, !BuiltInFeatures.inputPlateBlur()));
+            toggle("separateMediaActions", tr("Раздельные кнопки выбора медиа", "Separate media selection buttons"), R.drawable.msg_customize,
+                    BuiltInFeatures::separateMediaActions, () -> changePlate(BuiltInFeatures.SEPARATE_MEDIA_ACTIONS, !BuiltInFeatures.separateMediaActions()));
+            toggle("chatCards", tr("Карточки чатов", "Chat cards"), R.drawable.msg_discussion,
+                    ChatCardStyle::enabled, () -> {
+                        ChatCardStyle.setEnabled(!ChatCardStyle.enabled());
+                        refreshDesign();
+                    });
+            if (ChatCardStyle.enabled()) {
+                link("chatBackdrop", tr("Фон списка чатов", "Chat list background"),
+                        chatBackdropNames()[ChatCardStyle.getBackdropPreset()], R.drawable.msg_theme, this::chooseChatBackdrop);
+            }
+        }
+
+        header("Запуск и украшения", "Launch and decoration");
+        if (advancedAppearance(AppearanceGroup.LAUNCH, tr("Настроить запуск и украшения", "Customize launch and decorations"),
+                tr("Заставка, вход и сезонные эффекты", "Splash, login and seasonal effects"), R.drawable.msg_emoji_smiles)) {
+            toggle("newLoginDesign", tr("Новый дизайн входа", "New login design"), R.drawable.msg_customize,
+                    () -> NaConfig.INSTANCE.getNewLoginDesign().Bool(),
+                    () -> NaConfig.INSTANCE.getNewLoginDesign().toggleConfigBool());
+            link("splashStyle", app.exteraless.appearance.LaunchAnimationPicker.title(),
+                    app.exteraless.appearance.LaunchAnimationPicker.name(BuiltInFeatures.splashStyle()),
+                    R.drawable.msg_autodelete, this::chooseSplashStyle);
+            link("splashSpeed", tr("Скорость анимации запуска", "Launch animation speed"),
+                    new String[]{tr("Быстро", "Fast"), tr("Обычно", "Normal"), tr("Медленно", "Slow")}[BuiltInFeatures.splashSpeed()],
+                    R.drawable.msg_autodelete, this::chooseSplashSpeed);
+            toggle("newYearHat", tr("Новогодняя шапочка", "New Year hat"), R.drawable.msg_emoji_smiles,
+                    NewYearHat::enabled, () -> NewYearHat.setEnabled(!NewYearHat.enabled()));
+            if (app.exteraless.badges.NewYearAnnouncement.canPreview(currentAccount)) {
+                link("newYearAnnouncementPreview", tr("Предпросмотр новогоднего объявления", "Preview New Year announcement"),
+                        tr("Тест без выдачи печати", "Test without issuing a seal"), R.drawable.msg_emoji_smiles,
+                        () -> app.exteraless.badges.NewYearAnnouncement.showPreview(this));
+            }
+            toggle("hatTilt", tr("Наклонить шапочку вправо", "Tilt the hat to the right"), R.drawable.msg_emoji_smiles,
+                    NewYearHat::tilted, () -> NewYearHat.setTilted(!NewYearHat.tilted()));
+            toggle("selectionGarland", tr("Гирлянда на названии и при выборе чатов", "Title and chat selection lights"), R.drawable.deproko_baseline_lamp_filled_24,
+                    BuiltInFeatures::garland, () -> BuiltInFeatures.setBool(BuiltInFeatures.GARLAND, !BuiltInFeatures.garland()));
+        }
 
         if (AppearanceConfig.md3Player()) {
             header("Музыка", "Music");
@@ -467,9 +512,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     private void addMainRows() {
-        mainHeader("Оформление и общение", "Experience", 0);
+        mainHeader("Начало и оформление", "Getting started", 0);
+        link("onboarding", tr("Мастер настройки", "Setup wizard"),
+                tr("Быстрая персонализация и перенос настроек", "Quick personalization and settings transfer"), R.drawable.msg_customize,
+                () -> presentFragment(new app.exteraless.onboarding.MateriallessOnboardingActivity(true)));
         link("interface", tr("Оформление и навигация", "Appearance and navigation"),
-                tr("Темы, Material, dock и список настроек", "Themes, Material, dock and settings list"), R.drawable.msg_theme,
+                tr("Темы, шрифты, панель навигации", "Themes, fonts and navigation dock"), R.drawable.msg_theme,
                 () -> presentFragment(new MateriallessSettingsActivity(PAGE_INTERFACE)));
         link("messages", tr("Чаты и сообщения", "Chats and messages"),
                 tr("Поле ввода, анимации, медиа и стикеры", "Composer, animations, media and stickers"), R.drawable.msg_discussion,
@@ -481,8 +529,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         link("privacy", tr("Приватность и история", "Privacy and history"),
                 tr("Режим призрака, удалённые сообщения и правки", "Ghost mode, deleted messages and edits"), R.drawable.ayu_ghost,
                 () -> presentFragment(new OpenExteraAyuMomentsActivity()));
-        link("general", tr("Сеть и общие параметры", "Network and general"),
-                tr("Перевод, загрузки, архив и карты", "Translation, downloads, archive and maps"), R.drawable.msg_media,
+        link("general", tr("Перевод, сеть и загрузки", "Translation, network and downloads"),
+                tr("DNS, скорость, архив и карты", "DNS, speed, archive and maps"), R.drawable.msg_media,
                 () -> presentFragment(new OpenExteraGeneralActivity()));
         link("activeInstallStats", tr("Статистика использования", "Usage statistics"),
                 tr("Добровольный подсчёт активных установок", "Optional active-install counts"), R.drawable.msg_info,
@@ -498,15 +546,12 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                     tr("Управление бейджами", "Manage badges"), R.drawable.msg_emoji_gem,
                     () -> presentFragment(new BadgesAdminActivity()));
         }
-        mainHeader("Настройка и перенос", "Setup and transfer", 3);
-        link("onboarding", tr("Мастер настройки", "Setup wizard"),
-                tr("Персонализация и импорт плагинов", "Personalization and plugin import"), R.drawable.msg_customize,
-                () -> presentFragment(new app.exteraless.onboarding.MateriallessOnboardingActivity(true)));
-        link("cloud", tr("Облако настроек", "Settings cloud"),
+        mainHeader("Перенос и обслуживание", "Transfer and maintenance", 3);
+        link("cloud", tr("Резервная копия настроек", "Settings backup"),
                 tr("Копия в Telegram и восстановление", "Back up to Telegram and restore"), R.drawable.cloud_sync,
                 () -> presentFragment(new OpenExteraCloudActivity()));
-        link("other", tr("Дополнительно", "Advanced"),
-                tr("Эксперименты, импорт и сброс", "Experiments, import and reset"), R.drawable.msg_settings,
+        link("other", tr("Расширенные настройки", "Advanced settings"),
+                tr("Диагностика, импорт, экспорт и сброс", "Diagnostics, import, export and reset"), R.drawable.msg_settings,
                 () -> presentFragment(new OpenExteraOtherActivity()));
         mainHeader("О проекте", "Project", 2);
         link("updates", tr("Обновления", "Updates"), tr("Версия, загрузка и список изменений", "Version, download and changelog"),
@@ -1018,7 +1063,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     @Override
     public String getSearchRowTitle(String key) {
         for (Row row : rows) if (key.equals(row.key)) return row.title;
-        return null;
+        return searchTitles.get(key);
     }
 
     // Search recents use page GUID + row offset. Do not bind these identities to the new visual order.
@@ -1116,7 +1161,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             for (int candidate = PAGE_MAIN; candidate <= PAGE_LOCAL_PREMIUM; candidate++) {
                 MateriallessSettingsActivity target = new MateriallessSettingsActivity(candidate);
                 target.buildRowsForSearch();
-                if (target.resolveRowKey(key) != null) return target;
+                if (target.resolveRowKey(key) != null || target.expandGroupFor(key)) return target;
             }
         }
         return new MateriallessSettingsActivity();
@@ -1178,10 +1223,11 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position, boolean partial) {
             Row row = rows.get(position);
-            boolean divider = position + 1 < rows.size() && rows.get(position + 1).key != null;
+            boolean divider = position + 1 < rows.size() && rows.get(position + 1).action != null;
             if (holder.itemView instanceof ExpressivePreference cell) {
                 cell.setSettingKey(row.key);
-                boolean first = position == 0 || rows.get(position - 1).key == null;
+                cell.setDisclosureState(row.expanded);
+                boolean first = position == 0 || rows.get(position - 1).action == null;
                 cell.bind(row.icon, row.title, row.subtitle, first, !divider,
                         row.checked != null && row.checked.getAsBoolean(), row.style);
             } else if (material && holder.itemView instanceof TextView label) {

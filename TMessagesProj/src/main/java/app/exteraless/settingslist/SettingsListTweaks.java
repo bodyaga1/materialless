@@ -110,6 +110,13 @@ public final class SettingsListTweaks {
             list.removeIf(item -> isOption(item) && (item.id == ID_PREMIUM || item.id == ID_STARS
                     || item.id == ID_TON || item.id == ID_BUSINESS || item.id == ID_GIFT || item.id == ID_WALLET));
         }
+        if (!expressiveOn() && MslConfig.useDefaultSections()) {
+            list = applyDefaultSections(list);
+            rememberKnown(list);
+            items.clear();
+            items.addAll(cleanShadows(list));
+            return;
+        }
         rememberKnown(list);
         if (expressiveOn()) {
             list.removeIf(item -> isOption(item) && MslConfig.isItemHidden(item.id));
@@ -206,6 +213,69 @@ public final class SettingsListTweaks {
         if (!known.equals(MslConfig.str(MslConfig.KEY_KNOWN))) {
             MslConfig.setStr(MslConfig.KEY_KNOWN, known);
         }
+    }
+
+    /** The initial compact menu: real section headings, without changing user-defined layouts. */
+    private static List<UItem> applyDefaultSections(List<UItem> list) {
+        int first = -1;
+        int versionIndex = list.size();
+        for (int i = 0; i < list.size(); i++) {
+            if (first < 0 && isOption(list.get(i))) first = i;
+            if (isVersionShadow(list.get(i))) versionIndex = i;
+        }
+        if (first < 0 || first >= versionIndex) return list;
+        List<UItem> pending = new ArrayList<>();
+        for (int i = first; i < versionIndex; i++) {
+            UItem item = list.get(i);
+            if (isOption(item)) pending.add(item);
+            else if (!isHeader(item) && !isPureShadow(item)) return list;
+        }
+        // Profile, suggestions and other-account rows remain exactly where they were.
+        int headerStart = first > 0 && isHeader(list.get(first - 1)) ? first - 1 : first;
+        List<UItem> out = new ArrayList<>(list.subList(0, headerStart));
+        appendDefaultSection(out, pending, new int[]{-1, ID_PLUGINS, 100, -2, -3, ID_CHANGELOG},
+                app.exteraless.appearance.FloatingDockConfig.tr("Настройки клиента", "Client settings"));
+        appendDefaultSection(out, pending, new int[]{0, 1, 3, 8},
+                app.exteraless.appearance.FloatingDockConfig.tr("Аккаунт и безопасность", "Account and security"));
+        appendDefaultSection(out, pending, new int[]{2, 7, 101, 27},
+                app.exteraless.appearance.FloatingDockConfig.tr("Оформление и чаты", "Appearance and chats"));
+        appendDefaultSection(out, pending, new int[]{5, 6, 26},
+                app.exteraless.appearance.FloatingDockConfig.tr("Уведомления и данные", "Notifications and data"));
+        appendDefaultSection(out, pending, new int[]{10, 9},
+                app.exteraless.appearance.FloatingDockConfig.tr("Язык и производительность", "Language and performance"));
+        appendDefaultSection(out, pending, new int[]{ID_PREMIUM, ID_STARS, ID_TON, ID_WALLET, ID_BUSINESS, ID_GIFT},
+                app.exteraless.appearance.FloatingDockConfig.tr("Подписки и кошелёк", "Subscriptions and wallet"));
+        appendDefaultSection(out, pending, new int[]{4, 17, 18, 23, 19}, LocaleController.getString(R.string.SettingsHelp));
+        appendDefaultSection(out, pending, new int[]{24, 20, 21, 22}, LocaleController.getString(R.string.SettingsDebug));
+        if (!pending.isEmpty()) appendDefaultSection(out, pending, null,
+                app.exteraless.appearance.FloatingDockConfig.tr("Другие настройки", "Other settings"));
+        out.addAll(list.subList(versionIndex, list.size()));
+        return out;
+    }
+
+    private static void appendDefaultSection(List<UItem> out, List<UItem> pending, int[] ids, String title) {
+        List<UItem> part = new ArrayList<>();
+        if (ids == null) {
+            part.addAll(pending);
+            pending.clear();
+        } else {
+            for (int id : ids) {
+                java.util.Iterator<UItem> iterator = pending.iterator();
+                while (iterator.hasNext()) {
+                    UItem item = iterator.next();
+                    if (item.id == id) {
+                        part.add(item);
+                        iterator.remove();
+                    }
+                }
+            }
+        }
+        if (part.isEmpty()) return;
+        if (!out.isEmpty() && !isPureShadow(out.get(out.size() - 1)) && !isVersionShadow(out.get(out.size() - 1))) {
+            out.add(UItem.asShadow(null));
+        }
+        out.add(UItem.asHeader(title));
+        out.addAll(part);
     }
 
     // ------------------------------------------------------------------ перегруппировка
@@ -391,7 +461,7 @@ public final class SettingsListTweaks {
         if (expressiveOn()) {
             switch (group) {
                 case 0: return app.exteraless.appearance.FloatingDockConfig.tr("Аккаунт и безопасность", "Account and security");
-                case 1: return app.exteraless.appearance.FloatingDockConfig.tr("Чаты и память", "Chats and storage");
+                case 1: return app.exteraless.appearance.FloatingDockConfig.tr("Чаты, уведомления и данные", "Chats, notifications and data");
                 case 2: return app.exteraless.appearance.FloatingDockConfig.tr("Язык и энергопотребление", "Language and power");
                 case 3: return app.exteraless.appearance.FloatingDockConfig.tr("Клиент", "Client");
                 case 4: return app.exteraless.appearance.FloatingDockConfig.tr("Подписки и кошелёк", "Subscriptions and wallet");

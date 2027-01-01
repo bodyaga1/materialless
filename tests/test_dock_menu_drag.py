@@ -16,7 +16,7 @@ def test_drag_pressed_rows_use_stable_layout_bounds(tmp_path):
     source = SOURCE.read_text()
     gesture = java_block(source, 'private final class DockMenuGesture')
     # Account height is special, but all actionable rows get the same animator.
-    assert 'if (MaterialMotion.enabled()) ScaleStateListAnimator.apply(row, .035f, 1.15f);' in source
+    assert 'if (durationFor("menu") > 0) ScaleStateListAnimator.apply(row, .035f, 1.15f);' in source
     assert 'row.setMinimumHeight(dp(54));\n            }' in source
     probe = tmp_path / 'DockDragProbe.java'
     probe.write_text('public class DockDragProbe {\n' + gesture + '''

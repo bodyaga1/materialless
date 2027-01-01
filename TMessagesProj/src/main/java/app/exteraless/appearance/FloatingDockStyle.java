@@ -345,7 +345,8 @@ public final class FloatingDockStyle {
         final int foreground = searchPalette(colors)[1];
         final int s = shape;
         touchFeedback(view, foreground, searchCornerRadius(size, shape),
-                () -> searchShapeDrawable(foreground, size, s, 0, foreground), !MaterialMotion.enabled());
+                () -> searchShapeDrawable(foreground, size, s, 0, foreground),
+                !MaterialMotion.enabled() || !FloatingDockConfig.bool("animations") || FloatingDockConfig.num("animation_ms") == 0);
     }
 
     public interface DrawableFactory {

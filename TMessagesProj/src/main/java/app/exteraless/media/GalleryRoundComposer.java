@@ -119,7 +119,10 @@ public final class GalleryRoundComposer {
                         player.seekTo((int) (crop.startUs() / 1000L));
                         player.start();
                     }
-                } catch (RuntimeException ignored) {}
+                } catch (RuntimeException e) {
+                    failed();
+                    return;
+                }
                 AndroidUtilities.runOnUIThread(this, 80);
             }
         };
@@ -294,7 +297,10 @@ public final class GalleryRoundComposer {
                 player.setSurface(surface);
                 // The original audio stays in the sent video; this crop preview is quiet.
                 player.setVolume(0f, 0f);
-                player.setOnErrorListener((mp, what, extra) -> { failed(); return true; });
+                player.setOnErrorListener((mp, what, extra) -> {
+                    if (mp == player) failed();
+                    return true;
+                });
                 player.setOnPreparedListener(mp -> {
                     if (closed || player != mp) return;
                     prepared = true;
@@ -303,9 +309,11 @@ public final class GalleryRoundComposer {
                     endBar.setEnabled(true);
                     dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
                     seekStart();
-                    AndroidUtilities.runOnUIThread(loop);
+                    if (prepared) AndroidUtilities.runOnUIThread(loop);
                 });
-                player.setOnCompletionListener(mp -> seekStart());
+                player.setOnCompletionListener(mp -> {
+                    if (mp == player) seekStart();
+                });
                 player.prepareAsync();
             } catch (Exception e) {
                 failed();

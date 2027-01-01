@@ -100,7 +100,7 @@ public final class Lyrics {
             String value = text.toString().trim();
             boolean timed = false;
             for (long[] span : spans) {
-                timed |= span[0] > 0;
+                timed |= span[0] > 0 || span[1] > Math.max(0, span[0]);
             }
             if (!timed) {
                 return new Line(time, value);
@@ -259,19 +259,22 @@ public final class Lyrics {
             return null;
         }
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+        if (normalized.startsWith("\uFEFF")) normalized = normalized.substring(1);
         String[] raw = normalized.split("\n");
         long offset = 0;
-        ArrayList<Line> timed = new ArrayList<>();
         for (String row : raw) {
-            String line = row.trim();
-            Matcher off = OFFSET.matcher(line);
+            Matcher off = OFFSET.matcher(row.trim());
             if (off.find()) {
                 try {
                     offset = Long.parseLong(off.group(1));
                 } catch (NumberFormatException ignore) {
                 }
-                continue;
             }
+        }
+        ArrayList<Line> timed = new ArrayList<>();
+        for (String row : raw) {
+            String line = row.trim();
+            if (OFFSET.matcher(line).find()) continue;
             Matcher m = TIME.matcher(line);
             ArrayList<Long> times = null;
             int end = 0;

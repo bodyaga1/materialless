@@ -113,12 +113,18 @@ public final class GitHubUpdater {
 
     /** Как часто проверять обновления само, в часах; 0 — только вручную. */
     public static int autoHours() {
-        return prefs().getInt(KEY_AUTO_HOURS, DEFAULT_AUTO_HOURS);
+        return NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF
+                ? 0 : prefs().getInt(KEY_AUTO_HOURS, DEFAULT_AUTO_HOURS);
     }
 
     public static synchronized void setAutoHours(int hours) {
         if (autoHours() == hours) return;
         prefs().edit().putInt(KEY_AUTO_HOURS, hours).apply();
+        if (hours > 0 && NaConfig.INSTANCE.getAutoUpdateChannel().Int() == UpdateHelper.UPDATE_OFF) {
+            // An explicit interval selection re-enables polling without changing Beta opt-in.
+            setUpdateChannel(UpdateHelper.UPDATE_CHANNEL_RELEASE, betaUpdates());
+            return;
+        }
         invalidateAutomaticCheck();
         notifyChanged();
     }
@@ -524,8 +530,8 @@ public final class GitHubUpdater {
     private static void loadRevisionNotes(Release release, String lang) {
         String url = "ru".equals(lang) ? release.revisionNotesRu : release.revisionNotesEn;
         if (TextUtils.isEmpty(url)) return;
-        Request request = new Request.Builder().url(url).header("User-Agent", "materialless").build();
-        try (Response response = client().newBuilder().callTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute()) {
+        try (Response response = client().newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
+                .newCall(new Request.Builder().url(url).header("User-Agent", "materialless").build()).execute()) {
             ResponseBody body = response.body();
             if (response.isSuccessful() && body != null) {
                 release.revisionNotes = body.string();
@@ -594,7 +600,7 @@ public final class GitHubUpdater {
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "materialless")
                 .build();
-        try (Response response = client().newCall(request).execute()) {
+        try (Response response = client().newBuilder().callTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute()) {
             ResponseBody body = response.body();
             if (response.code() == 404) {
                 return null;
@@ -1052,9 +1058,20 @@ public final class GitHubUpdater {
 
     public static void download(Activity activity, Release release, DownloadListener listener) {
         if (download != null) {
+            listener.onFinished(false, false);
             return;
         }
         if (!mayHandOff(release, false)) {
+            listener.onFinished(false, false);
+            bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
+            return;
+        }
+        final Call call;
+        try {
+            call = client().newCall(new Request.Builder().url(release.apkUrl)
+                    .header("User-Agent", "materialless").build());
+        } catch (Exception e) {
+            FileLog.e("GitHubUpdater: invalid download request", e);
             listener.onFinished(false, false);
             bulletin(LocaleController.getString(R.string.OEUpdateDownloadFailed), true);
             return;
@@ -1072,8 +1089,6 @@ public final class GitHubUpdater {
             }
         }
         File target = new File(dir, release.apkName.replaceAll("[^A-Za-z0-9._-]", "_"));
-        Call call = client().newCall(new Request.Builder().url(release.apkUrl)
-                .header("User-Agent", "materialless").build());
         download = call;
         downloadDone = 0;
         downloadTotal = release.apkSize;

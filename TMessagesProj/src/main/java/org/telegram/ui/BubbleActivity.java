@@ -236,6 +236,7 @@ public class BubbleActivity extends BasePermissionsActivity implements INavigati
     protected void onDestroy() {
         OnboardingPickerOrigin.onActivityDestroyed(this);
         SettingsBackupPickerOrigin.onActivityDestroyed(this);
+        app.exteraless.chats.AttachMediaPicker.onActivityDestroyed(this);
         app.exteraless.badges.BadgesRepository.INSTANCE.removeListener(clientAccessListener);
         super.onDestroy();
         if (currentAccount != -1) {
@@ -273,6 +274,7 @@ public class BubbleActivity extends BasePermissionsActivity implements INavigati
         super.onActivityResult(requestCode, resultCode, data);
         if (OnboardingPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
         if (SettingsBackupPickerOrigin.dispatchActivityResult(this, requestCode, resultCode, data)) return;
+        if (app.exteraless.chats.AttachMediaPicker.dispatchActivityResult(this, requestCode, resultCode, data)) return;
         ThemeEditorView editorView = ThemeEditorView.getInstance();
         if (editorView != null) {
             editorView.onActivityResult(requestCode, resultCode, data);

@@ -145,6 +145,13 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
 
         card = new LinearLayout(context) {
             @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                fitWidth(MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                        ? Integer.MAX_VALUE : MeasureSpec.getSize(widthMeasureSpec));
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
+
+            @Override
             protected void dispatchDraw(@NonNull Canvas canvas) {
                 super.dispatchDraw(canvas);
                 drawProgressLine(canvas, getWidth(), getHeight());
@@ -303,8 +310,6 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         cardBg.setCornerRadius(cardRadius);
         card.invalidateOutline();
 
-        boolean coverVisible = coverMode != PlayerStyle.MINI_COVER_HIDDEN;
-        cover.setVisibility(coverVisible ? VISIBLE : GONE);
         LinearLayout.LayoutParams coverParams = (LinearLayout.LayoutParams) cover.getLayoutParams();
         if (coverParams.width != dp(coverSize)) {
             coverParams.width = dp(coverSize);
@@ -313,18 +318,9 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         }
         coverRadius = coverMode == PlayerStyle.MINI_COVER_ROUND ? dp(coverSize) / 2 : dp(compact ? 10 : 12);
         cover.setRadius(coverRadius);
-        LinearLayout.LayoutParams textParams = (LinearLayout.LayoutParams) texts.getLayoutParams();
-        int textStart = coverVisible ? dp(12) : dp(shape == PlayerStyle.MINI_SHAPE_PILL ? 10 : 6);
-        if (textParams.leftMargin != textStart) {
-            textParams.leftMargin = textStart;
-            texts.setLayoutParams(textParams);
-        }
-
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, compact ? 14 : 15);
         bindTexts();
-        prevButton.setVisibility(PlayerStyle.miniPrevious() ? VISIBLE : GONE);
-        nextButton.setVisibility(PlayerStyle.miniNext() ? VISIBLE : GONE);
-        closeButton.setVisibility(PlayerStyle.miniClose() ? VISIBLE : GONE);
+        fitWidth(card.getWidth() > 0 ? card.getWidth() : Integer.MAX_VALUE);
         progressStyle = PlayerStyle.miniProgress();
         playButton.setRingVisible(progressStyle == PlayerStyle.MINI_PROGRESS_RING);
         card.invalidate();
@@ -333,6 +329,45 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         refreshColors(animated);
         if (heightChanged) {
             notifyOffset();
+        }
+    }
+
+    private void fitWidth(int width) {
+        boolean showCover = PlayerStyle.miniCover() != PlayerStyle.MINI_COVER_HIDDEN;
+        boolean showPrevious = PlayerStyle.miniPrevious();
+        boolean showNext = PlayerStyle.miniNext();
+        boolean showClose = PlayerStyle.miniClose();
+        int noCoverMargin = dp(PlayerStyle.miniShape() == PlayerStyle.MINI_SHAPE_PILL ? 10 : 6);
+        int textStart = showCover ? dp(12) : noCoverMargin;
+        LinearLayout.LayoutParams textParams = (LinearLayout.LayoutParams) texts.getLayoutParams();
+        int coverWidth = ((LinearLayout.LayoutParams) cover.getLayoutParams()).width;
+        int previousWidth = ((LinearLayout.LayoutParams) prevButton.getLayoutParams()).width;
+        int nextWidth = ((LinearLayout.LayoutParams) nextButton.getLayoutParams()).width;
+        int closeWidth = ((LinearLayout.LayoutParams) closeButton.getLayoutParams()).width;
+        int playWidth = ((LinearLayout.LayoutParams) playButton.getLayoutParams()).width;
+        int textSpace = width - card.getPaddingLeft() - card.getPaddingRight() - playWidth
+                - textStart - textParams.rightMargin - (showCover ? coverWidth : 0)
+                - (showPrevious ? previousWidth : 0) - (showNext ? nextWidth : 0) - (showClose ? closeWidth : 0);
+        int minTitleWidth = dp(80);
+        if (showPrevious && textSpace < minTitleWidth) {
+            showPrevious = false;
+            textSpace += previousWidth;
+        }
+        if (showCover && textSpace < minTitleWidth) {
+            showCover = false;
+            textSpace += coverWidth + textStart - noCoverMargin;
+            textStart = noCoverMargin;
+        }
+        if (showNext && textSpace < minTitleWidth) {
+            showNext = false;
+        }
+        cover.setVisibility(showCover ? VISIBLE : GONE);
+        prevButton.setVisibility(showPrevious ? VISIBLE : GONE);
+        nextButton.setVisibility(showNext ? VISIBLE : GONE);
+        closeButton.setVisibility(showClose ? VISIBLE : GONE);
+        if (textParams.leftMargin != textStart) {
+            textParams.leftMargin = textStart;
+            texts.setLayoutParams(textParams);
         }
     }
 

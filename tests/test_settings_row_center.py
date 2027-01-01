@@ -15,7 +15,14 @@ def test_real_settings_link_and_search_entrypoints():
     assert "new SettingsRowScroll(list, manager" in java_block(base, "public void scrollToRow(")
     assert "expandGroupFor(key)" in base and "scope.matches(this)" in base
     assert "finalNeko_fragment.scrollToRow(rowFinal, unknown)" in helper
-    assert "fragment.scrollToRow(key, null)" in helper
+    # Search opens a fresh fragment on each click, then scrolls that exact instance.
+    # The companion settings-search JVM probe exercises repeated opens and fresh state.
+    for kind in ("BaseNekoSettingsActivity", "BaseNekoXSettingsActivity"):
+        route = f"{kind} target = factory.get();"
+        start = helper.index(route)
+        body = helper[start:helper.index("};", start)]
+        assert "callback.presentFragment(target);" in body
+        assert "target.scrollToRow(key, null)" in body
     for name in ("OpenExteraAppNavigationActivity", "FloatingDockSettingsActivity", "MaterialSettingsListActivity"):
         source = (ROOT / f"app/exteraless/settings/{name}.java").read_text()
         assert "linkedRow.request(" in source and "linkedRow.resume()" in source and "linkedRow.cancel()" in source

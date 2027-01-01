@@ -239,17 +239,21 @@ def test_exact_beta_curated_notes_require_both_languages(tmp_path, monkeypatch):
 
 
 def test_current_beta_curated_notes_match_bundled_changelog_and_leave_stable_range_separate():
-    tag = "1.9.3-beta.3"
+    tag = "1.9.5-beta.2"
+    historical_tag = "1.9.3-beta.3"
     for lang in ("en", "ru"):
         text = (release_notes.CHANGELOG_DIR / f"{lang}.md").read_text(encoding="utf-8-sig")
         assert text.startswith(f"## {tag}\n")
         bundled = text.split("\n## ", 1)[0].split("\n", 1)[1].strip()
         assert bundled == release_notes.curated_notes(tag, lang)
+        assert "1393" in bundled and ".fdock" in bundled
+        old_section = text.split(f"## {historical_tag}\n", 1)[1].split("\n## ", 1)[0].strip()
+        assert old_section == release_notes.curated_notes(historical_tag, lang)
         assert "## 1.9.2-beta.1\n" in text
         for anchor in ("Bloom", "Material Studio", "13.3.1", "1348"):
-            assert anchor in bundled
+            assert anchor in old_section
     stable = release_notes.render("1.9.2 v2", "abcdef0", [], "stable", "1.9.1")
-    assert "Material Studio" not in stable and tag not in stable
+    assert "Material Studio" not in stable and historical_tag not in stable and tag not in stable
 
 
 def test_workflow_separates_stable_and_beta_triggers():

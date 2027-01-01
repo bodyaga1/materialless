@@ -362,7 +362,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
             emptyLp.bottomMargin = dp(GAP_DP);
             column.addView(empty, emptyLp);
 
-            list = new LinearLayout(context);
+            list = new OrderList(context);
             list.setOrientation(LinearLayout.VERTICAL);
             list.setClipChildren(false);
             column.addView(list, new LinearLayout.LayoutParams(-1, -2));
@@ -374,6 +374,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
             reset.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
             reset.setGravity(Gravity.CENTER);
             reset.setPadding(0, dp(12), 0, dp(12));
+            reset.setMinHeight(dp(48));
             reset.setOnClickListener(v -> {
                 MslConfig.resetItemLayout();
                 loadOrderedKnown();
@@ -382,6 +383,33 @@ public class MaterialSettingsListActivity extends BaseFragment {
             column.addView(reset, new LinearLayout.LayoutParams(-1, -2));
 
             addView(column, new FrameLayout.LayoutParams(-1, -2));
+        }
+
+        private final class OrderList extends LinearLayout {
+            OrderList(Context context) {
+                super(context);
+            }
+
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                // Use the largest natural label height for every drag slot.
+                for (View row : rowViews) {
+                    row.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    row.forceLayout();
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+                int height = dp(ROW_DP);
+                for (View row : rowViews) height = Math.max(height, row.getMeasuredHeight());
+                boolean resized = false;
+                for (View row : rowViews) {
+                    row.getLayoutParams().height = height;
+                    if (row.getMeasuredHeight() != height) {
+                        row.forceLayout();
+                        resized = true;
+                    }
+                }
+                if (resized) super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            }
         }
 
         private int dp(float v) {
@@ -394,7 +422,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
             tv.setTextSize(18);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
             tv.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
-            tv.setSingleLine(true);
+            tv.setSingleLine(false);
+            tv.setMaxLines(3);
             tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
             return tv;
         }
@@ -457,7 +486,9 @@ public class MaterialSettingsListActivity extends BaseFragment {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setBackground(sectionBg(first, last, false));
-                row.setPadding(dp(20), 0, fixed ? dp(20) : dp(8), 0);
+                row.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+                row.setMinimumHeight(dp(ROW_DP));
+                row.setPaddingRelative(dp(20), dp(6), fixed ? dp(20) : dp(8), dp(6));
                 row.setTag(new boolean[]{first, last});
 
                 TextView tv = rowTitle(getContext(), fixed ? accountTitles.get(k) : knownTitles.get(index));
@@ -521,7 +552,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
                     });
                 }
 
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(ROW_DP));
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
                 if (!first && listView.hasMaterialSettings()) rowParams.topMargin = dp(2);
                 list.addView(row, rowParams);
                 rowViews.add(row);

@@ -2006,7 +2006,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 app.exteraless.settingslist.ExpressiveStyle palette = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
                 int seed = groupStyle - 1;
                 int accent = palette.settingsAccent(seed);
-                groupSurface = app.exteraless.settingslist.ExpressiveStyle.mix(palette.surface, accent, palette.dark ? .21f : .34f);
+                groupSurface = app.exteraless.settingslist.ExpressiveStyle.mix(palette.surface, accent, palette.dark ? .21f : .34f) | 0xff000000;
+                titleView.setTextColor(app.exteraless.settingslist.ExpressiveStyle.readableInk(titleView.getCurrentTextColor(), groupSurface));
+                subtitleView.setTextColor(app.exteraless.settingslist.ExpressiveStyle.readableInk(subtitleView.getCurrentTextColor(), groupSurface));
+                valueView.setTextColor(app.exteraless.settingslist.ExpressiveStyle.readableInk(valueView.getCurrentTextColor(), groupSurface));
                 iconLayout.setBackground(app.exteraless.settingslist.ExpressiveStyle.settingsBadge(seed, accent));
                 iconView.setColorFilter(app.exteraless.settingslist.ExpressiveStyle.ink(accent), PorterDuff.Mode.SRC_IN);
             } else if (iconLayout.getBackground() != iconBackground) {

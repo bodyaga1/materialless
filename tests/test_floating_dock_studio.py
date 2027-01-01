@@ -1,4 +1,4 @@
-"""Exercise the shipped Studio's configuration code with a fake Android settings bridge."""
+"""Legacy Python Studio reference contract for the native migration."""
 import importlib.util
 import json
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 
-SOURCE = Path(__file__).resolve().parents[1] / 'TMessagesProj/src/main/python/floating_dock_studio.py'
+SOURCE = Path(__file__).resolve().parents[1] / 'tests/fixtures/legacy_dock/floating_dock_studio.py'
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def settings(studio, monkeypatch):
     return studio.StudioSettings(activity)
 
 
-def test_all_studio_pages_shipped(studio, settings):
+def test_legacy_studio_pages_reference(studio, settings):
     editor = studio.DockStudio(settings)
     expected = {
         'home', 'buttons', 'reorder', 'look', 'styles', 'custom_style', 'spacing', 'button_colors',

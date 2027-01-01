@@ -30,6 +30,10 @@ jobs:
       - name: Run regressions
         run: |
           python -m pip install pytest PyYAML numpy==2.4.6 -r Tools/release_poster/requirements.txt
+          # The native dock state tests run against the production Java sources with real JSON parsing.
+          export DOCK_STATE_JSON_JAR="$RUNNER_TEMP/json-20240303.jar"
+          curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar --output "$DOCK_STATE_JSON_JAR"
+          printf '%s  %s\n' '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed' "$DOCK_STATE_JSON_JAR" | sha256sum --check --status
           python -m pytest -q tests/
 
   build:

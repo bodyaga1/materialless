@@ -109,10 +109,12 @@ public class MateriallessUpdateActivity extends BaseFragment {
 
     private int downloadPercent;
     private boolean destroyed;
+    private boolean checkChannelAfterDownload;
     private int lastBottomHeight = -1;
     private final Runnable updaterListener = () -> {
         if (!destroyed) {
             refresh();
+            flushPendingChannelCheck();
         }
     };
 
@@ -245,9 +247,9 @@ public class MateriallessUpdateActivity extends BaseFragment {
         // ------------------------------------------------------------ о клиенте
         infoHeader = header(context, tr("О клиенте", "About the client"));
         content.addView(infoHeader, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, dp(14), dp(22), 0, dp(8)));
-        infoRows[0] = new Row(context, tr("Версия клиента", "Client version"), null);
-        infoRows[1] = new Row(context, tr("Версия API", "API version"), tr("Слой Telegram API", "Telegram API layer"));
-        infoRows[2] = new Row(context, tr("Номер сборки", "Build number"), null);
+        infoRows[0] = new Row(context, tr("Версия клиента", "Client version"), null, true);
+        infoRows[1] = new Row(context, tr("Версия API", "API version"), tr("Слой Telegram API", "Telegram API layer"), false);
+        infoRows[2] = new Row(context, tr("Номер сборки", "Build number"), null, false);
         for (int i = 0; i < infoRows.length; i++) {
             infoRows[i].badge.shapeSeed = new int[]{15, 18, 5}[i];
             content.addView(infoRows[i].view, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, i == 0 ? 0 : dp(2), 0, 0));
@@ -339,14 +341,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         betaRow.setOnClickListener(v -> {
             GitHubUpdater.setBetaUpdates(!GitHubUpdater.betaUpdates());
             refresh();
-            if (!GitHubUpdater.isChecking() && !GitHubUpdater.isDownloading()) {
-                GitHubUpdater.checkNow(() -> {
-                    if (!destroyed) {
-                        refresh();
-                    }
-                });
-                refresh();
-            }
+            requestCheckAfterChannelSelection();
         });
         autoCard.addView(betaRow, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         content.addView(autoCard, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
@@ -498,6 +493,27 @@ public class MateriallessUpdateActivity extends BaseFragment {
     }
 
     // ---------------------------------------------------------------- действия
+    private void requestCheckAfterChannelSelection() {
+        if (GitHubUpdater.isDownloading()) {
+            checkChannelAfterDownload = true;
+            GitHubUpdater.cancelDownload();
+            return;
+        }
+        checkChannelAfterDownload = false;
+        if (!GitHubUpdater.isChecking()) {
+            GitHubUpdater.checkNow(() -> {
+                if (!destroyed) refresh();
+            });
+            refresh();
+        }
+    }
+
+    private void flushPendingChannelCheck() {
+        if (checkChannelAfterDownload && !GitHubUpdater.isDownloading()) {
+            requestCheckAfterChannelSelection();
+        }
+    }
+
     private void onCheckClick() {
         if (GitHubUpdater.isChecking() || GitHubUpdater.isDownloading()) {
             return;
@@ -704,6 +720,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         super.onResume();
         GitHubUpdater.addListener(updaterListener);
         refresh();
+        flushPendingChannelCheck();
     }
 
     @Override
@@ -768,7 +785,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
         final TextView sub;
         final TextView value;
 
-        Row(Context context, String name, String subtitle) {
+        Row(Context context, String name, String subtitle, boolean fullValue) {
             view = new LinearLayout(context);
             MaterialMotion.pressCard(view, true);
             view.setOrientation(LinearLayout.HORIZONTAL);
@@ -790,11 +807,16 @@ public class MateriallessUpdateActivity extends BaseFragment {
                 sub.setVisibility(View.GONE);
             }
             column.addView(sub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
-            value = text(context, 16, true, 1);
-            value.setMaxWidth(dp(104));
-            value.setGravity(Gravity.CENTER);
+            value = text(context, 16, true, fullValue ? Integer.MAX_VALUE : 1);
+            value.setGravity(fullValue ? Gravity.START : Gravity.CENTER);
             value.setPadding(dp(10), dp(5), dp(10), dp(5));
-            view.addView(value, ll(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, dp(6), 0, 0, 0));
+            if (fullValue) {
+                value.setEllipsize(null);
+                column.addView(value, ll(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(6), 0, 0));
+            } else {
+                value.setMaxWidth(dp(104));
+                view.addView(value, ll(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, dp(6), 0, 0, 0));
+            }
         }
     }
 

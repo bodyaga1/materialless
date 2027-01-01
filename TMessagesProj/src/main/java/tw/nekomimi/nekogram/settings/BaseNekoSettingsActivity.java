@@ -450,7 +450,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         return Collections.emptyList();
     }
 
-    private boolean expandGroupFor(String key) {
+    protected final boolean expandGroupFor(String key) {
         for (CollapsibleGroup group : collapsibleGroups()) {
             if (group.expanded.getAsBoolean()) {
                 continue;
@@ -476,20 +476,26 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
         return rowMapReverse;
     }
 
+    protected void onSearchRowsBuilt() {}
+
     public void buildRowsForSearch() {
         List<CollapsibleGroup> groups = collapsibleGroups();
         boolean[] was = new boolean[groups.size()];
         for (int i = 0; i < groups.size(); i++) {
             was[i] = groups.get(i).expanded.getAsBoolean();
-            groups.get(i).setExpanded.accept(true);
         }
-        updateRows();
-        searchRows.clear();
-        searchRows.putAll(rowMapReverse);
-        for (int i = 0; i < groups.size(); i++) {
-            groups.get(i).setExpanded.accept(was[i]);
+        try {
+            for (CollapsibleGroup group : groups) group.setExpanded.accept(true);
+            updateRows();
+            searchRows.clear();
+            searchRows.putAll(rowMapReverse);
+            onSearchRowsBuilt();
+        } finally {
+            for (int i = 0; i < groups.size(); i++) {
+                groups.get(i).setExpanded.accept(was[i]);
+            }
+            updateRows();
         }
-        updateRows();
     }
 
     public int getSearchGuid() {

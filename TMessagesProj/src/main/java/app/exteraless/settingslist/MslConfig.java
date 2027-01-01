@@ -88,6 +88,12 @@ public final class MslConfig {
         return !enabled() || bool(KEY_CHANGELOG_BUTTON, true);
     }
 
+    /** The new initial layout applies only before the user chooses their own layout. */
+    public static boolean useDefaultSections() {
+        SharedPreferences preferences = prefs();
+        return !preferences.contains(KEY_REGROUP) && !preferences.contains(KEY_ORDER);
+    }
+
     public static boolean regroup() {
         return bool(KEY_REGROUP, false);
     }

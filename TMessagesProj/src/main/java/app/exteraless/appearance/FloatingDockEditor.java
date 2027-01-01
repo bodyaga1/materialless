@@ -3,6 +3,7 @@ package app.exteraless.appearance;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.app.Dialog;
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -15,7 +16,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -23,6 +23,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.telegram.messenger.R;
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -58,14 +60,28 @@ public final class FloatingDockEditor {
     }
 
     private static Context activityContext(Context fallback) {
-        LaunchActivity act = LaunchActivity.instance;
-        return act != null && !act.isFinishing() && !act.isDestroyed() ? act : fallback;
+        Activity activity = fallback == null ? null : AndroidUtilities.findActivity(fallback);
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed() ? activity : null;
+    }
+
+    public static void show(Context context, Theme.ResourcesProvider rp) {
+        Activity activity = (Activity) activityContext(context);
+        if (activity == null) return;
+        BaseFragment fragment = LaunchActivity.getLastFragment();
+        if (fragment == null || fragment.isFinished || fragment.getParentActivity() != activity) return;
+        ButtonsActivity target = new ButtonsActivity();
+        target.setCurrentAccount(fragment.getCurrentAccount());
+        fragment.presentFragment(target);
     }
 
     public static void showShapePicker(Context context, Theme.ResourcesProvider rp, Runnable onChanged) {
+        Context owner = activityContext(context);
+        if (owner == null) return;
         try {
-            new FloatingDockEditor(activityContext(context), rp).showShapes(onChanged);
-        } catch (Throwable ignore) {
+            new FloatingDockEditor(owner, rp).showShapes(onChanged);
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            Toast.makeText(owner, FloatingDockConfig.tr("Не удалось открыть галерею форм", "Could not open the shape gallery"), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -264,68 +280,10 @@ public final class FloatingDockEditor {
     private void renderMain() {
         LinearLayout card = cardMain;
         card.removeAllViews();
-        LinearLayout holder = new LinearLayout(ctx);
-        holder.setGravity(Gravity.CENTER);
-        holder.setBackground(rr(cPage, 18));
-        holder.setPadding(dp(10), dp(10), dp(10), dp(10));
-        HorizontalScrollView preview = new HorizontalScrollView(ctx);
-        preview.setHorizontalScrollBarEnabled(false);
-        preview.setFillViewport(true);
-        preview.setBackground(rr(cBar, 30));
-        preview.setClipToOutline(true);
-        LinearLayout cap = new LinearLayout(ctx);
-        cap.setOrientation(LinearLayout.HORIZONTAL);
-        cap.setGravity(Gravity.CENTER);
-        cap.setPadding(dp(6), 0, dp(6), 0);
-        boolean showLabels = FloatingDockConfig.bool("show_labels");
-        String selected = null;
-        for (String k : sel) {
-            if (!FloatingDockConfig.NO_LABEL_KEYS.contains(k)) {
-                selected = k;
-                break;
-            }
-        }
-        for (String k : sel) {
-            boolean first = k.equals(selected);
-            LinearLayout item = new LinearLayout(ctx);
-            item.setOrientation(LinearLayout.HORIZONTAL);
-            item.setGravity(Gravity.CENTER);
-            if (first) {
-                item.setBackground(rr(cInd, 22));
-                item.setPadding(dp(10), 0, dp(10), 0);
-            }
-            item.addView(iconView(k, first ? cOnInd : cUnsel, first), new LinearLayout.LayoutParams(dp(24), dp(24)));
-            if (first && showLabels) {
-                TextView tv = text(FloatingDockConfig.label(k), 12, cOnInd, true);
-                tv.setMaxLines(1);
-                tv.setEllipsize(TextUtils.TruncateAt.END);
-                tv.setMaxWidth(dp(124));
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-                tlp.setMargins(dp(6), 0, 0, 0);
-                item.addView(tv, tlp);
-            }
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(first ? -2 : dp(34), dp(40), 1f);
-            ilp.setMargins(dp(2), 0, dp(2), 0);
-            cap.addView(item, ilp);
-        }
-        preview.addView(cap, new FrameLayout.LayoutParams(-2, -1));
-        holder.addView(preview, new LinearLayout.LayoutParams(0, dp(56), 1f));
-        if (FloatingDockConfig.num("search_placement") == 1) {
-            FloatingDockStyle.Colors colors = FloatingDockStyle.compute(rp);
-            int size = dp(FloatingDockConfig.num("search_size"));
-            int fg = FloatingDockStyle.searchPalette(colors)[1];
-            FrameLayout search = new FrameLayout(ctx);
-            search.setBackground(FloatingDockStyle.searchBackground(colors, size, -1));
-            int isz = FloatingDockStyle.searchIconSize(size, -1);
-            search.addView(iconView("search", fg, false), new FrameLayout.LayoutParams(isz, isz, Gravity.CENTER));
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(size, size);
-            slp.leftMargin = dp(FloatingDockConfig.num("search_gap"));
-            slp.gravity = Gravity.CENTER_VERTICAL;
-            holder.addView(search, slp);
-        }
+        NativeDockPreview preview = new NativeDockPreview(ctx, rp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
         hlp.setMargins(0, 0, 0, dp(10));
-        card.addView(holder, hlp);
+        card.addView(preview, hlp);
 
         int perRow = columns();
         List<String> all = FloatingDockConfig.DEFAULT_ORDER;

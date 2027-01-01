@@ -15,7 +15,13 @@ def test_dock_uses_native_settings_header_and_navigation():
     assert 'presentFragment(new FloatingDockSettingsActivity())' in route
     assert 'FloatingDockStudio' not in route
     search = java_block(SETTINGS, 'public void addSearchResults(')
-    assert 'callback.presentFragment(this)' in search and 'linkedRow.request' in search
+    assert 'new FloatingDockSettingsActivity(page, rowKey)' in search
+    assert 'target.setCurrentAccount(fragment.getCurrentAccount())' in search
+    assert 'callback.presentFragment(target)' in search and 'target.linkedRow.request' in search
+    assert 'callback.presentFragment(this)' not in search
+    resume = java_block(SETTINGS, 'public void onResume()')
+    assert 'pendingRowKey = null' in resume and 'key.equals(rows.get(i).key)' in resume
+    assert 'linkedRow.request' in resume and 'linkedRow.resume()' in resume
     assert 'FloatingDockStudio' not in search
     native = java_block(SETTINGS, 'public View createView(Context context)')
     assert native.index('listView = new RecyclerListView(context)') < native.index('applyStandaloneSettingsHeader(listView)')
@@ -34,13 +40,29 @@ def test_dock_uses_native_settings_header_and_navigation():
 
 def test_file_import_and_saved_libraries_move_without_replacing_live_dock():
     file = java_block(STUDIO, 'public static boolean openFile(')
-    assert 'new FloatingDockSettingsActivity(file)' in file and 'fragment.presentFragment(settings)' in file
+    assert 'present(activity, FloatingDockSettingsActivity.forImport(file, name))' in file
+    present = java_block(STUDIO, 'private static boolean present(')
+    assert 'target.setCurrentAccount(fragment.getCurrentAccount())' in present
+    assert 'fragment.presentFragment(target)' in present
     transition = java_block(SETTINGS, 'public void onTransitionAnimationEnd(')
-    assert 'readConfig(() -> new FileInputStream(file))' in transition
+    assert 'openPendingImport()' in transition
+    pending = java_block(SETTINGS, 'private void openPendingImport(')
+    assert 'new FileInputStream(file)' in pending and 'receiveImport(generation, doc, fallbackName)' in pending
     read = java_block(SETTINGS, 'private void readConfig(')
-    assert 'FloatingDockConfig.readDocument(in)' in read and 'applySections(doc.values, doc.name)' in read
+    assert 'FloatingDockConfig.readDocument(in)' in read and 'receiveImport(generation, doc, "")' in read
+    receive = java_block(SETTINGS, 'private void receiveImport(')
+    assert 'currentFileOperation(generation)' in receive and 'showPendingImport()' in receive
+    staged = java_block(SETTINGS, 'private void showPendingImport(')
+    assert 'isPaused() || inTransitionAnimation' in staged
+    assert 'applySections(pendingDocument.values, pendingDocumentName)' in staged
+    # Parsing / presenting import may only stage a confirmation, not write settings.
+    for block in (file, pending, read, receive, staged):
+        assert 'FloatingDockConfig.apply(' not in block
     library = java_block(CONFIG, 'public static final class Library')
-    assert 'previousKey + ":native_v2"' in library
-    assert 'p.contains(key)' in library and 'readEntries(new JSONArray(studio), true)' in library
-    assert 'readEntries(loadArray(previousKey), false)' in library
+    assert 'NativeDockStudioState.profiles()' in library and 'NativeDockStudioState.styles()' in library
+    assert 'ids.put(display, entry.id)' in library
+    assert 'NativeDockStudioState.applyStyle(id)' in library and 'NativeDockStudioState.applyProfile(id)' in library
+    migration = java_block(CONFIG, 'static String readStudioState(')
+    assert migration.index('String stored = p.getString(storage, null)') < migration.index('String v2 = nativeV2Key(key)')
+    assert 'studioLibrary(NativeDockStudioState.STYLES.equals(key), v2)' in migration
     assert 'FloatingDockConfig.apply(' not in library

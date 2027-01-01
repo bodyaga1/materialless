@@ -133,6 +133,13 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
 
     public String getSettingKey() { return settingKey; }
 
+    /** Null restores the normal navigation arrow when this holder is recycled. */
+    public void setDisclosureState(Boolean expanded) {
+        if (arrow != null) {
+            arrow.setRotation(expanded == null ? 0f : (expanded ? -90f : 90f) * (LocaleController.isRTL ? -1f : 1f));
+        }
+    }
+
     public void drawLinkHighlight(android.graphics.Canvas canvas, int color, float alpha) {
         android.graphics.drawable.GradientDrawable outline = ExpressiveStyle.shape((color & 0xffffff) | 0x22000000, top, bottom);
         outline.setStroke(dp(2), color);
@@ -144,13 +151,15 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     @Override public void updateColors() {
         ExpressiveStyle colors = new ExpressiveStyle(provider);
         int accent = colors.settingsAccent(style);
-        body.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, accent, colors.dark ? .21f : .34f), top, bottom));
+        int fill = colors.settingsCardSurface(accent);
+        int secondary = colors.secondaryOn(fill);
+        body.setBackground(ExpressiveStyle.shape(fill, top, bottom));
         title.setTextColor(colors.text);
-        detail.setTextColor(colors.secondary);
+        detail.setTextColor(secondary);
         body.setForeground(ExpressiveStyle.settingsPress(top, bottom, colors.dark));
         badge.setBackground(ExpressiveStyle.settingsBadge(style, accent));
         badge.setColorFilter(ExpressiveStyle.ink(accent));
-        if (arrow != null) arrow.setColorFilter(colors.secondary);
+        if (arrow != null) arrow.setColorFilter(secondary);
     }
 
     @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {

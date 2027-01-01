@@ -8,9 +8,11 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
+import java.util.function.*;
 import static app.materialless.docktest.AndroidUtilities.dp;
 
 class AndroidUtilities {
+    static Activity findActivity(Context c){ return c instanceof Activity?(Activity)c:null; }
     static final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     static void runOnUIThread(Runnable task){handler.post(task);}
     static void runOnUIThread(Runnable task,long delay){handler.postDelayed(task,delay);}
@@ -19,38 +21,39 @@ class AndroidUtilities {
     static int dp(float n){return (int)Math.ceil(n*density);}
     static Typeface bold(){return Typeface.DEFAULT_BOLD;}
 }
-class ApplicationLoader {static Context applicationContext;}
-class LaunchActivity extends Activity {static LaunchActivity instance;}
+class ApplicationLoader {static Context applicationContext; static String getApplicationId(){return "app.materialless.docktest";}}
+class LaunchActivity extends Activity {
+    static LaunchActivity instance;
+    static BaseFragment getLastFragment(){return null;}
+    boolean presentFragment(BaseFragment f){throw new AssertionError("host navigation");}
+}
 class DialogsActivity {}
 class BaseFragment {
-    View fragmentView;
-    ActionBar actionBar = new ActionBar();
-    Theme.ResourcesProvider getResourceProvider(){return null;}
-    boolean isSupportEdgeToEdge(){return false;}
+    public boolean isFinished;
+    protected boolean inTransitionAnimation;
+    protected View fragmentView;
+    protected ActionBar actionBar = new ActionBar();
+    public Activity getParentActivity(){return null;}
+    public int getCurrentAccount(){return 0;}
+    public void setCurrentAccount(int a){}
+    public Theme.ResourcesProvider getResourceProvider(){return null;}
+    public boolean presentFragment(BaseFragment f){throw new AssertionError("host navigation");}
+    public boolean isPaused(){return false;}
+    public boolean isLastFragment(){return true;}
+    protected boolean isFinishing(){return false;}
+    public void onPause(){} public void onResume(){} public void clearViews(){}
+    public void onTransitionAnimationEnd(boolean open,boolean backward){} public void onFragmentDestroy(){}
+    public void onActivityResultFragment(int a,int b,Intent c){}
+    public void startActivityForResult(Intent i,int n){throw new AssertionError("host activity result");}
+    public void finishFragment(){throw new AssertionError("host navigation");}
+    public boolean isSupportEdgeToEdge(){return false;}
+    protected RecyclerListView getListViewForSimpleGlass(){return null;}
     protected int getSettingsHeaderGap(){return 0;}
-    View createView(Context context){return null;}
-    void applyStandaloneSettingsHeader(ViewGroup scroll){}
-    void finishFragment(){}
-    void onResume(){}
-    void clearViews(){}
-    void onFragmentDestroy(){}
-    void showDialog(Dialog dialog){dialog.show();}
-}
-class ActionBar {
-    void setBackButtonImage(int icon){}
-    void setTitle(String title){}
-    Menu createMenu(){return new Menu();}
-    void setActionBarMenuOnItemClick(ActionBarMenuOnItemClick action){}
-    static class Menu {
-        View addItem(int id,int icon,Theme.ResourcesProvider rp){return new View(ApplicationLoader.applicationContext);}
-    }
-    static class ActionBarMenuOnItemClick {public void onItemClick(int id){}}
-}
-class SectionsScrollView extends ScrollView {
-    SectionsScrollView(Context context,LinearLayout content,Theme.ResourcesProvider rp){super(context);}
-    void setDrawBackground(boolean enabled){}
-    void setDrawSectionSurfaces(boolean enabled){}
-    void setDrawSectionCorners(boolean enabled){}
+    public View createView(Context c){return null;}
+    protected boolean applyStandaloneSettingsHeader(ViewGroup v){return false;}
+    protected int getThemedColor(int key){return Theme.getColor(key);}
+    public Dialog showDialog(Dialog d){throw new AssertionError("unexpected dialog owner");}
+    public Dialog showDialog(Dialog d, DialogInterface.OnDismissListener l){throw new AssertionError("unexpected dialog owner");}
 }
 class LocaleController {
     static final LocaleController locale=new LocaleController();
@@ -62,7 +65,7 @@ class LocaleController {
 class NekoConfig {
     static SharedPreferences getPreferences(){return ApplicationLoader.applicationContext.getSharedPreferences("dock",0);}
 }
-class MaterialMotion {static boolean enabled(){return false;}}
+class MaterialMotion {static final long PRESS=100; static boolean enabled(){return false;}}
 class MainTabsUiHelper {static boolean isFloatingDock(){return true;}}
 class FileLog {static void e(Object... args){throw new AssertionError(Arrays.toString(args));}}
 class IconPickerController {static void finishEditing(){}}
@@ -71,7 +74,7 @@ class IconPack {String getName(){return "Иконки для чатов";}}
 class IconPackStorage {static IconPack findPackById(String id){return new IconPack();}}
 class IconObserver {static void setSuspended(boolean b){}static Set<Integer> getUsedIcons(){return Collections.emptySet();}}
 class ReplaceIconBottomSheet {ReplaceIconBottomSheet(Context c,String id,int res,Runnable f){}void show(){}}
-class ScaleStateListAnimator {static void apply(View v){}}
+class ScaleStateListAnimator {static void apply(View v){}static void apply(View v,float a,float b){}}
 class CubicBezierInterpolator {
     static final android.view.animation.Interpolator EASE_OUT_QUINT=x->x,EASE_OUT_BACK=x->x;
 }
@@ -86,7 +89,9 @@ class LayoutHelper {
 class GridLayoutManager {GridLayoutManager(Context c,int n){}}
 class RecyclerView extends FrameLayout {
     RecyclerView(Context c){super(c);}
-    static class ViewHolder {View itemView;ViewHolder(View v){itemView=v;}}
+    static final int NO_POSITION=-1;
+    static class ViewHolder {View itemView;ViewHolder(View v){itemView=v;} int getItemViewType(){return 0;}}
+    static class LayoutParams extends ViewGroup.MarginLayoutParams {LayoutParams(int w,int h){super(w,h);}}
 }
 class RecyclerListView extends RecyclerView {
     RecyclerListView(Context c){super(c);}
@@ -96,9 +101,13 @@ class RecyclerListView extends RecyclerView {
         abstract ViewHolder onCreateViewHolder(ViewGroup p,int type);
         abstract void onBindViewHolder(ViewHolder h,int p);
         abstract int getItemCount();
+        int getItemViewType(int i){return 0;}
         void notifyDataSetChanged(){}
     }
-    void setLayoutManager(GridLayoutManager g){}void setAdapter(SelectionAdapter a){}
+    void setLayoutManager(GridLayoutManager g){}void setLayoutManager(LinearLayoutManager g){}
+    void setSettingsGroupTypes(int... a){} static boolean materialSettingsEnabled(){return false;}
+    void setSettingsSections(boolean b){} boolean hasMaterialSettings(){return false;}
+    void setAdapter(SelectionAdapter a){}
     interface Listener{void tap(View v,int p);}void setOnItemClickListener(Listener l){}
 }
 class NaConfig {static int pack;static final NaConfig INSTANCE=new NaConfig();NaConfig getIconReplacements(){return this;}int Int(){return pack;}}
@@ -121,6 +130,8 @@ class IconPackManager {
 class Theme {
     interface ResourcesProvider {}
     static boolean dark;
+    static final int key_text_RedBold=2,key_windowBackgroundWhiteGrayText2=5,key_windowBackgroundGrayShadow=3;
+    static Drawable getThemedDrawable(Context c,int id,int key){return c.getDrawable(id);}
     static boolean isCurrentThemeDark(){return dark;}
     static final int key_dialogBackground=1,key_dialogTextBlack=2,key_dialogTextGray2=5,key_dialogTextHint=5,key_listSelector=3,
         key_featuredStickers_buttonText=1,key_featuredStickers_addButton=4,key_featuredStickers_addButtonPressed=4;
@@ -141,17 +152,86 @@ class Theme {
         };
     }
 }
+// Host-only adapters are never a real Telegram session. Navigation/account paths
+// fail if the isolated settings dialog or demo accidentally tries to invoke them.
+class TapFeedback {static void perform(View v){}}
+class UserConfig {
+    static final int MAX_ACCOUNT_COUNT=4,MAX_ACCOUNT_DEFAULT_COUNT=3;
+    static boolean hasPremiumOnAccounts(){throw new AssertionError("real account read");}
+    static int getActivatedAccountsCount(){throw new AssertionError("real account read");}
+    static UserConfig getInstance(int a){throw new AssertionError("real account read");}
+    boolean isClientActivated(){throw new AssertionError("real account read");}
+    TLRPC.User getCurrentUser(){throw new AssertionError("real account read");}
+}
+class TLRPC {static class User {}}
+class SettingsActivity extends BaseFragment {}
+class LoginActivity extends BaseFragment {LoginActivity(int i){}}
+class PlayerColors {
+    int primary,onSurface,surfaceContainer,outlineVariant,secondaryContainer,onSecondaryContainer,surfaceHigh;
+    static PlayerColors fromTheme(Theme.ResourcesProvider p){throw new AssertionError("profile color host");}
+}
+class BackupImageView extends View {
+    BackupImageView(Context c){super(c);}
+    static class ImageReceiver {void setCurrentAccount(int a){throw new AssertionError("real account read");}}
+    ImageReceiver getImageReceiver(){throw new AssertionError("real account read");}
+    void setForUserOrChat(TLRPC.User u,AvatarDrawable d){throw new AssertionError("real account read");}
+}
+class AvatarDrawable {void setInfo(int a,TLRPC.User u){throw new AssertionError("real account read");}}
+class ExpressiveSettings {static void cookie(Path p,float x,float y,float r,int n,float f){throw new AssertionError("profile avatar shape");}}
+class ChatHeaderUiHelper {
+    static int getHeaderStyle(){return 0;}
+    static int getHeaderButtonFillColor(Theme.ResourcesProvider p,int s){return Theme.getColor(Theme.key_windowBackgroundWhite,p);}
+    static int getHeaderButtonIconColor(Theme.ResourcesProvider p,int s){return Theme.getColor(Theme.key_windowBackgroundWhiteBlackText,p);}
+    static int getHeaderPositiveFillColor(Theme.ResourcesProvider p,int s){return Theme.getColor(Theme.key_windowBackgroundWhiteBlueText,p);}
+    static int getHeaderPositiveIconColor(Theme.ResourcesProvider p,int s){return Theme.getColor(Theme.key_windowBackgroundWhite,p);}
+}
+class SettingsRowScroll {
+    static class Route {
+        Route(BaseFragment f,Supplier<RecyclerListView> l,BooleanSupplier b,BooleanSupplier n){}
+        void request(IntSupplier row,Runnable unknown){throw new AssertionError("host settings navigation");}
+        void cancel(){} void resume(){}
+    }
+}
+class SettingsHelper{interface Callback{void presentFragment(BaseFragment f);}}
+class SettingsSearchResult {SettingsSearchResult(int i,String t,String a,String b,int res,Runnable r){}}
+class LinearLayoutManager {static final int VERTICAL=1; LinearLayoutManager(Context c,int o,boolean r){}}
+class ActionBar {
+    static abstract class ActionBarMenuOnItemClick {public abstract void onItemClick(int id);}
+    void setBackButtonImage(int r){}void setAllowOverlayTitle(boolean a){}void setTitle(CharSequence s){}
+    void setActionBarMenuOnItemClick(ActionBarMenuOnItemClick l){}
+    Menu createMenu(){return new Menu();}
+    static class Menu { View addItem(int id,int icon,Theme.ResourcesProvider rp){return new View(ApplicationLoader.applicationContext);} }
+}
+class SectionsScrollView extends ScrollView {
+    SectionsScrollView(Context c,LinearLayout content,Theme.ResourcesProvider rp){super(c);}
+    void setDrawBackground(boolean enabled){} void setDrawSectionSurfaces(boolean enabled){} void setDrawSectionCorners(boolean enabled){}
+}
+class Utilities {static class Queue {void postRunnable(Runnable r){throw new AssertionError("host global queue");}} static Queue globalQueue;}
+class HeaderCell extends View {HeaderCell(Context c){super(c);} void setText(CharSequence t){}}
+class TextCheckCell extends View {
+    TextCheckCell(Context c){super(c);}void setWrapTitle(boolean b){}void setTextAndCheck(String t,boolean b,boolean d){}
+    void setTextAndValueAndCheck(String t,String v,boolean b,boolean w,boolean d){}
+}
+class TextSettingsCell extends View {
+    TextSettingsCell(Context c){super(c);}void setTextColor(int c){}void setText(String t,boolean d){}void setTextAndValue(String t,String v,boolean d){}
+}
+class TextInfoPrivacyCell extends View {TextInfoPrivacyCell(Context c){super(c);}void setText(CharSequence t){}}
 public class DockEditorTest extends Instrumentation {
     public static class Host extends Activity {}
     private Host activity;
     private AlertDialog dialog;
-    private Activity getParentActivity(){return activity;}
-    private int getThemedColor(int key){return Theme.getColor(key);}
-    private Theme.ResourcesProvider getResourceProvider(){return null;}
-    private void refresh(){}
-    private void toast(String message){}
-    private void showDialog(AlertDialog value){dialog=value;dialog.show();}
-    // SETTINGS METHODS
+    private final class TestSettings extends FloatingDockSettingsActivity {
+        @Override public Activity getParentActivity(){return activity;}
+        @Override public Dialog showDialog(Dialog value){
+            dialog=(AlertDialog)value;
+            dialog.show();
+            return value;
+        }
+        @Override public Dialog showDialog(Dialog value,DialogInterface.OnDismissListener listener){
+            value.setOnDismissListener(listener);
+            return showDialog(value);
+        }
+    }
 
     <T> List<T> views(View root,Class<T> type){
         List<T> matches=new ArrayList<>();
@@ -161,18 +241,19 @@ public class DockEditorTest extends Instrumentation {
     }
     void dialogs(Host host){
         activity=host;
+        TestSettings settings=new TestSettings();
         Map<String,Object> draft=Map.of("order","chats,calls","bar_color","#29765C");
         runOnMainSync(()->{
             Theme.dark=false;
             FloatingDockConfig.resetAll();
-            editIcons("chats");
+            settings.editIcons("chats");
             var icons=views(dialog.getWindow().getDecorView(),RadioButton.class);
             check(icons.size()==8,"icon choices");
             icons.get(3).performClick();icons.get(6).performClick();
             check(icons.get(4).getCompoundDrawablesRelative()[2]!=null,"selected fallback missing");
             dialog.cancel();
             check(FloatingDockConfig.num("icon_normal_chats")==0&&FloatingDockConfig.num("icon_active_chats")==0,"cancelled icons saved");
-            editIcons("chats");
+            settings.editIcons("chats");
             icons=views(dialog.getWindow().getDecorView(),RadioButton.class);
             icons.get(3).performClick();icons.get(6).performClick();
             dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
@@ -182,7 +263,7 @@ public class DockEditorTest extends Instrumentation {
             check(FloatingDockConfig.num("icon_normal_chats")==3&&FloatingDockConfig.num("icon_active_chats")==2,"icons not saved");
             FloatingDockConfig.step(false);
             check(FloatingDockConfig.num("icon_normal_chats")==0&&FloatingDockConfig.num("icon_active_chats")==0,"icons need two undo steps");
-            applySections(draft,"Набор");
+            check(settings.applySections(draft,"Набор"),"import dialog did not open");
         });
         waitForIdleSync();
         runOnMainSync(()->{
@@ -415,7 +496,7 @@ public class DockEditorTest extends Instrumentation {
             layout(parent,320,150);
             view.syncIndicator();
             check(view.getWidth()<=dp(320)&&view.getHeight()>=dp(48),"sample bounds "+style);
-            for(var slot:view.slots)check(slot.slot.getWidth()>=dp(44),"compressed tap target");
+            for(var slot:view.slots)check(slot.slot.getWidth()>=dp(48),"compressed tap target");
             for(var slot:view.slots){
                 Rect icon=new Rect(0,0,slot.img.getWidth(),slot.img.getHeight());
                 view.scroller.offsetDescendantRectToMyCoords(slot.img,icon);
@@ -432,6 +513,57 @@ public class DockEditorTest extends Instrumentation {
             save(parent,"preview-"+style);
             parent.removeView(view);
             check(view.popup==null&&before.equals(FloatingDockConfig.snapshot(false)),"sample changed settings or leaked menu");
+        }
+    }
+    void nativeStyles(Host host)throws Exception{
+        FloatingDockConfig.resetAll();
+        FloatingDockConfig.saveButtons(Arrays.asList("chats","contacts","profile","settings"));
+        var before=FloatingDockConfig.snapshot(false);
+        var prefsBefore=new LinkedHashMap<>(NekoConfig.getPreferences().getAll());
+        int[] events={0};Runnable changed=()->events[0]++;
+        FloatingDockConfig.addChangeListener(changed);
+        FrameLayout parent=new FrameLayout(host);host.setContentView(parent);
+        try {
+            check(NativeDockPresets.ALL.size()==10,"missing native styles");
+            for(var preset:NativeDockPresets.ALL)for(int width:new int[]{320,411}){
+                Theme.dark=width==320;
+                String scenario=preset.id+"-"+width;
+                NativeDockPreview wrapper=new NativeDockPreview(host,null);
+                wrapper.setDraft(preset.values);
+                parent.addView(wrapper);layout(parent,width,250);
+                var docks=views(wrapper,FloatingDockView.class);
+                check(docks.size()==1,"missing native renderer "+scenario);
+                FloatingDockView sample=docks.get(0);
+                check(sample.build(),"native style build "+scenario);layout(parent,width,250);
+                check(sample.thumbnail.entrySet().containsAll(preset.values.entrySet()),"draft style lost values "+scenario);
+                View container=(View)sample.getParent();
+                check(sample.getWidth()>0&&sample.getHeight()>=dp(48)&&sample.getLeft()>=0&&sample.getTop()>=0
+                        &&sample.getRight()<=container.getWidth()&&sample.getBottom()<=container.getHeight(),"native style bounds "+scenario);
+                check(sample.slots.size()==4&&sample.scroller.getWidth()>0,"native style missing tabs "+scenario);
+                for(var slot:sample.slots){
+                    check(slot.slot.getWidth()>=dp(48),"native style touch target "+scenario);
+                    // A dense preset can scroll on a compact display. Each icon must be
+                    // reachable in full, even if not all fit in the viewport at once.
+                    int[] viewport=new int[2], icon=new int[2];
+                    sample.scroller.getLocationOnScreen(viewport);
+                    slot.img.getLocationOnScreen(icon);
+                    int left=icon[0]-viewport[0];
+                    sample.scroller.scrollTo(Math.max(0,sample.scroller.getScrollX()+left
+                            +(slot.img.getWidth()-sample.scroller.getWidth())/2),0);
+                    sample.scroller.getLocationOnScreen(viewport);
+                    slot.img.getLocationOnScreen(icon);
+                    left=icon[0]-viewport[0];
+                    check(slot.img.getWidth()>0&&left>=0&&left+slot.img.getWidth()<=sample.scroller.getWidth(),"native style unreachable icon "+scenario);
+                }
+                sample.scroller.scrollTo(0,0);
+                save(parent,"native-style-"+scenario);
+                parent.removeView(wrapper);
+                check(events[0]==0&&before.equals(FloatingDockConfig.snapshot(false))
+                        &&prefsBefore.equals(NekoConfig.getPreferences().getAll()),"preview applied unconfirmed style "+scenario);
+            }
+        } finally {
+            FloatingDockConfig.removeChangeListener(changed);
+            Theme.dark=false;
         }
     }
     void screen(Host host,int width,int height,float fontScale,boolean dark)throws Exception{
@@ -484,7 +616,7 @@ public class DockEditorTest extends Instrumentation {
         runOnMainSync(()->{try{
             ApplicationLoader.applicationContext=getTargetContext();AndroidUtilities.density=host.getResources().getDisplayMetrics().density;
             presets();interchange();history();icons(host);picker(host);screen(host,320,660,1.6f,true);screen(host,411,800,1f,false);screen(host,480,270,1.5f,true);
-            drafts(host);preview(host);
+            drafts(host);preview(host);nativeStyles(host);
             if(!failures.isEmpty())throw new AssertionError(failures.toString());
         }catch(Throwable t){error=android.util.Log.getStackTraceString(t);}});
         try {

@@ -38,6 +38,7 @@ def test_actual_switch_geometry_fits_reserved_slot_and_click_uses_current_prefer
     callback_block = java_block(SCREEN, 'betaRow.setOnClickListener(v -> {')
     # The actual click listener wrapper is not a method; reuse its body verbatim.
     callback = callback_block[callback_block.index('{')+1:callback_block.rindex('}')]
+    channel_check = java_block(SCREEN, 'private void requestCheckAfterChannelSelection(')
     extera = java_block(SWITCH, 'private void drawExteraSwitch(')
     left = next(line.strip() for line in extera.splitlines() if 'final float trackLeft =' in line)
     right = next(line.strip() for line in extera.splitlines() if 'final float trackRight =' in line)
@@ -59,8 +60,10 @@ def test_actual_switch_geometry_fits_reserved_slot_and_click_uses_current_prefer
             static boolean isChecking(){return checking;}
             static boolean isDownloading(){return downloading;}
             static void checkNow(Runnable done){calls++;done.run();}
+            static void cancelDownload(){}
         }
-        boolean destroyed;int refreshes;void refresh(){refreshes++;}
+        boolean destroyed,checkChannelAfterDownload;int refreshes;void refresh(){refreshes++;}
+        ''' + channel_check + '''
         void tap(){''' + callback + '''}
     ''' + helper + '''
         static void check(boolean b){if(!b)throw new AssertionError();}
@@ -90,3 +93,83 @@ def test_actual_switch_geometry_fits_reserved_slot_and_click_uses_current_prefer
     }''')
     subprocess.run(['javac',str(probe)],check=True)
     subprocess.run(['java','-cp',str(tmp_path),'UpdateSwitchProbe'],check=True)
+
+
+def test_switch_during_download_cancels_obsolete_offer_and_rechecks_when_slot_is_free(tmp_path):
+    if not shutil.which("javac") or not shutil.which("java"):
+        pytest.skip("JDK required")
+    callback = java_block(SCREEN, "betaRow.setOnClickListener(v -> {")
+    callback = callback[callback.index("{") + 1:callback.rindex("}")]
+    listener = java_block(SCREEN, "private final Runnable updaterListener =") + ";"
+    resume = java_block(SCREEN, "public void onResume(")
+    pending_field = "private boolean checkChannelAfterDownload;"
+    helpers = "\n".join(java_block(SCREEN, signature) for signature in (
+        "private void requestCheckAfterChannelSelection(", "private void flushPendingChannelCheck("
+    ) if signature in SCREEN)
+    probe = tmp_path / "UpdateSwitchDownloadProbe.java"
+    harness = """
+class BaseFragment {
+    public void onResume() {}
+}
+public class UpdateSwitchDownloadProbe extends BaseFragment {
+    boolean destroyed;
+    int refreshes;
+    void refresh() {refreshes++;}
+    // PENDING_FIELD
+    // UPDATER_LISTENER
+    // ON_RESUME
+    // HELPERS
+    void tap() {
+        // PRODUCTION_TAP
+    }
+    static class GitHubUpdater {
+        static boolean beta,checking,downloading,checkedBeta;
+        static int cancels,checks;
+        static Runnable listener;
+        static boolean betaUpdates(){return beta;}
+        static void setBetaUpdates(boolean enabled){beta=enabled;changed();}
+        static boolean isChecking(){return checking;}
+        static boolean isDownloading(){return downloading;}
+        static void cancelDownload(){cancels++;}
+        static void addListener(Runnable callback){listener=callback;}
+        static void changed(){if(listener!=null)listener.run();}
+        static void checkNow(Runnable done){
+            checks++;checkedBeta=beta;checking=true;changed();
+            checking=false;done.run();
+        }
+    }
+    static void expect(boolean value,String why){if(!value)throw new AssertionError(why);}
+    public static void main(String[] args){
+        UpdateSwitchDownloadProbe ui=new UpdateSwitchDownloadProbe();
+        ui.onResume();
+        GitHubUpdater.beta=true;
+        GitHubUpdater.downloading=true;
+        ui.tap();
+        expect(!GitHubUpdater.beta&&GitHubUpdater.cancels==1&&GitHubUpdater.checks==0,
+                "Channel switched but obsolete download was not canceled");
+        GitHubUpdater.changed();
+        expect(GitHubUpdater.checks==0,"Started a check while cancellation was still pending");
+        ui.tap();ui.tap(); // rapid Beta/Stable selection while the old call retires
+        expect(!GitHubUpdater.beta&&GitHubUpdater.checks==0,"Repeated toggles started parallel checks");
+        GitHubUpdater.downloading=false;
+        GitHubUpdater.changed();GitHubUpdater.changed();
+        expect(GitHubUpdater.checks==1&&!GitHubUpdater.checkedBeta,"Did not recheck latest selection exactly once");
+
+        GitHubUpdater.downloading=true;
+        ui.tap();
+        GitHubUpdater.listener=null; // screen paused before cancellation completed
+        GitHubUpdater.downloading=false;
+        ui.onResume();
+        expect(GitHubUpdater.checks==2&&GitHubUpdater.checkedBeta,"Pending recheck was lost while screen was paused");
+        GitHubUpdater.changed();
+        expect(GitHubUpdater.checks==2,"Recheck was not cleared before synchronously notifying listeners");
+    }
+}
+"""
+    probe.write_text(harness.replace("// PENDING_FIELD", pending_field if pending_field in SCREEN else "")
+                     .replace("// UPDATER_LISTENER", listener)
+                     .replace("// ON_RESUME", resume)
+                     .replace("// HELPERS", helpers)
+                     .replace("// PRODUCTION_TAP", callback), encoding="utf-8")
+    subprocess.run(["javac", "-encoding", "UTF-8", str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "UpdateSwitchDownloadProbe"], check=True)
