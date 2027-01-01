@@ -2401,6 +2401,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (TextUtils.equals(currentKey, backdropPendingKey) && backdropPendingSource != null && backdropPendingSource.get() == source) {
             return;
         }
+        if (!TextUtils.equals(currentKey, backdropKey)) {
+            dropBackdrop();
+            layout.invalidate();
+        }
         Bitmap small = PlayerColors.sample(source);
         if (small == null) {
             clearBackdrop();
@@ -2437,6 +2441,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 backdropPendingKey = null;
                 backdropPendingSource = null;
                 if (result == null) {
+                    dropBackdrop();
+                    layout.invalidate();
                     return;
                 }
                 Bitmap old = backdrop;

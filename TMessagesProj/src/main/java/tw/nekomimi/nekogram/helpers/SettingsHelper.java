@@ -625,6 +625,8 @@ public class SettingsHelper {
                 case "hatTilt" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 43;
                 case "selectionGarland" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 44;
                 case "musicPlayerStyle" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 45;
+                case "savedMessagesHeaderButton" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 46;
+                case "pinInSelectionBar" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 47;
                 default -> SEARCH_GUID_UNMAPPED;
             };
         }

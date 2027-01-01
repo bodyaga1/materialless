@@ -443,7 +443,7 @@ public class SaveHeaderTest {
         style = style[:style.index('    public static Drawable header(')] + style[style.index('    public PlateStyle('):]
         factory = source[source.index('    public static void setGlassFactory('):source.index('    /** Цвет поверхности')]
         from java_source import java_block
-        supports = java_block(source, "private static boolean supports(")
+        supports = java_block(source, "public static boolean supports(")
         self.run_java("InputPlateBlurTest", harness.replace("// PRODUCTION_DRAW", style + factory + supports + draw))
 
     def test_anonymous_sticker_upload_does_not_mutate_cached_metadata(self):

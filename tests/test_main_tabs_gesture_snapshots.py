@@ -32,14 +32,17 @@ def test_tab_gesture_preserves_mapping_with_one_config_snapshot_per_loop(tmp_pat
     harness = """
 import java.util.*;
 class MainTabsGestureProbe {
-    static final int INDEX_CHATS=0,INDEX_CONTACTS=1,INDEX_SETTINGS=2,INDEX_CALLS=3,INDEX_PROFILE=4,INDEX_FEED=5;
-    static final String[] DOCK_KEYS={"chats","contacts","settings","calls","profile","feed"};
+    static final int INDEX_CHATS=0,INDEX_CONTACTS=1,INDEX_SETTINGS=2,INDEX_CALLS=3,INDEX_PROFILE=4,INDEX_FEED=5,INDEX_NEWS=6;
+    static final String[] DOCK_KEYS={"chats","contacts","settings","calls","profile","feed","feed"};
+    static final String[] PAGE_KEYS=Arrays.copyOf(DOCK_KEYS,6);
     static class MainTabsUiHelper { static boolean floating; static boolean isFloatingDock(){return floating;} }
     static class FloatingDockConfig {
         static List<String> keys=List.of(); static int reads;
         static List<String> enabledKeys(){reads++;return new ArrayList<>(keys);}
     }
-    static class AppearanceConfig {static boolean feed;static boolean showFeedTab(){return feed;}}
+    static class AppearanceConfig {static boolean feed,news;static boolean showFeedTab(){return feed;}}
+    boolean isOfficialNewsTabEnabled(){return AppearanceConfig.feed && AppearanceConfig.news;}
+    boolean isLocalFeedTabEnabled(){return AppearanceConfig.feed && !AppearanceConfig.news;}
     static class MainTabsHelper {
         static boolean hiddenContacts,hiddenProfile,callsShown;
         static boolean isContactsTabHidden(){return hiddenContacts;}
@@ -55,7 +58,7 @@ class MainTabsGestureProbe {
     static class TabsView {int invalidations;void invalidate(){invalidations++;}}
     static class FloatingDockView {int changes;void onStockChanged(){changes++;}}
     final FloatingDockView dockView=new FloatingDockView();final TabsView tabsView=new TabsView();
-    final GlassTabView[] tabs=new GlassTabView[6];int positionChecks,currentAccount;
+    final GlassTabView[] tabs=new GlassTabView[7];int positionChecks,currentAccount;
     MainTabsGestureProbe(){for(int i=0;i<tabs.length;i++)tabs[i]=new GlassTabView();}
     void checkUi_tabsPosition(){positionChecks++;}
     void check(boolean yes,String reason){if(!yes)throw new AssertionError(reason);}
@@ -66,11 +69,14 @@ class MainTabsGestureProbe {
         for(String key:FloatingDockConfig.keys)if(Arrays.asList(DOCK_KEYS).contains(key))pages.add(key);
         if(pages.isEmpty())pages.add("chats");
         if(MainTabsUiHelper.floating&&pages.contains("chats")){
-            return Arrays.stream(DOCK_KEYS).mapToInt(pages::indexOf).toArray();
+            int[] results=Arrays.stream(DOCK_KEYS).mapToInt(pages::indexOf).toArray();
+            if(!isLocalFeedTabEnabled())results[INDEX_FEED]=-1;
+            if(!isOfficialNewsTabEnabled())results[INDEX_NEWS]=-1;
+            return results;
         }
         boolean feed=AppearanceConfig.feed,contact=!MainTabsHelper.hiddenContacts||feed;
         return new int[]{0,!MainTabsHelper.hiddenContacts&&!feed?1:-1,
-            contact?2:1,contact?2:1,MainTabsHelper.hiddenProfile?-1:contact?3:2,feed?1:-1};
+            contact?2:1,contact?2:1,MainTabsHelper.hiddenProfile?-1:contact?3:2,isLocalFeedTabEnabled()?1:-1,isOfficialNewsTabEnabled()?1:-1};
     }
     void sample(int current,float animatedPosition,boolean allow,boolean animated){
         int[] expected=expectedPositions();
@@ -92,21 +98,21 @@ class MainTabsGestureProbe {
         keys.add(0,"search");keys.add("story");FloatingDockConfig.keys=keys;
         for(boolean floating:new boolean[]{false,true}){
             MainTabsUiHelper.floating=floating;
-            for(int flags=0;flags<16;flags++){
+            for(int flags=0;flags<32;flags++){
                 MainTabsHelper.hiddenContacts=(flags&1)!=0;MainTabsHelper.hiddenProfile=(flags&2)!=0;
-                AppearanceConfig.feed=(flags&4)!=0;MainTabsHelper.callsShown=(flags&8)!=0;
+                AppearanceConfig.feed=(flags&4)!=0;MainTabsHelper.callsShown=(flags&8)!=0;AppearanceConfig.news=(flags&16)!=0;
                 int current=pages.size()-1;
                 sample(current, current-.35f, (flags&1)==0,(flags&2)==0);
                 count[0]++;
             }
         }
-        for(int i=0;i<DOCK_KEYS.length;i++)if(!used[i]){
-            used[i]=true;pages.add(DOCK_KEYS[i]);permutations(pages,used,count);pages.remove(pages.size()-1);used[i]=false;
+        for(int i=0;i<PAGE_KEYS.length;i++)if(!used[i]){
+            used[i]=true;pages.add(PAGE_KEYS[i]);permutations(pages,used,count);pages.remove(pages.size()-1);used[i]=false;
         }
     }
     void matrix(){
         int[] count={0};permutations(new ArrayList<>(),new boolean[6],count);
-        check(count[0]==1957*2*16,"missing ordered-subset mappings");
+        check(count[0]==1957*2*32,"missing ordered-subset mappings");
         // Reorder active tabs while preserving per-loop snapshots; never retain an old one.
         MainTabsUiHelper.floating=true;FloatingDockConfig.keys=List.of("profile","chats","calls");
         sample(0,.35f,true,true);FloatingDockConfig.keys=List.of("chats","calls","profile");sample(0,.35f,true,true);

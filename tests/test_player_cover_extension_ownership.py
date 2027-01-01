@@ -92,15 +92,16 @@ class CoverExtensionProbe {
         if(!hardware)Build.VERSION.SDK_INT=24;
         CoverExtensionProbe builder=new CoverExtensionProbe();
         Bitmap source=new Bitmap(1024,768,hardware?Bitmap.Config.HARDWARE:Bitmap.Config.ARGB_8888);
-        Bitmap result=builder.buildExtension(source,360,360,220);
+        int[] rows = new int[]{77};
+        Bitmap result=builder.buildExtension(source,360,360,220,rows);
         boolean success=scenario.endsWith("_success");
         check(source.recycles==0,"caller-owned artwork recycled");
         check(builder.extension.recycles==0,"displayed prior extension recycled");
         if(success){
             check(result!=null&&result==Bitmap.output&&result.recycles==0,"returned extension absent or recycled");
-            check(result.width==32&&result.height==23&&builder.extensionFadeRows==7,"extension geometry changed");
+            check(result.width==32&&result.height==23&&rows[0]==7,"extension geometry changed");
         }else{
-            check(result==null&&builder.extensionFadeRows==77,"failed build altered cached fade geometry");
+            check(result==null&&rows[0]==77,"failed build altered cached fade geometry");
             if(Bitmap.output!=null)check(Bitmap.output.recycles==1,"discarded output not recycled");
         }
         if(Bitmap.copy!=null)check(Bitmap.copy!=source&&Bitmap.copy.recycles==1,"temporary hardware clone not recycled");

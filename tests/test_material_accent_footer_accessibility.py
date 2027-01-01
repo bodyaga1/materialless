@@ -19,7 +19,10 @@ def test_accent_footer_keeps_full_labels_at_large_font_and_compact_width(tmp_pat
     source = SOURCE.read_text()
     create = java_block(source, "public View createView(")
     rows = re.findall(r'addButton\(form, tr\("([^"]+)", "([^"]+)"\), (R.drawable.\w+|0),', create)
-    assert len(rows) == 2, "The two real footer actions changed"
+    assert len(rows) == 1 and rows[0][0] == "Цвета обоев", "Wallpaper colors must remain a full-width footer action"
+    assert "actionBar.createMenu().addItem(APPLY, R.drawable.ic_ab_done" in create
+    assert "id == APPLY && !isFinished && fields[0] != null) apply()" in create
+    assert 'setContentDescription(tr("Сохранить акценты темы", "Save theme accents"))' in create
     font_path = MAIN / "assets/fonts/rmedium.ttf"
     cases = []
     for ru, en, icon in rows:

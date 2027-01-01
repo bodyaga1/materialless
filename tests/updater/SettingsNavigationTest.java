@@ -528,7 +528,7 @@ public class SettingsNavigationTest {
                                 expect(screen.open("animationStudio") instanceof AnimationStudioActivity, "animation studio route");
                                 expect(screen.open("sectionAnimationEditor") instanceof SectionAnimationSettingsActivity, "screen transition route");
                                 expect(screen.open("scrollAnimationEditor") instanceof ScrollAnimationSettingsActivity, "list motion route");
-                                expect(screen.open("floatingDockSettings") instanceof FloatingDockStudio.StudioActivity, "dock Studio route");
+                                expect(screen.open("floatingDockSettings") instanceof FloatingDockSettingsActivity, "native dock Studio route");
                                 expect(screen.open("materialSettingsList") instanceof MaterialSettingsListActivity, "settings layout route");
                             }
                         }
@@ -722,7 +722,7 @@ public class SettingsNavigationTest {
         appearance.open("materiallessRedesigns");
         expect(appearance.find("profileDropdownMotion").checked.getAsBoolean(), "restoring the redesign keeps the prior preferences");
         expect(!appearance.find("scrollBlur").checked.getAsBoolean(), "restoring the redesign keeps disabled preferences too");
-        expect(appearance.open("floatingDockSettings") instanceof FloatingDockStudio.StudioActivity,"disabled dock can still be configured");
+        expect(appearance.open("floatingDockSettings") instanceof FloatingDockSettingsActivity,"disabled dock can still be configured");
         expect(appearance.open("materialSettingsList") instanceof MaterialSettingsListActivity,"disabled list can still be configured");
         expect(chats.find("nextChatPreview").checked.getAsBoolean(), "next chat preview is on by default");
         chats.open("nextChatPreview");

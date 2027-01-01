@@ -67,6 +67,9 @@ class IdentityProbe {
     static class ConfigValue {String key;ConfigValue(String k){key=k;}String getKey(){return key;}}
     static class GlyphConfig {
         // CONFIG
+        static boolean on=true, messages=true;
+        static boolean enabled(){return on;}
+        static boolean onNewMessage(){return messages;}
     }
     static class PillType {static final PillType WEATHER=new PillType(1);final int id;PillType(int id){this.id=id;}}
     static class PillStackConfig {
@@ -78,7 +81,7 @@ class IdentityProbe {
         public int getSearchGuid(){return 25000;}
         int rowCount;HashMap<Integer,String> rowMapReverse=new HashMap<>();
         protected void updateRows(){rowCount=0;rowMapReverse.clear();}
-        protected int addRow(){return rowCount++;}protected int addRow(String key){int result=rowCount++;rowMapReverse.put(result,key);return result;}
+        protected int addRow(){return rowCount++;}protected int addRow(String... keys){int result=rowCount++;rowMapReverse.put(result,keys[0]);return result;}
     }
     static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {public int getSearchGuid(){return 32100;}}
     static class PillStackSettingsActivity extends BaseNekoSettingsActivity {
@@ -117,10 +120,17 @@ class IdentityProbe {
     public static void main(String[] args){
         var glyph=new OpenExteraGlyphActivity();glyph.updateRows();observe(glyph,"glyph");
         Map<Integer,Set<String>> oldCandidates=new HashMap<>();
-        for(var row:byKey(glyph).entrySet())oldCandidates.computeIfAbsent(row.getValue(),i->new HashSet<>()).add("glyph:"+row.getKey());
+        GlyphConfig.messages=false;glyph.updateRows();observe(glyph,"glyph");
+        GlyphConfig.on=false;glyph.updateRows();observe(glyph,"glyph");
+        // These are the persisted positions in beta.1, before the upstream Glyph screen
+        // made the rows conditional and introduced the enable divider.
+        String[] oldGlyph={"OEGlyphEnabled","OEGlyphNewMessage","OEGlyphCalls","OEGlyphRecording","OEGlyphScreenOff","glyphPreview"};
+        for(int i=0;i<oldGlyph.length;i++) oldCandidates.computeIfAbsent(25001+i,n->new HashSet<>()).add("glyph:"+oldGlyph[i]);
         for(int a=0;a<15;a++)for(int h=0;h<15;h++)for(boolean weather:new boolean[]{false,true})for(boolean add:new boolean[]{false,true}){
             var p=shape(a,h,weather,add);observe(p,"pill");
-            for(var row:byKey(p).entrySet())oldCandidates.computeIfAbsent(row.getValue(),i->new HashSet<>()).add("pill:"+row.getKey());
+            // beta.1 always included the first two scrolling rows, even with zero or one pill.
+            for(var row:byKey(p).entrySet())oldCandidates.computeIfAbsent(row.getValue()+(a<=1?2:0),i->new HashSet<>()).add("pill:"+row.getKey());
+            oldCandidates.computeIfAbsent(25000,i->new HashSet<>()).add("pill:infiniteScrolling");
         }
         expect(stable.size()==12&&ids.size()==12,"actual searchable rows missing or duplicate");
         Map<Integer,String> fixed=Map.of(25000,"pill:infiniteScrolling",25001,"glyph:OEGlyphEnabled",25003,"glyph:OEGlyphCalls",25004,"glyph:OEGlyphRecording");
@@ -134,7 +144,7 @@ class IdentityProbe {
         for(int offset=7;offset<1000;offset++){
             var hiddenHeader=shape(offset-4,1,false,true);var rate=shape(1,offset-6,false,true);
             expect(byKey(hiddenHeader).get("hiddenPills")==25000+offset,"old hidden header position changed");
-            expect(byKey(rate).get("addRate")==25000+offset,"old add rate position changed");
+            expect(byKey(rate).get("addRate")+2==25000+offset,"old add rate position changed");
             expect(isAmbiguousLegacySearchGuid(25000+offset),"dynamic ambiguous legacy id escaped: "+offset);
         }
         for(int id:new int[]{500,13022,26000,28010,29903,30000,31000,32000})expect(!isAmbiguousLegacySearchGuid(id),"unrelated old id quarantined: "+id);
@@ -244,7 +254,8 @@ class HistoryIdentityProbe {
         boolean commit(){writes++;return true;}
     }
     private SearchResult[] searchArray;private ArrayList<Object> recentSearches=new ArrayList<>();boolean searchWas;
-    boolean isCurrentOwner(){return true;}void notifyDataSetChanged(){}
+    int currentAccount; boolean isCurrentOwner(){return true;}void notifyDataSetChanged(){}
+    static boolean isSearchResultAvailable(int account,int guid){return true;}
     // METHODS
     static final int PILL_V1=0x8D110000, GLYPH_V1=0x8D120000;
     static SearchResult row(int id,String title){return new SearchResult(id,title,1,()->{});}

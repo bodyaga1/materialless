@@ -48,14 +48,14 @@ public class OpenExteraGlyphActivity extends MateriallessSectionSettingsActivity
     protected void updateRows() {
         super.updateRows();
 
-        glyphEnableRow = addRow("enable", GlyphConfig.enabled.getKey());
+        glyphEnableRow = addRow(GlyphConfig.enabled.getKey(), "enable");
         if (GlyphConfig.enabled()) {
             enableDividerRow = addRow();
             glyphNewMessageRow = addRow(GlyphConfig.onNewMessage.getKey());
             glyphScreenOffRow = GlyphConfig.onNewMessage() ? addRow(GlyphConfig.screenOffOnly.getKey()) : -1;
             glyphCallsRow = addRow(GlyphConfig.onCall.getKey());
             glyphRecordingRow = addRow(GlyphConfig.onRecording.getKey());
-            glyphPreviewRow = addRow("preview", "glyphPreview");
+            glyphPreviewRow = addRow("glyphPreview", "preview");
         } else {
             enableDividerRow = -1;
             glyphNewMessageRow = -1;

@@ -22,7 +22,8 @@ def compiled(tmp_path_factory):
     backdrop=java_block(sheet,'private void updateBackdrop()')
     if 'private void clearBackdrop()' in sheet:
         backdrop+='\n'+java_block(sheet,'private void clearBackdrop()')
-    backdropSource='java.lang.ref.WeakReference<Bitmap> backdropSource;' if 'backdropSource' in sheet else ''
+    backdrop+='\n'+java_block(sheet,'private void dropBackdrop()')
+    backdropSource='java.lang.ref.WeakReference<Bitmap> backdropSource, backdropPendingSource; String backdropPendingKey; int backdropGeneration; boolean detached;'
     stub=r'''
 import java.util.*;
 import java.lang.ref.WeakReference;
@@ -74,6 +75,7 @@ public class PlayerArtProbe {
     int coverStyle=0;MessageObject current;String currentKey,backdropKey;Bitmap backdrop;
     Cover cover=new Cover();View layout=new View();
 '''+backdropSource+'\n'+backdrop+r'''
+    static void flush(){while(!Utilities.globalQueue.jobs.isEmpty())Utilities.globalQueue.jobs.remove(0).run();while(!AndroidUtilities.ui.isEmpty())AndroidUtilities.ui.remove(0).run();}
     static void check(boolean yes,String message){if(!yes)throw new AssertionError(message);}
     public static void main(String[] args){
         switch(args[0]){
@@ -120,18 +122,30 @@ public class PlayerArtProbe {
         case "backdrop-rebind": {
             PlayerArtProbe p=new PlayerArtProbe();p.current=new MessageObject("a");p.currentKey="a";
             Bitmap first=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=first;
-            p.updateBackdrop();Bitmap old=p.backdrop;check(old!=null,"initial backdrop missing");
-            p.updateBackdrop();check(p.backdrop==old,"same bitmap regenerated backdrop");
+            p.updateBackdrop();flush();Bitmap old=p.backdrop;check(old!=null,"initial backdrop missing");
+            p.updateBackdrop();check(Utilities.globalQueue.jobs.isEmpty(),"duplicate blur job");check(p.backdrop==old,"same bitmap regenerated backdrop");
             Bitmap second=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=second;
-            p.updateBackdrop();check(p.backdrop!=old&&p.backdrop!=null,"same-size replacement cover stale backdrop");
+            p.updateBackdrop();flush();check(old.recycled,"previous owned backdrop not released");check(p.backdrop!=old&&p.backdrop!=null,"same-size replacement cover stale backdrop");
             check(!first.recycled&&!second.recycled,"borrowed artwork recycled");break;}
         case "backdrop-copy-error": {
             PlayerArtProbe p=new PlayerArtProbe();p.current=new MessageObject("a");p.currentKey="a";
-            Bitmap first=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=first;p.updateBackdrop();Bitmap old=p.backdrop;
+            Bitmap first=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=first;p.updateBackdrop();flush();Bitmap old=p.backdrop;
             p.currentKey="b";Bitmap second=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=second;Bitmap.failMutableCopy=true;
-            p.updateBackdrop();check(p.backdrop==null,"failed new cover retained previous track image");
+            p.updateBackdrop();flush();check(p.backdrop==null,"failed new cover retained previous track image");
             check(!first.recycled&&!second.recycled,"borrowed cover recycled");
             check(Bitmap.allocated.get(Bitmap.allocated.size()-1).recycled,"unused sampled copy retained");break;}
+        case "stale-backdrop": {
+            PlayerArtProbe p=new PlayerArtProbe();p.current=new MessageObject("a");p.currentKey="a";
+            Bitmap first=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);p.current.cover=first;
+            p.updateBackdrop();
+            p.currentKey="b";p.current.cover=new Bitmap(300,300,Bitmap.Config.ARGB_8888,false);
+            p.updateBackdrop();check(Utilities.globalQueue.jobs.size()==2,"missing replacement request");
+            Utilities.globalQueue.jobs.remove(1).run();AndroidUtilities.ui.remove(0).run();
+            Bitmap latest=p.backdrop;check(latest!=null,"latest result not displayed");
+            Utilities.globalQueue.jobs.remove(0).run();AndroidUtilities.ui.remove(0).run();
+            check(p.backdrop==latest&&!latest.recycled,"obsolete blur replaced current artwork");
+            p.clearBackdrop();check(latest.recycled,"owned bitmap remained after close");
+            break;}
         default:throw new AssertionError();
         }
     }
@@ -143,6 +157,6 @@ public class PlayerArtProbe {
     return output
 
 
-@pytest.mark.parametrize('scenario',['hardware-large','hardware-small','scale-error','software-small','quantize-cleanup','callback-failure','backdrop-rebind','backdrop-copy-error'])
+@pytest.mark.parametrize('scenario',['hardware-large','hardware-small','scale-error','software-small','quantize-cleanup','callback-failure','backdrop-rebind','backdrop-copy-error','stale-backdrop'])
 def test_owned_player_bitmaps(compiled,scenario):
     subprocess.run(['java','-cp',str(compiled),'PlayerArtProbe',scenario],check=True)

@@ -30,6 +30,7 @@ class PluginActivityLogRows(unittest.TestCase):
             "private static String shortPath(", "private CharSequence fullDetail(",
             "private CharSequence countAndTime(", "private Map<String, int[]> collectProfile(",
             "private CharSequence categoryTitle(", "private boolean onItemLongClick(", "private void onItemClick(",
+            "private void clearJournal(",
         )]
         for optional in ("private record EntryKey(", "private void addEntry("):
             if optional in source:
@@ -80,6 +81,8 @@ class JournalRows {
         static UItem asShadow(CharSequence text){var i=new UItem(0,text,null);i.shadow=true;return i;}
         static UItem asButton(int id,CharSequence text){return new UItem(id,text,null);}
         static UItem asButton(int id,CharSequence text,CharSequence value){return new UItem(id,text,value);}
+        static UItem asSettingsCell(int id,CharSequence text,CharSequence value){return new UItem(id,text,value);}
+        UItem setEnabled(boolean enabled){return this;}
         UItem red(){red=true;return this;}
     }
     class UniversalAdapter {
@@ -137,7 +140,7 @@ class JournalRows {
         f.refresh();
         expect(f.expanded.isEmpty(),"the expansion of an evicted entry survived");
         f.expand(f.row("target-C"));
-        f.onItemClick(UItem.asButton(ID_CLEAR,"clear"),null,0,0,0);
+        f.clearJournal();
         expect(f.expanded.isEmpty(),"clear left a stale expanded item");
         PluginAuditJournal.contents.add(entry(5000,"E","other","target-E",true,1));f.refresh();
         expect(f.expanded.isEmpty(),"new entry inherited an unrelated expansion");
