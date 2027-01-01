@@ -46,6 +46,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
@@ -1858,18 +1859,44 @@ public class ShareAlert extends BottomSheet implements NotificationCenter.Notifi
 
             timestampFrameLayout = new FrameLayout(context);
 
-            timestampLayout = new LinearLayout(context);
+            timestampLayout = new LinearLayout(context) {
+                @Override
+                public CharSequence getAccessibilityClassName() {
+                    return android.widget.CheckBox.class.getName();
+                }
+
+                @Override
+                public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(info);
+                    info.setCheckable(true);
+                    info.setChecked(timestampCheckbox != null && timestampCheckbox.isChecked());
+                    if (timestampTextView != null) {
+                        info.setText(timestampTextView.getText());
+                    }
+                }
+
+                @Override
+                public void onInitializeAccessibilityEvent(AccessibilityEvent event) {
+                    super.onInitializeAccessibilityEvent(event);
+                    event.setChecked(timestampCheckbox != null && timestampCheckbox.isChecked());
+                }
+            };
+            timestampLayout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            timestampLayout.setFocusable(true);
+            timestampLayout.setFocusableInTouchMode(false);
             timestampLayout.setPadding(dp(12), dp(4), dp(12), dp(4));
             timestampLayout.setClipToPadding(false);
             timestampLayout.setOrientation(LinearLayout.HORIZONTAL);
             ThemeBind.selectorBackground(timestampLayout, Theme.createRadSelectorDrawable(getThemedColor(Theme.key_listSelector), 6, 6), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
             timestampCheckbox = new CheckBox2(context, 24, resourcesProvider);
+            timestampCheckbox.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             timestampCheckbox.setColor(Theme.key_radioBackgroundChecked, Theme.key_checkboxDisabled, Theme.key_checkboxCheck);
             timestampCheckbox.setDrawUnchecked(true);
             timestampCheckbox.setChecked(false, false);
             timestampCheckbox.setDrawBackgroundAsArc(10);
             timestampLayout.addView(timestampCheckbox, LayoutHelper.createLinear(26, 26, Gravity.CENTER_VERTICAL, 0, 0, 0, 0));
             timestampTextView = new TextView(context);
+            timestampTextView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             ThemeBind.textColor(timestampTextView, Theme.key_dialogTextBlack, resourcesProvider);
             timestampTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             timestampTextView.setText(LocaleController.formatString(R.string.VideoShareAddTimestamp, AndroidUtilities.formatShortDuration(video_timestamp)));
