@@ -39,6 +39,7 @@ public class TypingTest extends Instrumentation {
     int count;
     final ArrayList<String> failures = new ArrayList<>();
     final Bitmap bitmap = Bitmap.createBitmap(820,280,Bitmap.Config.ARGB_8888);
+    final int[] pixels = new int[bitmap.getWidth()*bitmap.getHeight()];
     final Canvas canvas = new Canvas(bitmap);
     EditTextBoldCursor field;
     CursorRenderer cursor;
@@ -52,9 +53,9 @@ public class TypingTest extends Instrumentation {
     int draw(AnimationState state,long time) {
         Clock.now = time;bitmap.eraseColor(0);field.counters();
         cursor.drawCursor(field,canvas,state);
+        bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,bitmap.getWidth(),bitmap.getHeight());
         int alpha = 0;
-        for(int y=0;y<bitmap.getHeight();y+=2) for(int x=0;x<bitmap.getWidth();x+=2)
-            alpha=Math.max(alpha,Color.alpha(bitmap.getPixel(x,y)));
+        for(int pixel:pixels) alpha=Math.max(alpha,Color.alpha(pixel));
         return alpha;
     }
     float move(int step) {
@@ -127,7 +128,9 @@ public class TypingTest extends Instrumentation {
         float target=field.getPaddingLeft()+field.getLayout().getPrimaryHorizontal(field.length());
         check(x16>field.getPaddingLeft()&&x16<target,"no smooth movement");
         state=new AnimationState();field.setSelection(0);draw(state,3000);field.setSelection(field.length());
-        check(draw(state,3016)>220&&field.nextFrame==1,"moving cursor not scheduled");
+        int movingAlpha=draw(state,3016);
+        check(movingAlpha>220,"moving cursor not opaque: alpha="+movingAlpha+", rect="+state.cursorRect);
+        check(field.nextFrame==1,"moving cursor not scheduled: nextFrame="+field.nextFrame+", rect="+state.cursorRect);
         for(int t=32;t<=768;t+=16)draw(state,3000+t);
         check(Math.abs(state.cursorX-target)<.51f&&field.nextFrame==0,"cursor never settled");
         field.setSelection(0,3);check(draw(state,3800)==0,"cursor over selection");
