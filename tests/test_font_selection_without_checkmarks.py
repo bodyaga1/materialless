@@ -91,6 +91,9 @@ class FontsSelectionProbe {
     LinearLayout[] categories={new LinearLayout(),new LinearLayout(),new LinearLayout()};
     static class Scroll {int resets;void scrollTo(int x,int y){resets++;}}
     Scroll scroll=new Scroll();
+    // Model only the scroll-anchor invalidation seam; responsive geometry is tested separately.
+    static class ResponsiveLayout {int invalidations;void invalidateAnchor(){invalidations++;}}
+    ResponsiveLayout responsiveLayout=new ResponsiveLayout();
     int selection=-1,previewSlot=5,category=-1;
     FontsSelectionProbe(){for(int i=0;i<choices.length;i++){choices[i]=new TextView(names[i]);specimens[i]=new TextView("Привет, как дела? · 0123");choiceCards[i]=new LinearLayout();}}
     Typeface faceFor(int i){return i==7?null:new Typeface(i);}
@@ -136,6 +139,7 @@ class FontsSelectionProbe {
             check(p.deleteButtons[0].visibility==View.GONE);
         }
         check(p.scroll.resets==8);
+        check(p.responsiveLayout.invalidations==8);
     }
 }
 ''')

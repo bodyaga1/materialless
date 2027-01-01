@@ -12,8 +12,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -53,6 +57,7 @@ public final class MaterialFontsActivity extends BaseFragment {
     private ExpressiveStyle colors;
     private SectionsScrollView scroll;
     private LinearLayout screen, footer;
+    private ResponsiveFontLayout responsiveLayout;
     private TextView fontTitle, headline, sample, apply, pick;
     private int category = -1;
     private final int[] pendingWeights = new int[InterfaceFonts.LAST_FAMILY + 1];
@@ -70,6 +75,8 @@ public final class MaterialFontsActivity extends BaseFragment {
     @Override protected int getSimpleGlassBottomInset() { return 0; }
 
     @Override public View createView(Context context) {
+        if (responsiveLayout != null) responsiveLayout.dispose();
+        responsiveLayout = null;
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(tr("Шрифты", "Fonts"));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -78,12 +85,39 @@ public final class MaterialFontsActivity extends BaseFragment {
         colors = new ExpressiveStyle(getResourceProvider());
         FrameLayout frame = new FrameLayout(context);
         frame.setBackgroundColor(colors.canvas);
-        screen = new LinearLayout(context);
+        screen = new LinearLayout(context) {
+            @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                ResponsiveFontLayout layout = responsiveLayout;
+                if (layout != null && layout.ownerScreen == this) layout.captureBeforeResize();
+                super.onSizeChanged(w, h, oldw, oldh);
+            }
+        };
         screen.setOrientation(LinearLayout.VERTICAL);
         frame.addView(screen, MATCH_PARENT, MATCH_PARENT);
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        scroll = new SectionsScrollView(context, column, getResourceProvider());
+        scroll = new SectionsScrollView(context, column, getResourceProvider()) {
+            @Override public boolean dispatchTouchEvent(MotionEvent event) {
+                ResponsiveFontLayout layout = responsiveLayout;
+                if (layout != null && layout.ownerScroll == this) layout.onTouch(event.getActionMasked());
+                return super.dispatchTouchEvent(event);
+            }
+            @Override public boolean dispatchKeyEvent(KeyEvent event) {
+                ResponsiveFontLayout layout = responsiveLayout;
+                if (layout != null && layout.ownerScroll == this && event.getAction() == KeyEvent.ACTION_DOWN) layout.invalidateAnchor();
+                return super.dispatchKeyEvent(event);
+            }
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent event) {
+                ResponsiveFontLayout layout = responsiveLayout;
+                if (layout != null && layout.ownerScroll == this && event.getActionMasked() == MotionEvent.ACTION_SCROLL) layout.invalidateAnchor();
+                return super.dispatchGenericMotionEvent(event);
+            }
+            @Override public boolean performAccessibilityAction(int action, Bundle arguments) {
+                ResponsiveFontLayout layout = responsiveLayout;
+                if (layout != null && layout.ownerScroll == this) layout.invalidateAnchor();
+                return super.performAccessibilityAction(action, arguments);
+            }
+        };
         scroll.setDrawBackground(false);
         scroll.setDrawSectionSurfaces(false);
         scroll.setDrawSectionCorners(false);
@@ -201,6 +235,9 @@ public final class MaterialFontsActivity extends BaseFragment {
         select(faceFor(selection) == null ? InterfaceFonts.DEFAULT : selection, false);
         showCategory(category < 0 ? categoryForFamily(selection) : category, false);
         setLoading(loading);
+        ResponsiveFontLayout layout = new ResponsiveFontLayout(frame, screen, column, previewBlock, weightRow, scroll);
+        responsiveLayout = layout;
+        layout.schedule();
         return fragmentView = frame;
     }
 
@@ -220,7 +257,10 @@ public final class MaterialFontsActivity extends BaseFragment {
                     : ExpressiveStyle.button(colors.surface, 12, 0));
             categories[i].setVisibility(active ? View.VISIBLE : View.GONE);
         }
-        if (scrollTop) scroll.scrollTo(0, 0);
+        if (scrollTop) {
+            if (responsiveLayout != null) responsiveLayout.invalidateAnchor();
+            scroll.scrollTo(0, 0);
+        }
     }
 
     private void section(Context context, LinearLayout column, int index, String title) {
@@ -463,15 +503,232 @@ public final class MaterialFontsActivity extends BaseFragment {
         BulletinFactory.of(this).createErrorBulletin(tr("Выберите файл TTF или OTF до 16 МБ", "Choose a TTF or OTF file up to 16 MB")).show();
     }
 
+    private final class ResponsiveFontLayout {
+        final FrameLayout frame;
+        final LinearLayout ownerScreen, column, previewBlock, weightRow;
+        final SectionsScrollView ownerScroll;
+        boolean queued, measured, touching;
+        int revision;
+        final Runnable adaptRunnable;
+        final View.OnAttachStateChangeListener attachListener;
+        final View.OnLayoutChangeListener layoutListener;
+        ViewTreeObserver anchorObserver;
+        ViewTreeObserver.OnPreDrawListener anchorListener;
+        private final class ResizeAnchor {
+            final View group;
+            final int y, top, token, observedY;
+
+            ResizeAnchor(View group, int y, int top, int token, int observedY) {
+                this.group = group;
+                this.y = y;
+                this.top = top;
+                this.token = token;
+                this.observedY = observedY;
+            }
+        }
+        private ResizeAnchor resizeAnchor, pendingLogicalAnchor;
+
+        ResponsiveFontLayout(FrameLayout frame, LinearLayout ownerScreen, LinearLayout column,
+                             LinearLayout previewBlock, LinearLayout weightRow, SectionsScrollView ownerScroll) {
+            this.frame = frame;
+            this.ownerScreen = ownerScreen;
+            this.column = column;
+            this.previewBlock = previewBlock;
+            this.weightRow = weightRow;
+            this.ownerScroll = ownerScroll;
+            adaptRunnable = () -> {
+                queued = false;
+                if (current() && ownerScreen.isAttachedToWindow()) adapt();
+                else resizeAnchor = null;
+            };
+            attachListener = new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { schedule(); }
+                @Override public void onViewDetachedFromWindow(View v) { cancelPending(); }
+            };
+            layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+                if (r - l != or - ol || b - t != ob - ot) schedule();
+            };
+            ownerScreen.addOnAttachStateChangeListener(attachListener);
+            ownerScreen.addOnLayoutChangeListener(layoutListener);
+        }
+
+        boolean current() {
+            return responsiveLayout == this && fragmentView == frame && screen == ownerScreen
+                    && scroll == ownerScroll && !isFinished && !isFinishing();
+        }
+
+        void schedule() {
+            if (queued) return;
+            queued = true;
+            ownerScreen.post(adaptRunnable);
+        }
+
+        void clearAnchor() {
+            pendingLogicalAnchor = null;
+            if (anchorListener == null) return;
+            ViewTreeObserver observer = anchorObserver;
+            if (observer == null || !observer.isAlive()) observer = ownerScreen.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnPreDrawListener(anchorListener);
+            anchorListener = null;
+            anchorObserver = null;
+        }
+
+        void invalidateAnchor() {
+            revision++;
+            resizeAnchor = null;
+            clearAnchor();
+        }
+
+        void cancelPending() {
+            ownerScreen.removeCallbacks(adaptRunnable);
+            queued = false;
+            touching = false;
+            invalidateAnchor();
+        }
+
+        void dispose() {
+            cancelPending();
+            ownerScreen.removeOnAttachStateChangeListener(attachListener);
+            ownerScreen.removeOnLayoutChangeListener(layoutListener);
+        }
+
+        void onTouch(int action) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                touching = true;
+                invalidateAnchor();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                touching = false;
+            }
+        }
+
+        View activeCategory() {
+            return category >= 0 && category < categories.length ? categories[category] : null;
+        }
+
+        int maxScrollY() {
+            int viewport = ownerScroll.getHeight() - ownerScroll.getPaddingTop() - ownerScroll.getPaddingBottom();
+            return viewport > 0 ? Math.max(0, column.getHeight() - viewport) : -1;
+        }
+
+        boolean originalOrClamp(int observed, int previous) {
+            int maxY = maxScrollY();
+            return observed == previous || (maxY >= 0 && observed == Math.max(0, Math.min(previous, maxY)));
+        }
+
+        void captureBeforeResize() {
+            if (resizeAnchor != null || !current() || !ownerScreen.isAttachedToWindow() || !measured || touching) return;
+            View group = activeCategory();
+            if (group == null || group.getParent() != column) return;
+            int observed = ownerScroll.getScrollY();
+            if (pendingLogicalAnchor != null && pendingLogicalAnchor.group == group
+                    && pendingLogicalAnchor.token == revision && originalOrClamp(observed, pendingLogicalAnchor.observedY)) {
+                resizeAnchor = new ResizeAnchor(group, pendingLogicalAnchor.y, pendingLogicalAnchor.top, revision, observed);
+            } else {
+                resizeAnchor = new ResizeAnchor(group, observed, group.getTop(), revision, observed);
+            }
+            clearAnchor();
+        }
+
+        void adapt() {
+            final ResizeAnchor saved = resizeAnchor;
+            resizeAnchor = null;
+            int width = ownerScreen.getWidth() - ownerScreen.getPaddingLeft() - ownerScreen.getPaddingRight();
+            int height = ownerScreen.getHeight() - ownerScreen.getPaddingTop() - ownerScreen.getPaddingBottom();
+            if (width <= 0 || height <= 0) return;
+            float density = ownerScreen.getResources().getDisplayMetrics().density;
+            float fontScale = Math.max(1f, ownerScreen.getResources().getConfiguration().fontScale);
+            if (!(density > 0f)) return;
+            boolean singleColumn = width / (density * fontScale) < 310;
+            boolean pinned = !singleColumn && height / (density * fontScale) >= 560;
+            boolean wasPinned = previewBlock.getParent() == ownerScreen;
+            if (!wasPinned && previewBlock.getParent() != column) return;
+            boolean wasSingleColumn = weightRow.getOrientation() == LinearLayout.VERTICAL;
+            boolean hadLayout = measured;
+            measured = true;
+            boolean topologyChanged = pinned != wasPinned || singleColumn != wasSingleColumn;
+            final View group = activeCategory();
+            final int interimY = ownerScroll.getScrollY();
+            final boolean useSaved = saved != null && saved.group == group && saved.token == revision
+                    && originalOrClamp(interimY, saved.observedY);
+            final int oldY = useSaved ? saved.y : interimY;
+            final int oldTop = useSaved ? saved.top : (group == null ? 0 : group.getTop());
+            final boolean preserve = hadLayout && !touching && group != null && group.getParent() == column;
+            if (!topologyChanged) {
+                if (preserve && useSaved) {
+                    invalidateAnchor();
+                    scheduleAnchor(group, oldY, oldTop, interimY, revision);
+                }
+                return;
+            }
+            invalidateAnchor();
+            final int token = revision;
+
+            if (singleColumn != wasSingleColumn) {
+                weightRow.setOrientation(singleColumn ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+                for (int w = 0; w < weightRow.getChildCount(); w++) {
+                    LinearLayout.LayoutParams lp = singleColumn ? row(MATCH_PARENT, WRAP_CONTENT, 0, w == 0 ? 0 : 4)
+                            : new LinearLayout.LayoutParams(0, MATCH_PARENT, 1);
+                    if (!singleColumn && w > 0) lp.setMarginStart(dp(4));
+                    weightRow.getChildAt(w).setLayoutParams(lp);
+                }
+            }
+            if (pinned != wasPinned) {
+                ((LinearLayout) previewBlock.getParent()).removeView(previewBlock);
+                previewBlock.setPadding(pinned ? dp(12) : 0, pinned ? dp(6) : 0, pinned ? dp(12) : 0, 0);
+                if (pinned) {
+                    ownerScreen.addView(previewBlock, ownerScreen.indexOfChild(ownerScroll),
+                            new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                } else {
+                    column.addView(previewBlock, 0, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+                }
+            }
+            if (preserve) scheduleAnchor(group, oldY, oldTop, interimY, token);
+        }
+
+        void scheduleAnchor(View group, int oldY, int oldTop, int interimY, int token) {
+            pendingLogicalAnchor = new ResizeAnchor(group, oldY, oldTop, token, interimY);
+            anchorObserver = ownerScreen.getViewTreeObserver();
+            anchorListener = new ViewTreeObserver.OnPreDrawListener() {
+                @Override public boolean onPreDraw() {
+                    if (anchorListener != this) return true;
+                    clearAnchor();
+                    if (current() && ownerScreen.isAttachedToWindow() && revision == token && !touching
+                            && activeCategory() == group && group.getParent() == column) {
+                        int maxY = maxScrollY();
+                        int actualY = ownerScroll.getScrollY();
+                        if (maxY >= 0 && originalOrClamp(actualY, interimY)) {
+                            int target = Math.max(0, Math.min(maxY, oldY + group.getTop() - oldTop));
+                            if (target != actualY) ownerScroll.scrollTo(0, target);
+                        }
+                    }
+                    return true;
+                }
+            };
+            anchorObserver.addOnPreDrawListener(anchorListener);
+        }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (responsiveLayout != null) responsiveLayout.schedule();
+    }
+
     @Override public void onFragmentDestroy() {
+        if (responsiveLayout != null) responsiveLayout.dispose();
+        responsiveLayout = null;
         generation++;
         if (preview != null) preview.discard();
         super.onFragmentDestroy();
     }
 
     @Override public void onInsets(int left, int top, int right, int bottom) {
+        if (responsiveLayout != null && screen != null && (screen.getPaddingLeft() != left
+                || screen.getPaddingRight() != right || (footer != null && footer.getPaddingBottom() != dp(6) + bottom))) {
+            responsiveLayout.captureBeforeResize();
+        }
         if (screen != null) screen.setPadding(left, 0, right, 0);
         if (footer != null) footer.setPadding(dp(16), dp(6), dp(16), dp(6) + bottom);
+        if (responsiveLayout != null) responsiveLayout.schedule();
     }
 
 

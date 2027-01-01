@@ -119,7 +119,7 @@ jobs:
         env:
           REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
-          BUILD_VERSION_SUFFIX: ${{ startsWith(github.ref_name, 'closed-beta/') && '-beta.3-closed.23' || steps.release.outputs.version_suffix }}
+          BUILD_VERSION_SUFFIX: ${{ startsWith(github.ref_name, 'closed-beta/') && '-beta.3-closed.24' || steps.release.outputs.version_suffix }}
           MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && steps.release.outputs.publish == 'true') && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
@@ -150,8 +150,8 @@ jobs:
             package="$($aapt dump badging "$apk" | grep '^package:')"
             printf '%s\n' "$package"
             grep -q "name='com.materialless.app'" <<< "$package"
-            grep -q "versionCode='1416'" <<< "$package"
-            grep -q "versionName='1.9.5-beta.3-closed.23-" <<< "$package"
+            grep -q "versionCode='1417'" <<< "$package"
+            grep -q "versionName='1.9.5-beta.3-closed.24-" <<< "$package"
             sha256sum "$apk"
           done
       - name: Upload release APK
