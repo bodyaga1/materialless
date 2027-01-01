@@ -1,7 +1,7 @@
-"""Reproduce the existing short-landscape player clipping on native Android Views.
+"""Verify the isolated compact PlayerLayout viewport prototype on native Android Views.
 
 Only geometry, actual local controls, and synthetic text are instantiated. This
-is not the full player, a media test, or a proposed layout fix.
+is not the full player, a media test, or production-ready interaction verification.
 """
 import re
 import shutil
@@ -38,7 +38,7 @@ def generate(out):
     # user's settings. No real configuration, account, media, or network code.
     style_methods = '\n'.join(java_block(style, signature) for signature in (
         'private static ConfigItem item(', 'public static int coverStyle(',
-        'public static float coverSize(', 'public static int coverRadiusDp(',
+        'public static float coverSize(', 'public static int coverRadiusDp(', 'public static boolean coverSwipe(',
         'public static boolean titleCentered(', 'public static int titleSize(',
         'public static boolean titleAbove(', 'public static int[] order(',
         'public static boolean showActions(', 'public static boolean actionsIsland(',
@@ -104,7 +104,8 @@ def generate(out):
     for marker, code in (
         ('// DENSITY', java_block(utilities, 'public static int dp(float value)') + '\n' + java_block(utilities, 'public static float dpf2(float value)')),
         ('// CONFIG', '\n'.join(local_config)), ('// ICONS', icons), ('// ROWS', rows),
-        ('// APPLY_STYLE', style_layout), ('// ACTION_STYLE', action_layout), ('// PLAYER_LAYOUT', geometry),
+        ('// APPLY_STYLE', style_layout), ('// ACTION_STYLE', action_layout), ('// PLAYER_LAYOUT', geometry), ('// PLAYER_VIEWPORT', java_block(sheet, 'private class PlayerViewport extends ViewGroup')),
+        ('// COVER_GESTURE', java_block(sheet, 'private boolean onCoverTouch(') + '\n' + java_block(sheet, 'private void setCoverDrag(')),
     ):
         if test.count(marker) != 1:
             raise ValueError(f'Expected one {marker} fixture placeholder')
@@ -118,5 +119,6 @@ def generate(out):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as temp:
-        run_instrumentation(sys.argv[1], PACKAGE, 'PlayerLayoutTest', 'player layout reproduction', generate,
-                            [graphics_jar(temp)], screenshots=Path(sys.argv[2]), timeout=90)
+        run_instrumentation(sys.argv[1], PACKAGE, 'PlayerLayoutTest', 'player viewport reachability prototype', generate,
+                            [graphics_jar(temp)], screenshots=Path(sys.argv[2]), timeout=90,
+                            components='<activity android:name=".PlayerLayoutTest$Host" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>')

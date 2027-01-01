@@ -13,6 +13,7 @@ def test_native_player_fixture_generation(tmp_path, monkeypatch):
     fixture = (tmp_path / 'PlayerLayoutTest.java').read_text(encoding='utf-8')
     for signature in ('private int gapBefore(', 'private int heightOf(', 'private boolean visible(',
                       'private int lowerHeight(', 'private void placeLower(', 'private void computeColumns(',
+                      'private void measureViewport(', 'private void measureRows(', 'private int computeCompact(',
                       'private void computeLandscape(', 'private void compute(', 'protected void onMeasure(',
                       'protected void onLayout('):
         expected = java_block(player, signature)
@@ -35,6 +36,16 @@ def test_native_player_fixture_generation(tmp_path, monkeypatch):
     assert (tmp_path / 'assets/fonts/rmedium.ttf').stat().st_size > 10000
     generated = '\n'.join(path.read_text(encoding='utf-8') for path in tmp_path.glob('*.java'))
     for forbidden in ('MediaController', 'FileLoader', 'UserConfig', 'GitHubUpdater', 'MessagesController',
-                      'setOnClickListener(', 'fetchLyrics(', 'PlayerSheet.super.'):
+                      'fetchLyrics(', 'PlayerSheet.super.'):
         assert forbidden not in generated, forbidden
-    assert 'KNOWN BUG reproduced (not fixed)' in fixture
+    assert java_block(screen, 'private class PlayerViewport extends ViewGroup').replace('@NonNull ', '') in fixture
+    assert fixture.count('setOnClickListener(') == 3
+    assert 'p.controls.play.setOnClickListener(v -> attachedClicks[0]++)' in fixture
+    assert 'COMPACT REACHABILITY PROTOTYPE' in fixture
+    assert 'scroll.scrollTo(0,y)' in fixture
+    assert 'canvas.clipRect(0, scrollTop, getWidth(), scrollBottom)' in fixture
+    assert 'Android player viewport reachability prototype checks passed' in fixture
+    assert 'before.sameAs(after)' in fixture
+    assert java_block(screen, 'private boolean onCoverTouch(') in fixture
+    assert java_block(screen, 'private void setCoverDrag(') in fixture
+    assert fixture.count('setOnTouchListener(') == 1

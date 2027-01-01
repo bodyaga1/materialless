@@ -89,6 +89,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private final int fallbackSeed;
     private final FrameLayout root;
     private final PlayerLayout layout;
+    private final PlayerViewport viewport;
     private final FrameLayout header;
     private final ImageView collapseButton;
     private final ImageView moreButton;
@@ -214,6 +215,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private float seekProgress;
     private Boolean lightBars;
     private boolean touchInLyrics;
+    private boolean touchInCompact;
     private float dragStartX;
     private float dragStartY;
     private boolean dragTracking;
@@ -261,10 +263,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 int action = ev.getActionMasked();
                 if (action == MotionEvent.ACTION_DOWN) {
                     touchInLyrics = lyricsMode && lyricsView.getVisibility() == VISIBLE && hitInRoot(lyricsView, ev.getX(), ev.getY());
+                    touchInCompact = layout.compact;
+                    if (touchInCompact) container.requestDisallowInterceptTouchEvent(true);
                 }
                 boolean result = super.dispatchTouchEvent(ev);
-                if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && touchInLyrics) {
+                if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) && (touchInLyrics || touchInCompact)) {
                     touchInLyrics = false;
+                    touchInCompact = false;
                     container.requestDisallowInterceptTouchEvent(false);
                 }
                 return result;
@@ -332,7 +337,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         containerView = root;
 
         layout = new PlayerLayout(context);
-        root.addView(layout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        viewport = new PlayerViewport(context);
+        root.addView(viewport, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         header = new FrameLayout(context);
         collapseButton = new ImageView(context);
@@ -468,6 +474,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 seeking = true;
                 bubble.animate().cancel();
                 bubble.setVisibility(View.VISIBLE);
+                if (layout.compact) layout.revealSeekBubble();
                 if (app.exteraless.appearance.MaterialMotion.enabled()) {
                     bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150).start();
                 } else {
@@ -592,6 +599,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 return false;
             }
             v = (View) v.getParent();
+            left -= v.getScrollX();
+            top -= v.getScrollY();
         }
         return v == root && x >= left && x < left + view.getWidth() && y >= top && y < top + view.getHeight();
     }
@@ -601,7 +610,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (morphProgress >= 0f || closing || editing || editorFraction > 0f) {
             return false;
         }
-        return !touchInLyrics || !lyricsView.canScrollUp();
+        return (layout == null || !layout.compact) && (!touchInLyrics || !lyricsView.canScrollUp());
     }
 
     @Override
@@ -647,9 +656,26 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         super.onContainerLayout(l, t, r, b);
         // Insets have been resolved by BottomSheet's measurement, even when
         // the full-window root keeps the same width and height.
+        if (layout != null && layout.compact && morphProgress >= 0f) {
+            root.post(this::finishMorphForCompactViewport);
+        }
         if (editing && (editorMeasuredTopInset != getStatusBarHeight()
                 || editorMeasuredBottomInset != editorBottomInset())) {
             scheduleEditorMeasure();
+        }
+    }
+
+    private void finishMorphForCompactViewport() {
+        if (!layout.compact || morphProgress < 0f || isDismissed()) return;
+        if (morphAnimator != null && morphAnimator.isRunning()) {
+            morphAnimator.end();
+        } else if (backPreview && !closing) {
+            cancelBackAnimator();
+            backPreview = false;
+            clearMorph();
+            if (miniSource != null) miniSource.setTransitionHidden(false);
+            morphBarsState = -1;
+            applySystemBars(true);
         }
     }
 
@@ -903,6 +929,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             x += v.getLeft() + v.getTranslationX();
             y += v.getTop() + v.getTranslationY();
             v = v.getParent() instanceof View ? (View) v.getParent() : null;
+            if (v != null) {
+                x -= v.getScrollX();
+                y -= v.getScrollY();
+            }
         }
         float px = view.getPivotX();
         float py = view.getPivotY();
@@ -913,7 +943,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
     private boolean prepareMorph(boolean hideCover) {
         PlayerMiniView mini = miniSource;
-        if (skipMorph || editing || editorFraction > 0f || mini == null || !mini.canTransition() || root.getWidth() == 0 || !root.isAttachedToWindow()) {
+        if (layout.compact || skipMorph || editing || editorFraction > 0f || mini == null || !mini.canTransition() || root.getWidth() == 0 || !root.isAttachedToWindow()) {
             return false;
         }
         if (lyricsAnimator != null && lyricsAnimator.isRunning()) {
@@ -952,8 +982,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (spinAnimator != null) {
             spinAnimator.pause();
         }
-        layout.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        layout.buildLayer();
+        viewport.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        viewport.buildLayer();
         return true;
     }
 
@@ -992,13 +1022,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         float p = morphProgress;
         lerpRect(morphFrom, morphTo, p, morphRect);
         float s = morphRect.width() / Math.max(1, root.getWidth());
-        layout.setPivotX(0);
-        layout.setPivotY(0);
-        layout.setScaleX(s);
-        layout.setScaleY(s);
-        layout.setTranslationX(morphRect.left);
-        layout.setTranslationY(morphAnchorBottom ? morphRect.bottom - layout.getHeight() * s : morphRect.top);
-        layout.setAlpha(clamp01(p / 0.2f));
+        viewport.setPivotX(0);
+        viewport.setPivotY(0);
+        viewport.setScaleX(s);
+        viewport.setScaleY(s);
+        viewport.setTranslationX(morphRect.left);
+        viewport.setTranslationY(morphAnchorBottom ? morphRect.bottom - viewport.getHeight() * s : morphRect.top);
+        viewport.setAlpha(clamp01(p / 0.2f));
         backDrawable.setAlpha(dimBehind ? (int) (dimBehindAlpha * clamp01(p)) : 0);
         updateMorphBars();
         root.invalidate();
@@ -1006,12 +1036,12 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
     private void clearMorph() {
         morphProgress = -1f;
-        layout.setScaleX(1f);
-        layout.setScaleY(1f);
-        layout.setTranslationX(0);
-        layout.setTranslationY(0);
-        layout.setAlpha(1f);
-        layout.setLayerType(View.LAYER_TYPE_NONE, null);
+        viewport.setScaleX(1f);
+        viewport.setScaleY(1f);
+        viewport.setTranslationX(0);
+        viewport.setTranslationY(0);
+        viewport.setAlpha(1f);
+        viewport.setLayerType(View.LAYER_TYPE_NONE, null);
         setMorphUnderlay(false);
         seekBar.setFrozen(false);
         if (spinAnimator != null) {
@@ -1087,15 +1117,15 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private void drawMorphBackdrop(Canvas canvas) {
-        float alpha = layout.getAlpha();
+        float alpha = viewport.getAlpha();
         if (alpha <= 0f || coverStyle == PlayerStyle.COVER_FULL || PlayerStyle.background() == PlayerStyle.BACKGROUND_SOLID) {
             return;
         }
-        int w = layout.getWidth();
-        int h = layout.getHeight();
+        int w = viewport.getWidth();
+        int h = viewport.getHeight();
         int count = canvas.save();
-        canvas.translate(layout.getLeft() + layout.getTranslationX(), layout.getTop() + layout.getTranslationY());
-        canvas.scale(layout.getScaleX(), layout.getScaleY());
+        canvas.translate(viewport.getLeft() + viewport.getTranslationX(), viewport.getTop() + viewport.getTranslationY());
+        canvas.scale(viewport.getScaleX(), viewport.getScaleY());
         if (alpha < 1f) {
             canvas.saveLayerAlpha(0, 0, w, h, (int) (255 * alpha));
         }
@@ -1513,8 +1543,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         float right = seekBar.getWidth() - dp(3);
         float x = seekBar.getLeft() + left + displayProgress() * (right - left);
         float tx = x - bubble.getLeft() - bubble.getWidth() / 2f;
-        float min = -bubble.getLeft() + dp(8);
-        float max = layout.getWidth() - bubble.getLeft() - bubble.getWidth() - dp(8);
+        float min = -bubble.getLeft() + dp(8) + (layout.compact ? layout.padLeft : 0);
+        float max = layout.getWidth() - bubble.getLeft() - bubble.getWidth() - dp(8) - (layout.compact ? layout.padRight : 0);
         bubble.setTranslationX(Math.max(min, Math.min(max, tx)));
     }
 
@@ -2108,12 +2138,12 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         int width = root.getWidth();
         float s = 1f + (editScale - 1f) * f;
         if (morphProgress < 0f) {
-            layout.setPivotX(0);
-            layout.setPivotY(0);
-            layout.setScaleX(s);
-            layout.setScaleY(s);
-            layout.setTranslationX((width - width * s) / 2f);
-            layout.setTranslationY(editTop * f);
+            viewport.setPivotX(0);
+            viewport.setPivotY(0);
+            viewport.setScaleX(s);
+            viewport.setScaleY(s);
+            viewport.setTranslationX((width - width * s) / 2f);
+            viewport.setTranslationY(editTop * f);
         }
         if (editorPanel != null) {
             int h = editorPanel.getHeight() > 0 ? editorPanel.getHeight() : editorPanel.getLayoutParams().height;
@@ -2661,6 +2691,106 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
     }
 
+    private class PlayerViewport extends ViewGroup {
+        final ScrollView scroll;
+        private boolean compact;
+        private int scrollTop;
+        private int scrollBottom;
+        private final RectF compactPreviewRect = new RectF();
+        private final Path compactPreviewPath = new Path();
+        private final Paint compactPreviewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        PlayerViewport(Context context) {
+            super(context);
+            setClipChildren(false);
+            setClipToPadding(false);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            scroll = new ScrollView(context) {
+                @Override
+                public boolean onInterceptTouchEvent(MotionEvent event) {
+                    return compact && super.onInterceptTouchEvent(event);
+                }
+
+                @Override
+                public boolean onTouchEvent(MotionEvent event) {
+                    return compact && super.onTouchEvent(event);
+                }
+            };
+            scroll.setBackground(null);
+            scroll.setPadding(0, 0, 0, 0);
+            scroll.setClipChildren(false);
+            scroll.setClipToPadding(false);
+            scroll.setFillViewport(false);
+            scroll.setNestedScrollingEnabled(false);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setVerticalFadingEdgeEnabled(false);
+            scroll.setScrollBarStyle(SCROLLBARS_INSIDE_OVERLAY);
+            scroll.setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+            scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+            scroll.addView(layout, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = MeasureSpec.getSize(widthMeasureSpec);
+            int height = MeasureSpec.getSize(heightMeasureSpec);
+            layout.measureViewport(width, height);
+            compact = layout.compact;
+            scrollTop = compact ? Math.min(height, Math.max(0, getStatusBarHeight())) : 0;
+            scrollBottom = compact ? Math.max(scrollTop, height - Math.max(0, getBottomInset())) : height;
+            scroll.setClipChildren(compact);
+            scroll.setClipToPadding(compact);
+            scroll.setVerticalScrollBarEnabled(compact);
+            scroll.setFocusable(compact);
+            scroll.setImportantForAccessibility(compact ? IMPORTANT_FOR_ACCESSIBILITY_YES : IMPORTANT_FOR_ACCESSIBILITY_NO);
+            scroll.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(scrollBottom - scrollTop, MeasureSpec.EXACTLY));
+            setMeasuredDimension(width, height);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            scroll.layout(0, scrollTop, r - l, scrollBottom);
+            if (!compact && scroll.getScrollY() != 0) {
+                scroll.scrollTo(0, 0);
+            }
+        }
+
+        @Override
+        protected void dispatchDraw(@NonNull Canvas canvas) {
+            if (!compact) {
+                super.dispatchDraw(canvas);
+                return;
+            }
+            boolean preview = editorFraction > 0f;
+            int saved = canvas.save();
+            float scale = Math.max(0.2f, getScaleX());
+            float radius = dp(26) / scale;
+            if (preview) {
+                compactPreviewRect.set(0, 0, getWidth(), getHeight());
+                compactPreviewPath.rewind();
+                compactPreviewPath.addRoundRect(compactPreviewRect, radius, radius, Path.Direction.CW);
+                canvas.clipPath(compactPreviewPath);
+                compactPreviewPaint.setStyle(Paint.Style.FILL);
+                compactPreviewPaint.setColor(colors.surface);
+                canvas.drawRect(compactPreviewRect, compactPreviewPaint);
+            }
+            // ScrollView's clipChildren only clips its children to their own bounds.
+            // Clip the actual viewport band too, especially during transformed drawing.
+            canvas.clipRect(0, scrollTop, getWidth(), scrollBottom);
+            super.dispatchDraw(canvas);
+            canvas.restoreToCount(saved);
+            if (preview) {
+                compactPreviewPaint.setStyle(Paint.Style.STROKE);
+                compactPreviewPaint.setStrokeWidth(dp(1) / scale);
+                compactPreviewPaint.setColor(ColorUtils.setAlphaComponent(colors.outlineVariant, (int) (255 * editorFraction)));
+                canvas.drawRoundRect(compactPreviewRect, radius, radius, compactPreviewPaint);
+            }
+        }
+
+    }
+
     private class PlayerLayout extends ViewGroup {
 
         private final Rect coverRect = new Rect();
@@ -2676,6 +2806,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         private int lastHeight;
         private int padLeft = dp(24);
         private int padRight = dp(24);
+        private int viewportWidth = -1;
+        private int viewportHeight = -1;
+        boolean compact;
         private float tapX;
         private float tapY;
         private int tapTarget = PlayerStyleEditor.TARGET_NONE;
@@ -2735,7 +2868,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                     tapTarget = editorTargetAt(tapX, tapY);
                     return tapTarget != PlayerStyleEditor.TARGET_NONE;
                 case MotionEvent.ACTION_MOVE:
-                    float slop = ViewConfiguration.get(getContext()).getScaledTouchSlop() / Math.max(0.2f, getScaleX());
+                    float slop = ViewConfiguration.get(getContext()).getScaledTouchSlop() / Math.max(0.2f, viewport.getScaleX());
                     if (Math.abs(ev.getX() - tapX) > slop || Math.abs(ev.getY() - tapY) > slop) {
                         tapTarget = PlayerStyleEditor.TARGET_NONE;
                     }
@@ -2781,9 +2914,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         protected void dispatchDraw(@NonNull Canvas canvas) {
             int w = getWidth();
             int h = getHeight();
-            boolean clip = editorFraction > 0f;
+            boolean clip = editorFraction > 0f && !compact;
             if (clip) {
-                float r = dp(26) / Math.max(0.2f, getScaleX());
+                float r = dp(26) / Math.max(0.2f, viewport.getScaleX());
                 previewRect.set(0, 0, w, h);
                 previewPath.rewind();
                 previewPath.addRoundRect(previewRect, r, r, Path.Direction.CW);
@@ -2799,7 +2932,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             super.dispatchDraw(canvas);
             if (clip) {
                 canvas.restore();
-                float scale = Math.max(0.2f, getScaleX());
+                float scale = Math.max(0.2f, viewport.getScaleX());
                 float r = dp(26) / scale;
                 overlayPaint.setShader(null);
                 overlayPaint.setStyle(Paint.Style.STROKE);
@@ -2813,7 +2946,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         private int gapBefore(int block) {
             switch (block) {
                 case PlayerStyle.BLOCK_PROGRESS:
-                    return Math.round(dp(6) * gapScale);
+                    return compact ? Math.max(dp(6), bubble.getMeasuredHeight() + dp(4)) : Math.round(dp(6) * gapScale);
                 case PlayerStyle.BLOCK_CONTROLS:
                     return Math.round(dp(12) * gapScale);
                 default:
@@ -2960,14 +3093,20 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             placeLower(Math.max(stageTop + stageHeight, bottomY - lower));
         }
 
-        @Override
-        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int width = MeasureSpec.getSize(widthMeasureSpec);
-            int height = MeasureSpec.getSize(heightMeasureSpec);
-            padLeft = dp(24) + PlayerSheet.super.getLeftInset();
-            padRight = dp(24) + PlayerSheet.super.getRightInset();
-            int contentW = Math.max(0, width - padLeft - padRight);
-            computeColumns(width, height);
+        private void revealSeekBubble() {
+            if (!compact || viewport.scroll.getHeight() == 0) return;
+            Rect bounds = new Rect(seekBar.getLeft(), bubble.getTop(), seekBar.getRight(), seekBar.getBottom());
+            viewport.scroll.requestChildRectangleOnScreen(this, bounds, true);
+        }
+
+        private void measureViewport(int width, int height) {
+            viewportWidth = width;
+            viewportHeight = height;
+            measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
+        }
+
+        private void measureRows(int contentW) {
             int exactW = MeasureSpec.makeMeasureSpec(columnWidth, MeasureSpec.EXACTLY);
             header.measure(MeasureSpec.makeMeasureSpec(contentW + dp(24), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(56), MeasureSpec.EXACTLY));
             seekBar.measure(exactW, MeasureSpec.makeMeasureSpec(dp(40), MeasureSpec.EXACTLY));
@@ -2977,7 +3116,71 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                     MeasureSpec.makeMeasureSpec(heightOf(PlayerStyle.BLOCK_ACTIONS), MeasureSpec.EXACTLY));
             titleRow.measure(exactW, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
             bubble.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        }
+
+        private int computeCompact(int width, int contentW) {
+            // Scroll content is inset by the viewport, so local y=0 starts at the safe top.
+            // Preserve the actual artwork style/title placement and every lower block.
+            landscape = false;
+            gapScale = 1f;
+            columnLeft = stageLeft = padLeft;
+            columnWidth = stageWidth = contentW;
+            measureRows(contentW);
+            stageTop = dp(56);
+            int titleH = titleRow.getMeasuredHeight();
+            int style = coverStyle;
+            int size = Math.min(contentW, Math.max(dp(96), Math.min(dp(132), Math.round(contentW * PlayerStyle.coverSize()))));
+            int requiredStage;
+            if (style == PlayerStyle.COVER_FULL) {
+                requiredStage = dp(16) + titleH + dp(16);
+                stageHeight = Math.max(dp(180), requiredStage);
+                titleY = stageTop + stageHeight - titleH - dp(16);
+            } else if (style == PlayerStyle.COVER_WIDE) {
+                int coverH = Math.min(dp(132), Math.max(dp(96), contentW / 3));
+                coverRect.set(0, stageTop, width, stageTop + coverH);
+                titleY = stageTop + coverH + dp(12);
+                requiredStage = coverH + dp(12) + titleH + dp(8);
+                stageHeight = Math.max(dp(180), requiredStage);
+            } else {
+                requiredStage = dp(12) + size + dp(12) + titleH + dp(8);
+                stageHeight = Math.max(dp(180), requiredStage);
+                int startY = stageTop + Math.max(dp(12), (stageHeight - size - titleH - dp(12)) / 2);
+                int coverTop;
+                if (PlayerStyle.titleAbove()) {
+                    titleY = startY;
+                    coverTop = titleY + titleH + dp(12);
+                } else {
+                    coverTop = startY;
+                    titleY = coverTop + size + dp(12);
+                }
+                int left = padLeft + (contentW - size) / 2;
+                coverRect.set(left, coverTop, left + size, coverTop + size);
+            }
+            int lowerTop = stageTop + stageHeight;
+            placeLower(lowerTop);
+            int contentHeight = lowerTop + lowerHeight() + dp(16);
+            if (style == PlayerStyle.COVER_FULL) {
+                coverRect.set(0, 0, width, contentHeight);
+            }
+            return contentHeight;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = viewportWidth >= 0 ? viewportWidth : MeasureSpec.getSize(widthMeasureSpec);
+            int height = viewportHeight >= 0 ? viewportHeight : MeasureSpec.getSize(heightMeasureSpec);
+            padLeft = dp(24) + PlayerSheet.super.getLeftInset();
+            padRight = dp(24) + PlayerSheet.super.getRightInset();
+            int contentW = Math.max(0, width - padLeft - padRight);
+            compact = false;
+            computeColumns(width, height);
+            measureRows(contentW);
             compute(width, height);
+            int areaH = Math.max(0, height - getBottomInset() - dp(16) - getStatusBarHeight() - dp(56));
+            compact = landscape && titleRow.getMeasuredHeight() + lowerHeight() > areaH;
+            if (compact) {
+                height = computeCompact(width, contentW);
+            }
             cover.measure(MeasureSpec.makeMeasureSpec(coverRect.width(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(coverRect.height(), MeasureSpec.EXACTLY));
             coverScrim.measure(MeasureSpec.makeMeasureSpec(coverRect.width(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(coverRect.height(), MeasureSpec.EXACTLY));
             lyricsPanel.measure(MeasureSpec.makeMeasureSpec(stageWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(stageHeight, MeasureSpec.EXACTLY));
@@ -2999,7 +3202,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            int top = getStatusBarHeight();
+            int top = compact ? 0 : getStatusBarHeight();
             int x = columnLeft;
             int w = columnWidth;
             header.layout(padLeft - dp(12), top, padLeft - dp(12) + header.getMeasuredWidth(), top + dp(56));
@@ -3009,7 +3212,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             lyricsPanel.layout(stageLeft, stageTop, stageLeft + stageWidth, stageTop + stageHeight);
             int seekTop = blockY[PlayerStyle.BLOCK_PROGRESS];
             seekBar.layout(x, seekTop, x + w, seekTop + dp(40));
-            int bubbleTop = seekTop - dp(36);
+            int bubbleTop = seekTop - (compact ? bubble.getMeasuredHeight() + dp(4) : dp(36));
             bubble.layout(x, bubbleTop, x + bubble.getMeasuredWidth(), bubbleTop + bubble.getMeasuredHeight());
             int timeTop = seekTop + dp(40);
             timeRow.layout(x, timeTop, x + w, timeTop + timeRow.getMeasuredHeight());
