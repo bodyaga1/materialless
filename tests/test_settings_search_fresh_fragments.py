@@ -70,6 +70,10 @@ class SettingsSearchFreshProbe {
         MateriallessSettingsActivity(){this(0);}
         MateriallessSettingsActivity(int page){this.page=page;}
         @Override String getSearchTitle(){return "Materialless"+page;}
+        @Override int getSearchGuid(){return page==0?29500:32000+page*100;}
+        @Override HashMap<Integer,String> getSearchRows(){
+            return page==PAGE_INTERFACE?new HashMap<>(Map.of(provider==1?22:21,"headerSurface")):super.getSearchRows();
+        }
     }
     static class PillStackSettingsActivity extends BaseNekoSettingsActivity {
         @Override HashMap<Integer,String> getSearchRows(){return new HashMap<>(Map.of(0,"infiniteScrolling",2,"activePills",4+provider,"hiddenPills"));}
@@ -153,6 +157,18 @@ class SettingsSearchFreshProbe {
         provider=2;
         var reindexed=onCreateSearchArray(fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
         expect(hidden.guid==findRow(reindexed,"PillStackSettingsActivity","hiddenPills").guid,"real factory changed history identity after a row position moved");
+        var appearance=findRow(results,"Materialless1","headerSurface");
+        var appearanceNew=findRow(reindexed,"Materialless1","headerSurface");
+        expect(appearance.guid==appearanceNew.guid&&appearance.guid<0,"appearance factory changed recent ID with conditional row position");
+        var appearanceTarget=(MateriallessSettingsActivity)open(appearance);
+        expect(appearanceTarget.page==MateriallessSettingsActivity.PAGE_INTERFACE
+                &&"headerSurface".equals(appearanceTarget.scrolled)&&appearanceTarget.preferenceAtConstruction==2,
+                "stable history changed appearance jump");
+        appearanceTarget.finished=true;provider=3;
+        var appearanceAgain=(MateriallessSettingsActivity)open(appearanceNew);
+        expect(appearanceAgain!=appearanceTarget&&"headerSurface".equals(appearanceAgain.scrolled)
+                &&appearanceAgain.preferenceAtConstruction==3,"appearance route reused stale fragment or lost key");
+        provider=2;
         expect("activePills".equals(open(pill).scrolled)&&"OEGlyphNewMessage".equals(open(glyph).scrolled),"stable IDs changed search destination");
 
         String[] keys={"replyColors","replyEmoji","replyBackground","unlimitedRecentStickersOption",

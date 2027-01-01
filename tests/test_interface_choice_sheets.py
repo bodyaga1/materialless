@@ -40,6 +40,27 @@ def test_interface_entrypoints_and_sheet_geometry():
 def test_choice_sheet_select_and_cancel(tmp_path):
     source = (MAIN / "settingslist/ExpressiveChoiceSheet.java").read_text()
     create = java_block(source, "public static ExpressiveActionSheet create(")
+    host = (MAIN / "settingslist/ExpressiveActionSheet.java").read_text()
+    bottom = (MAIN.parent.parent / "org/telegram/ui/ActionBar/BottomSheet.java").read_text()
+    policy = java_block(host, "public void prioritizeContentScrolling(")
+    if "void prioritizeContentScrollingWhenOverflowing()" in host:
+        fields = "private boolean adaptiveContentScrolling, overflowPriority, defaultNestedScrolling;"
+        assert fields in host
+        policy += "\n" + fields + "\n" + "\n".join(java_block(host, name) for name in (
+            "void prioritizeContentScrollingWhenOverflowing()", "private void updateAdaptiveContentScrolling()",
+            "public boolean dispatchTouchEvent(MotionEvent event)"))
+    intercept = java_block(bottom, "public boolean onInterceptTouchEvent(MotionEvent event)")
+    nested = "\n".join(java_block(bottom, method).replace("@NonNull ", "") for method in (
+        "public boolean onStartNestedScroll(", "public void onNestedScrollAccepted(",
+        "public void onNestedScroll(@NonNull View target", "public void onStopNestedScroll("))
+    claim_start = bottom.index("if (!disableScroll && maybeStartTracking && !startedTracking && (dy > 0")
+    claim_end = bottom.index("} else if (ev == null", claim_start)
+    claim = bottom[claim_start:claim_end].rstrip()
+    # The host models an already delivered DOWN inside the sheet; this exact MOVE branch
+    # and final interception predicate are sufficient to test ownership of the first drag.
+    return_gate = next(line.strip() for line in bottom.splitlines() if "return (!intercept && maybeStartTracking)" in line)
+    dismiss = java_block(bottom, "private void checkDismiss(")
+    dismiss_decision = dismiss[dismiss.index("float translationY"):dismiss.index("} else {")] + "}"
     probe = tmp_path / "ChoiceSheetProbe.java"
     probe.write_text("""import java.util.*;
 import java.util.function.IntConsumer;
@@ -90,17 +111,147 @@ class ChoiceSheetProbe {
         static GradientDrawable shape(int c,int a,int b){return new GradientDrawable(c,a,b);}
         static TextView label(Context c,String s,int size,int ink,boolean bold){return new TextView(s);}
     }
-    static class ExpressiveActionSheet {
+    static class View{
+        interface OnLayoutChangeListener{void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob);}
+        final List<OnLayoutChangeListener> listeners=new ArrayList<>();
+        int height;float translation;float getTranslationY(){return translation;}void setTranslationY(float v){translation=v;}
+        int getHeight(){return height;}int getPaddingTop(){return 0;}int getPaddingBottom(){return 0;}
+        void addOnLayoutChangeListener(OnLayoutChangeListener l){listeners.add(l);}
+        void layoutHeight(int value){int old=height;height=value;if(old!=value)for(var l:listeners)l.onLayoutChange(this,0,0,280,value,0,0,280,old);}
+        void invalidate(){}
+    }
+    static class ScrollView extends View{
+        static boolean initialNested;
+        boolean nested=initialNested;int policyChanges;
+        boolean isNestedScrollingEnabled(){return nested;}
+        void setNestedScrollingEnabled(boolean b){nested=b;policyChanges++;}
+    }
+    static class MotionEvent{
+        static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2;
+        final float x,y;final int action;
+        MotionEvent(float x,float y){this(ACTION_MOVE,x,y);}MotionEvent(int action,float x,float y){this.action=action;this.x=x;this.y=y;}
+        float getX(){return x;}float getY(){return y;}int getActionMasked(){return action;}
+    }
+    static class ViewCompat{static final int SCROLL_AXIS_VERTICAL=2;}
+    static class NestedScrollingParentHelper{void onNestedScrollAccepted(View c,View t,int axes){}void onStopNestedScroll(View t){}}
+    static class AndroidUtilities{static float getPixelsInCM(float cm,boolean x){return 160f*cm/2.54f;}}
+    static class ParentView{
+        public boolean onInterceptTouchEvent(MotionEvent ev){return false;}
+        public boolean dispatchTouchEvent(MotionEvent ev){return false;}
+    }
+    static class ExpressiveActionSheet extends ParentView {
         boolean dismissed;List<TextView> rows=new ArrayList<>(); Runnable cancel;
+        final ScrollView scroll=new ScrollView();
+        final View containerView=new View(),container=new View(),card=new View();
+        final NestedScrollingParentHelper nestedScrollingParentHelper=new NestedScrollingParentHelper();
+        View nestedScrollChild;
+        boolean canDismissWithSwipe=true,allowNestedScroll=true,disableScroll=false,maybeStartTracking=true,startedTracking=false,
+            allowCustomAnimation=true,useFastDismiss;
+        int startedTrackingY=0,touchSlop=8;float y;
         ExpressiveActionSheet(Context c,Theme.ResourcesProvider p,CharSequence title){}
         void addContentView(TextView row){rows.add(row);}
         void addCenteredChoice(String label, boolean primary, boolean textOnly, Runnable action){cancel=()->{dismiss();if(action!=null)action.run();};}
         boolean isDismissed(){return dismissed;}void dismiss(){dismissed=true;}
+        boolean canDismissWithSwipe(){return canDismissWithSwipe;}boolean canSwipeToBack(MotionEvent ev){return false;}
+        void setCanDismissWithSwipe(boolean value){canDismissWithSwipe=value;}
+        void requestDisallowInterceptTouchEvent(boolean value){}void onContainerViewTranslation(){}void cancelCurrentAnimation(){}
+        POLICY
+        NESTED
+        INTERCEPT
+        boolean processTouchEvent(MotionEvent ev,boolean intercept){
+            float dx=Math.abs(ev.getX()),dy=ev.getY()-startedTrackingY;boolean canScrollUp=false;
+            CLAIM
+            RETURN_GATE
+        }
+        void checkDismiss(float velX,float velY){
+            DISMISS_DECISION
+            else containerView.setTranslationY(0);
+        }
     }
     CREATE
     static void check(boolean b){if(!b)throw new AssertionError();}
+    static void expect(boolean b,String m){if(!b)throw new AssertionError(m);}
+    static void verifyScrollPolicy(Context c,Theme.ResourcesProvider p){
+        List<Integer> chosen=new ArrayList<>();
+        ExpressiveActionSheet sheet=create(c,p,"Motion blur intensity",new String[]{"Soft","Normal","Strong"},1,chosen::add);
+        // Existing card has at least 312dp content even without counting the title glyphs.
+        int content=40+16;for(TextView v:sheet.rows)content+=v.minHeight+8;
+        expect(content>280,"short viewport no longer exercises scrolling");
+        expect(sheet.canDismissWithSwipe(),"changed default swipe before any layout");
+        sheet.scroll.layoutHeight(280);sheet.card.layoutHeight(content);
+        expect(sheet.canDismissWithSwipe(),"layout changed ownership before initial DOWN");
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        // Settled child at scrollY=24; parent must not intercept the first returning MOVE.
+        expect(!sheet.onInterceptTouchEvent(new MotionEvent(0,32)),"parent captures overflowing choice sheet return drag");
+        expect(sheet.scroll.nested && sheet.onStartNestedScroll(sheet.scroll,sheet.scroll,ViewCompat.SCROLL_AXIS_VERTICAL),
+                "choice sheet nested-start policy rejected vertical scroll");
+        sheet.onNestedScrollAccepted(sheet.scroll,sheet.scroll,ViewCompat.SCROLL_AXIS_VERTICAL);
+        sheet.onNestedScroll(sheet.scroll,0,-24,0,0);
+        expect(sheet.containerView.getTranslationY()==0,"consumed child scroll displaced sheet");
+        sheet.onStopNestedScroll(sheet.scroll);
+        expect(!sheet.dismissed&&chosen.isEmpty(),"consumed drag dismissed or applied choice");
+        // A wider/shorter-font layout can fit; switch back to direct swipe without
+        // depending on a ScrollView with zero scroll range to emit nested deltas.
+        sheet.scroll.layoutHeight(560);sheet.card.layoutHeight(560);
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_MOVE,0,16));
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,16));
+        expect(!sheet.canDismissWithSwipe()&&sheet.scroll.nested,"resize switched nested ownership during an existing gesture");
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(sheet.canDismissWithSwipe()&&!sheet.scroll.nested&&!sheet.onStartNestedScroll(sheet.scroll,sheet.scroll,ViewCompat.SCROLL_AXIS_VERTICAL),
+                "next DOWN after fitting relayout failed to restore direct swipe");
+        sheet.scroll.layoutHeight(280);sheet.card.layoutHeight(content);
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_MOVE,0,16));
+        expect(sheet.canDismissWithSwipe()&&!sheet.scroll.nested,"overflow changed mode during direct gesture");
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,16));
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(!sheet.canDismissWithSwipe()&&sheet.scroll.nested,"overflow after resize did not restore child scrolling");
+        // Content-only remeasure (font/labels changed), same viewport.
+        sheet.card.layoutHeight(280);
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,0));
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(sheet.canDismissWithSwipe()&&!sheet.scroll.nested,"content-only shrink did not restore direct swipe");
+        int before=sheet.scroll.policyChanges;sheet.card.layoutHeight(275);
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,0));
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(sheet.scroll.policyChanges==before,"same overflow state unnecessarily restarted nested scrolling");
+        sheet.card.layoutHeight(content);
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,0));
+        sheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(!sheet.canDismissWithSwipe()&&sheet.scroll.nested,"content-only growth did not restore child scrolling");
+        // At the top the child's unconsumed downward drag reaches the actual parent.
+        sheet.onNestedScroll(sheet.scroll,0,0,0,-20);sheet.onStopNestedScroll(sheet.scroll);
+        expect(!sheet.dismissed&&sheet.containerView.getTranslationY()==0,"small top drag failed to settle");
+        sheet.onNestedScrollAccepted(sheet.scroll,sheet.scroll,ViewCompat.SCROLL_AXIS_VERTICAL);
+        sheet.onNestedScroll(sheet.scroll,0,0,0,-80);sheet.onStopNestedScroll(sheet.scroll);
+        expect(sheet.dismissed&&chosen.isEmpty(),"long top drag no longer dismisses without choice");
+        // A non-overflowing ScrollView may emit no nested drag (e.g. API24 when
+        // scrollY==0 and it can't scroll further). Preserve both direct ownership and release.
+        ExpressiveActionSheet direct=new ExpressiveActionSheet(c,p,"Short");
+        expect(direct.onInterceptTouchEvent(new MotionEvent(0,32)),"default direct swipe did not claim");
+        direct.onInterceptTouchEvent(new MotionEvent(0,112));direct.checkDismiss(0,0);
+        ExpressiveActionSheet shortSheet=create(c,p,"Short",new String[]{"Compact","Large"},0,chosen::add);
+        int shortContent=40+16;for(TextView v:shortSheet.rows)shortContent+=v.minHeight+8;
+        expect(shortContent<560,"short case unexpectedly exceeds viewport");
+        shortSheet.scroll.layoutHeight(560);shortSheet.card.layoutHeight(560);
+        shortSheet.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(shortSheet.canDismissWithSwipe()&&!shortSheet.scroll.nested,"fitting chooser disabled normal swiping");
+        expect(shortSheet.onInterceptTouchEvent(new MotionEvent(0,32)),"short chooser lost direct swipe ownership");
+        shortSheet.onInterceptTouchEvent(new MotionEvent(0,112));shortSheet.checkDismiss(0,0);
+        expect(direct.dismissed&&shortSheet.dismissed&&chosen.isEmpty(),"short sheet no longer dismisses at top");
+        ScrollView.initialNested=true;
+        var initiallyNested=create(c,p,"Choice",new String[]{"One","Two","Three"},0,chosen::add);
+        initiallyNested.scroll.layoutHeight(280);initiallyNested.card.layoutHeight(content);
+        initiallyNested.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(!initiallyNested.canDismissWithSwipe()&&initiallyNested.scroll.nested,"initial native nested flag lost");
+        initiallyNested.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_UP,0,0));
+        initiallyNested.scroll.layoutHeight(560);initiallyNested.card.layoutHeight(560);
+        initiallyNested.dispatchTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN,0,0));
+        expect(initiallyNested.canDismissWithSwipe()&&initiallyNested.scroll.nested,"fitting layout did not restore initial native flag");
+        ScrollView.initialNested=false;
+    }
     public static void main(String[] args) {
         Context c=new Context(); Theme.ResourcesProvider p=new Theme.ResourcesProvider();
+        verifyScrollPolicy(c,p);
         for(int theme:new int[]{7,13}){p.color=theme;
         for(int count:new int[]{2,3}) {
             String[] options=new String[count]; Arrays.fill(options,"Option");
@@ -138,7 +289,9 @@ class ChoiceSheetProbe {
         }}
     }
 }
-""".replace("CREATE", create))
+""".replace("CREATE", create).replace("POLICY", policy).replace("NESTED", nested)
+        .replace("INTERCEPT", intercept).replace("CLAIM", claim).replace("RETURN_GATE", return_gate)
+        .replace("DISMISS_DECISION", dismiss_decision))
     subprocess.run(["java", str(probe)], check=True, timeout=30)
 
 @pytest.mark.skipif(not shutil.which("java"), reason="Java required")

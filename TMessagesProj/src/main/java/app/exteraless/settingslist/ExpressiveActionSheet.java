@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -79,6 +80,35 @@ public final class ExpressiveActionSheet extends BottomSheet {
     public void prioritizeContentScrolling() {
         setCanDismissWithSwipe(false);
         scroll.setNestedScrollingEnabled(true);
+    }
+
+    private boolean adaptiveContentScrolling, overflowPriority, defaultNestedScrolling;
+
+    void prioritizeContentScrollingWhenOverflowing() {
+        adaptiveContentScrolling = true;
+        defaultNestedScrolling = scroll.isNestedScrollingEnabled();
+    }
+
+    private void updateAdaptiveContentScrolling() {
+        int viewport = scroll.getHeight() - scroll.getPaddingTop() - scroll.getPaddingBottom();
+        if (viewport <= 0) return;
+        boolean overflowing = card.getHeight() > viewport;
+        if (overflowing == overflowPriority) return;
+        overflowPriority = overflowing;
+        if (overflowing) {
+            prioritizeContentScrolling();
+        } else {
+            scroll.setNestedScrollingEnabled(defaultNestedScrolling);
+            setCanDismissWithSwipe(true);
+        }
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // Choose ownership before the initial DOWN, never during an active gesture.
+        if (adaptiveContentScrolling && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            updateAdaptiveContentScrolling();
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     /** A themed, accessible confirmation with the same equal-width actions as the other sheets. */

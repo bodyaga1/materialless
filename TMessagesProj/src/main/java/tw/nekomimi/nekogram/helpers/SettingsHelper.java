@@ -567,11 +567,68 @@ public class SettingsHelper {
     }
 
     private static final int SEARCH_GUID_UNMAPPED = Integer.MIN_VALUE;
-    // Reserved signed v1 namespaces for these two screens' formerly positional IDs.
+    // Reserved signed v1 namespaces for formerly positional search IDs.
     private static final int PILL_STACK_HISTORY_V1 = 0x8D110000;
     private static final int GLYPH_HISTORY_V1 = 0x8D120000;
+    private static final int MATERIALLESS_APPEARANCE_HISTORY_V1 = 0x8D160000;
 
     private static int stableSettingsSearchGuid(BaseNekoSettingsActivity fragment, int legacyGuid, String key) {
+        if (fragment instanceof MateriallessSettingsActivity && fragment.getSearchGuid() == 32100) {
+            // The first five historical slots never moved. Other appearance keys use append-only IDs.
+            return switch (key) {
+                case "materiallessRedesigns" -> 32101;
+                case "tapVibration" -> 32102;
+                case "appearance" -> 32103;
+                case "expressiveSettings" -> 32104;
+                case "fontFamily" -> 32105;
+                case "cardSize" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 1;
+                case "customAccents" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 2;
+                case "profileStudio" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 3;
+                case "profilePublicDesign" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 4;
+                case "floatingDock" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 5;
+                case "floatingDockSettings" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 6;
+                case "dialogsSearchLeft" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 7;
+                case "dialogsDockSearchOnly" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 8;
+                case "dialogsGhostButton" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 9;
+                case "materialSettingsListSwitch" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 10;
+                case "materialSettingsList" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 11;
+                case "hideUnusedSettings" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 12;
+                case "hideShortcuts" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 13;
+                case "animationStudio" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 14;
+                case "materialMotion" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 15;
+                case "springNavigation" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 16;
+                case "sectionAnimationEditor" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 17;
+                case "profileDropdownMotion" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 18;
+                case "settingsCardCollapse" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 19;
+                case "scrollAppear" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 20;
+                case "scrollAnimationEditor" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 21;
+                case "scrollBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 22;
+                case "scrollBlurStrength" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 23;
+                case "headerStyle" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 24;
+                case "plateStyle" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 25;
+                case "headerSurface" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 26;
+                case "headerPlate" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 27;
+                case "headerPlateBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 28;
+                case "chatHeaderStackBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 29;
+                case "groupHeaderButtons" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 30;
+                case "bottomSurface" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 31;
+                case "inputPlate" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 32;
+                case "composerButtonShape" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 33;
+                case "inputPlateBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 34;
+                case "separateMediaActions" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 35;
+                case "chatCards" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 36;
+                case "chatBackdrop" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 37;
+                case "newLoginDesign" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 38;
+                case "splashStyle" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 39;
+                case "splashSpeed" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 40;
+                case "newYearHat" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 41;
+                case "newYearAnnouncementPreview" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 42;
+                case "hatTilt" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 43;
+                case "selectionGarland" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 44;
+                case "musicPlayerStyle" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 45;
+                default -> SEARCH_GUID_UNMAPPED;
+            };
+        }
         if (fragment instanceof PillStackSettingsActivity) {
             return switch (key) {
                 case "infiniteScrolling" -> 25000;
@@ -602,6 +659,8 @@ public class SettingsHelper {
         if (guid == 121 || guid == 122 || guid == 326) return true;
         // Expressive omits the regroup row, shifting these nine Settings List IDs.
         if ((guid >= 31002 && guid <= 31004) || (guid >= 31011 && guid <= 31016)) return true;
+        // Appearance rows after the stable prefix shifted with feature availability.
+        if (guid >= 32106 && guid < 32200) return true;
         // Both screens used 25000 + row position. Only these four positions
         // had a single meaning for every Pill Stack layout.
         return guid >= 25000 && guid < 26000

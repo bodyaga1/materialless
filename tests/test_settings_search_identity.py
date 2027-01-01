@@ -20,7 +20,7 @@ def identity_methods():
         static int stableSettingsSearchGuid(BaseNekoSettingsActivity f,int legacy,String key){return legacy;}
         public static boolean isAmbiguousLegacySearchGuid(int guid){return false;}
         """
-    fields = "\n".join(re.findall(r"private static final int (?:SEARCH_GUID_UNMAPPED|PILL_STACK_HISTORY_V1|GLYPH_HISTORY_V1)\s*=\s*[^;]+;", source))
+    fields = "\n".join(re.findall(r"private static final int (?:SEARCH_GUID_UNMAPPED|PILL_STACK_HISTORY_V1|GLYPH_HISTORY_V1|MATERIALLESS_APPEARANCE_HISTORY_V1)\s*=\s*[^;]+;", source))
     return fields + "\n" + "\n".join(java_block(source, name) for name in (
         "private static int stableSettingsSearchGuid(", "public static boolean isAmbiguousLegacySearchGuid(",
         "public static int normalizeLegacySearchGuid(",
@@ -75,10 +75,12 @@ class IdentityProbe {
     }
     static class RateInstances {static boolean add;static boolean canAddMore(){return add;}}
     static class BaseNekoSettingsActivity {
+        public int getSearchGuid(){return 25000;}
         int rowCount;HashMap<Integer,String> rowMapReverse=new HashMap<>();
         protected void updateRows(){rowCount=0;rowMapReverse.clear();}
         protected int addRow(){return rowCount++;}protected int addRow(String key){int result=rowCount++;rowMapReverse.put(result,key);return result;}
     }
+    static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {public int getSearchGuid(){return 32100;}}
     static class PillStackSettingsActivity extends BaseNekoSettingsActivity {
         final ArrayList<Integer> activePills=new ArrayList<>(),hiddenPills=new ArrayList<>();
         // PILL_FIELDS
@@ -191,7 +193,8 @@ class HistoryIdentityProbe {
     static class Utilities {static final char[] hexArray="0123456789ABCDEF".toCharArray();
         // HEX
     }
-    static class BaseNekoSettingsActivity {}
+    static class BaseNekoSettingsActivity {public int getSearchGuid(){return 25000;}}
+    static class MateriallessSettingsActivity extends BaseNekoSettingsActivity {public int getSearchGuid(){return 32100;}}
     static class PillStackSettingsActivity extends BaseNekoSettingsActivity {}
     static class OpenExteraGlyphActivity extends BaseNekoSettingsActivity {}
     static class SettingsHelper {
@@ -453,7 +456,37 @@ class HistoryIdentityProbe {
         var wire=new SerializedData(Utilities.hexToBytes(click.toString()));
         expect(wire.readInt32(true)==0&&wire.readInt32(true)==1&&wire.readInt32(true)==click.guid&&wire.remaining()==0&&click.guid<0,"new signed MSL ID wire round-trip failed");
     }
-    public static void main(String[] args){switch(args[0]){case "wire"->wire();case "migration"->migration();case "repeat"->repeat();case "malformed"->malformed();case "native_legacy"->nativeLegacy();case "native_new"->nativeNew();case "msl_rows"->mslRows();case "msl_legacy"->mslLegacy();case "msl_new"->mslNew();}}
+    static void appearanceHistory(){
+        var screen=new MateriallessSettingsActivity();
+        int before=SettingsHelper.stableSettingsSearchGuid(screen,32122,"headerSurface");
+        int after=SettingsHelper.stableSettingsSearchGuid(screen,32121,"headerSurface");
+        expect(before==after&&before<0,"appearance history still positional");
+        var f=new HistoryIdentityProbe();
+        f.searchArray=new SearchResult[]{row(32101,"redesigns"),row(32102,"vibration"),row(32103,"appearance"),
+            row(32104,"expressive"),row(32105,"font"),row(32122,"unsafe moved row"),row(32136,"unsafe moved dock"),
+            row(32161,"unsafe tail row"),row(after,"Общий фон шапок"),row(32200,"other page"),row(42,"other")};
+        var prefs=MessagesController.prefs;
+        for(int id:new int[]{32122,32136,32161})prefs.history.add(history(id,10));
+        for(int id=32101;id<=32105;id++)prefs.history.add(history(id,id-32100));
+        prefs.history.add(history(32200,20));prefs.history.add(history(42,21));
+        prefs.history.add(history(before,6));prefs.history.add(history(before,7));
+        var original=new LinkedHashSet<>(prefs.history);
+        f.updateSearchArray();
+        expect(f.ids().equals(List.of(32101,32102,32103,32104,32105,after,32200,42)),
+            "wrong recents restored, duplicate or unsafe appearance GUID retained: "+f.ids());
+        expect(prefs.writes==0&&prefs.history.equals(original),"read unexpectedly rewrote history");
+        var chosen=(SearchResult)f.recentSearches.get(5);f.addRecent(chosen);
+        expect(f.ids().equals(List.of(after,32101,32102,32103,32104,32105,32200,42)),
+            "click lost unrelated recents: "+f.ids());
+        expect(prefs.writes==1&&prefs.history.size()==8,"click failed to clean only stale and duplicate recents");
+        var wire=new SerializedData(Utilities.hexToBytes(chosen.toString()));
+        expect(wire.readInt32(true)==0&&wire.readInt32(true)==1&&wire.readInt32(true)==after
+            &&wire.remaining()==0,"appearance signed ID did not round-trip");
+        var reopened=new HistoryIdentityProbe();
+        reopened.searchArray=f.searchArray.clone();reopened.updateSearchArray();
+        expect(reopened.ids().equals(f.ids()),"reopened search lost stable or safe legacy IDs");
+    }
+    public static void main(String[] args){switch(args[0]){case "wire"->wire();case "migration"->migration();case "repeat"->repeat();case "malformed"->malformed();case "native_legacy"->nativeLegacy();case "native_new"->nativeNew();case "msl_rows"->mslRows();case "msl_legacy"->mslLegacy();case "msl_new"->mslNew();case "appearance"->appearanceHistory();}}
 }
 '''
         self.run_java(harness.replace("// IDENTITY", identity_methods()).replace("// HEX", hex_methods)
@@ -461,6 +494,9 @@ class HistoryIdentityProbe {
                       .replace("// NATIVE_IDS", ", ".join(native_ids))
                       .replace("// MSL_FIELDS", msl_fields).replace("// MSL_METHODS", msl_methods),
                       "HistoryIdentityProbe", scenario, wire=True)
+
+    def test_appearance_recents_keep_unique_legacy_and_new_ids_only(self):
+        self.run_history("appearance")
 
     def test_real_wire_round_trip_preserves_signed_ids_and_language_change(self):
         self.run_history("wire")

@@ -22,6 +22,7 @@ public final class ExpressiveChoiceSheet {
     public static ExpressiveActionSheet create(Context context, Theme.ResourcesProvider provider, CharSequence title,
                                                 String[] names, int selected, IntConsumer onChoice) {
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, title);
+        sheet.prioritizeContentScrollingWhenOverflowing();
         ExpressiveStyle colors = new ExpressiveStyle(provider);
         for (int i = 0; i < names.length; i++) {
             final int choice = i;
