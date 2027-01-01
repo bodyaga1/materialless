@@ -47,6 +47,10 @@ def beta_number(base, tags):
 
 
 def resolve(event, ref, ref_name, input_beta, input_publish, input_beta_base, app_version, tags):
+    # A push to this explicit closed test branch can never publish a release.
+    if event == "push" and ref == "refs/heads/closed-beta/polish-20270101-17":
+        return {"channel": "beta", "tag": "", "version_base": app_version,
+                "version_suffix": "-beta.3-closed.17", "publish": "false"}
     app_key = version_key(app_version)
     stable_keys = [version_key(f"{m.group(1)}.{m.group(2)}.{m.group(3)}")
                    for tag in tags if (m := STABLE_TAG.fullmatch(tag))]

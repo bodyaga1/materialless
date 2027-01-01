@@ -280,3 +280,13 @@ def test_source_bump_after_newer_beta_starts_exact_requested_train():
     next_beta = release_channel.resolve(*args, "1.9.4", tags + ["1.9.4-beta.1"])
     assert next_beta["tag"] == "1.9.4-beta.2"
     assert release_channel.resolve(*args, "1.9.3", tags)["tag"] == "1.9.3-beta.17"
+
+
+def test_explicit_closed17_push_is_nonpublishing():
+    result = release_channel.resolve("push", "refs/heads/closed-beta/polish-20270101-17",
+                                     "closed-beta/polish-20270101-17", "false", "true", "", "1.9.5", [])
+    assert result == {"channel": "beta", "tag": "", "version_base": "1.9.5",
+                      "version_suffix": "-beta.3-closed.17", "publish": "false"}
+    with pytest.raises(SystemExit):
+        release_channel.resolve("push", "refs/heads/closed-beta/other", "closed-beta/other",
+                                "false", "true", "", "1.9.5", [])

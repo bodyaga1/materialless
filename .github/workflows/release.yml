@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - beta
+      - closed-beta/polish-20270101-17
     tags:
       - 'v*'
   pull_request:
@@ -43,9 +44,9 @@ jobs:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_HARDLINK: "true"
       CCACHE_NOHASHDIR: "true"
-      # Fast builds are strictly manual, nonpublishing, and confined to the permanent test branch.
-      CCACHE_MAXSIZE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17') && '4G' || '2G' }}
-      NATIVE_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17') && 'arm64-v8a' || 'universal' }}
+      # Only the explicitly authorized nonpublishing test branches may use a fast ARM64 build.
+      CCACHE_MAXSIZE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')) || (github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17')) && '4G' || '2G' }}
+      NATIVE_TARGET: ${{ ((github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')) || (github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17')) && 'arm64-v8a' || 'universal' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -122,7 +123,7 @@ jobs:
           REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref_name, 'closed-beta/') || steps.release.outputs.publish == 'true' }}
           BUILD_VERSION_BASE: ${{ steps.release.outputs.version_base }}
           BUILD_VERSION_SUFFIX: ${{ startsWith(github.ref_name, 'closed-beta/') && '-beta.3-closed.17' || steps.release.outputs.version_suffix }}
-          MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && (steps.release.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')))) && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
+          MATERIALLESS_ACTIVE_INSTALLS_URL: ${{ (github.repository == 'bodyaga1/materialless' && (steps.release.outputs.publish == 'true' || (((github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && (github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' || github.ref == 'refs/heads/closed-beta/polish-20270101-17')) || (github.event_name == 'push' && github.ref == 'refs/heads/closed-beta/polish-20270101-17'))))) && (vars.MATERIALLESS_ACTIVE_INSTALLS_URL || 'https://materialless-active-installs.bonanalama.workers.dev') || '' }}
         run: |
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           export COMMIT_ID=$(git rev-parse HEAD)
