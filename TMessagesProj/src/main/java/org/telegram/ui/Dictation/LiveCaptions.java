@@ -6,14 +6,16 @@
 // call (the user's own: of their last dictation; at first: the call's route). tinylid hears every speech as it grows (at
 // 1, 2, 5, 10, 20 s of it, sure at 85 / 75 / 60%); a sure language other than the stream's replays the current sentence
 // in it, and becomes that speaker's language (once sure within a speech, another needs 80%). A language whose model
-// isn't loaded yet is loaded for the next verdict.
+// isn't loaded yet is loaded for the next verdict. A speaker's language has a rating, the speech tinylid was sure is in
+// it (up to 30 s): another language takes over only once it was heard for a quarter as long with no verdict for theirs
+// in between, so a long Russian speaker isn't moved to Ukrainian by one phrase.
 package org.telegram.ui.Dictation;
 
 import android.content.Context;
-import android.util.Log;
 import android.util.SparseArray;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.voip.NativeInstance;
 
@@ -24,7 +26,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 public final class LiveCaptions {
 
-    private static final String TAG = "Dictation";
     private static final int SAMPLE_RATE = 16000;
     private static final int POLL_MS = 60;
     private static final int MAX_STREAMS = 4;            // speakers recognized at once
@@ -35,6 +36,10 @@ public final class LiveCaptions {
     private static final int MAX_SENTENCE = 180;         // chars: a longer monologue goes on in a new bubble
     private static final int LID_MIN_NEW_BYTES = SAMPLE_RATE / 2 * 2; // 0.5 s more audio before tinylid hears it again
     private static final int LID_MAX_BYTES = SAMPLE_RATE * 2 * 60;      // a speech's audio kept for tinylid at most
+    private static final int SHRINK_BYTES = SAMPLE_RATE * 2 * 5;
+    private static final long SPEAKER_TTL = 120_000;
+    private static final int RATING_MAX = 30000;       // ms of speech a speaker's language rating grows to
+    private static final int RATING_SWITCH_SHARE = 4;  // another language needs 1/4 of the rating: 7.5 s against 30 s
 
     public static final int STATE_LOADING = 0, STATE_READY = 1, STATE_FAILED = 2;
     /** The ssrc the user's own (processed) microphone audio comes under. */
@@ -70,6 +75,7 @@ public final class LiveCaptions {
     private final ConcurrentLinkedQueue<Runnable> lidResults = new ConcurrentLinkedQueue<>(); // to the worker
     private boolean autoDetect;
     private volatile boolean running;
+    private volatile int epoch;
     private Thread thread;
     private long nextId = 1;
 
@@ -80,20 +86,26 @@ public final class LiveCaptions {
     public void start(Context context, int currentAccount, long dialogId) {
         if (running) return;
         running = true;
-        final DictationAsr.Route route = DictationAsr.route(DictationLanguages.collect(context, currentAccount, dialogId), false);
+        final int startEpoch = ++epoch;
+        final DictationAsr.Route route = DictationAsr.route(DictationLanguages.collect(context, currentAccount, dialogId));
+        if (route == null || route.model == null) {
+            running = false;
+            listener.onState(STATE_FAILED);
+            return;
+        }
         autoDetect = DictationAsr.isAutoDetect();
         if (autoDetect) DictationLid.ensureForAsr(context);
-        Log.d(TAG, "live captions: " + route + (autoDetect ? ", tinylid" : ""));
+        FileLog.d("Dictation: live captions: " + route + (autoDetect ? ", tinylid" : ""));
         listener.onState(STATE_LOADING);
         DictationAsr.whenReady(route.model, ok -> {
-            if (!running) return;
+            if (!running || startEpoch != epoch) return;
             listener.onState(ok ? STATE_READY : STATE_FAILED);
             if (!ok) {
                 running = false;
                 return;
             }
             NativeInstance.setIncomingAudioCapture(true);
-            thread = new Thread(() -> run(route), "LiveCaptions");
+            thread = new Thread(() -> run(route, startEpoch), "LiveCaptions");
             thread.start();
         });
     }
@@ -101,6 +113,7 @@ public final class LiveCaptions {
     public void stop() {
         if (!running) return;
         running = false;
+        epoch++;
         if (thread != null) {
             thread.interrupt();
             thread = null;
@@ -131,8 +144,12 @@ public final class LiveCaptions {
         String text = "";    // the current sentence's text as shown
 
         String lang;         // the last language tinylid was sure of for them (null: the call's route)
-        final ByteArrayOutputStream speech = new ByteArrayOutputStream();   // this speech (stream) so far, for tinylid
-        final ByteArrayOutputStream sentence = new ByteArrayOutputStream(); // the current sentence, for a replay
+        int rating;          // [CAPTIONS-RATING] ms of their speech tinylid was sure is in lang (up to RATING_MAX)
+        String rival;        // another language tinylid was sure of since its last verdict for lang
+        int rivalRating;     // ms of speech heard as rival; at rating / RATING_SWITCH_SHARE it becomes lang
+        int lidCounted;      // ms of this speech already counted in a rating
+        ByteArrayOutputStream speech = new ByteArrayOutputStream();   // this speech (stream) so far, for tinylid
+        ByteArrayOutputStream sentence = new ByteArrayOutputStream(); // the current sentence, for a replay
         int generation;      // the stream's: a verdict on an older one is dropped
         int lidStep;         // tinylid's next step (DictationLid.STEPS), −1: no more this speech
         int lidLastSize;
@@ -145,10 +162,11 @@ public final class LiveCaptions {
 
         void opened() {
             generation++;
-            speech.reset();
-            sentence.reset();
+            speech = shrink(speech);
+            sentence = shrink(sentence);
             lidStep = autoDetect ? 0 : -1;
             lidLastSize = 0;
+            lidCounted = 0;
             lidSure = false;
         }
 
@@ -156,8 +174,8 @@ public final class LiveCaptions {
             if (lidStep < 0 || !DictationLid.isReady()) return;
             if (speech.size() > LID_MAX_BYTES) { // that long without 20 s of speech: no verdicts this speech
                 lidStep = -1;
-                speech.reset();
-                sentence.reset();
+                speech = shrink(speech);
+                sentence = shrink(sentence);
                 return;
             }
             speech.write(pcm, offset, length);
@@ -188,7 +206,7 @@ public final class LiveCaptions {
                 id = nextId++;
                 from = committed.length();
                 c = "";
-                sentence.reset();
+                sentence = shrink(sentence);
             }
             final String t = DictationAsr.concat(c, partial, join);
             if (!t.equals(text)) {
@@ -209,7 +227,7 @@ public final class LiveCaptions {
                 text = "";
             }
             id = nextId++;
-            sentence.reset();
+            sentence = shrink(sentence);
         }
 
         /** On the worker: tinylid hears this speech again once it has enough more of it. */
@@ -225,8 +243,8 @@ public final class LiveCaptions {
                 if (gen != generation || stream == null || probs == null) return;
                 lidStep = DictationLid.nextStep(speechMs);
                 if (lidStep < 0) {
-                    speech.reset(); // later verdicts hear (nearly) the same: no more replays this speech
-                    sentence.reset();
+                    speech = shrink(speech); // later verdicts hear (nearly) the same: no more replays this speech
+                    sentence = shrink(sentence);
                 }
                 onLanguage(DictationLid.verdict(probs, DictationLid.minConfidence(speechMs)), speechMs, ms);
             }));
@@ -234,16 +252,33 @@ public final class LiveCaptions {
 
         private void onLanguage(DictationLid.Verdict v, int speechMs, long ms) {
             final DictationAsr.Route current = stream.route();
-            Log.d(TAG, "live captions " + ssrc + ": tinylid " + speechMs + " ms speech in " + ms + " ms: " + v + " (" + current + ")");
+            FileLog.d("Dictation: live captions " + ssrc + ": tinylid " + speechMs + " ms speech in " + ms + " ms: " + v + " (" + current + ")");
             if (v == null || !v.sure) return;
-            final DictationAsr.Route r = DictationAsr.routeFor(v.lang, current);
+            final DictationAsr.Route r = DictationAsr.routeForCaptions(v.lang, current);
             if (r == null) return; // a language no model knows: stay
+            final int heard = Math.max(0, speechMs - lidCounted); // the speech this verdict is the first sure one on
+            lidCounted = Math.max(lidCounted, speechMs);
             if (r.model == current.model && r.langs.equals(current.langs)) {
                 lidSure = true;
+                if (!v.lang.equals(lang)) rating = 0; // the stream ran in the call's language, not theirs
                 lang = v.lang;
+                rating = Math.min(RATING_MAX, rating + heard);
+                rival = null;
+                rivalRating = 0;
                 return;
             }
             if (lidSure && v.p < DictationLid.SWITCH_CONFIRMED) return;
+            // [CAPTIONS-RATING] who spoke long in their language doesn't leave it on one verdict (ru heard as uk for a
+            // phrase): the other language has to be heard for a quarter as long, with no verdict for theirs in between
+            if (!v.lang.equals(rival)) {
+                rival = v.lang;
+                rivalRating = 0;
+            }
+            rivalRating = Math.min(RATING_MAX, rivalRating + heard);
+            if (rivalRating < rating / RATING_SWITCH_SHARE) {
+                FileLog.d("Dictation: live captions " + ssrc + ": staying in " + lang + " (" + rating + " ms), " + rival + " has " + rivalRating + " ms");
+                return;
+            }
             if (!DictationAsr.isLoaded(r.model)) {
                 AndroidUtilities.runOnUIThread(() -> DictationAsr.whenReady(r.model, ok -> {})); // for the next verdict
                 return;
@@ -252,7 +287,10 @@ public final class LiveCaptions {
             if (replay == null) return;
             lidSure = true;
             lang = v.lang;
-            Log.d(TAG, "live captions " + ssrc + ": replaying " + (sentence.size() / 32) + " ms in " + r);
+            rating = rivalRating;
+            rival = null;
+            rivalRating = 0;
+            FileLog.d("Dictation: live captions " + ssrc + ": replaying " + (sentence.size() / 32) + " ms in " + r);
             stream.discard();
             stream = replay;
             from = committedLength = 0;
@@ -272,17 +310,24 @@ public final class LiveCaptions {
         }
     }
 
+    private static ByteArrayOutputStream shrink(ByteArrayOutputStream stream) {
+        if (stream.size() > SHRINK_BYTES) return new ByteArrayOutputStream();
+        stream.reset();
+        return stream;
+    }
+
     /** The route {@code s}'s next stream runs on: in their language, when its model is loaded. */
     private DictationAsr.Route routeOf(Speaker s, DictationAsr.Route route) {
-        final DictationAsr.Route r = s.lang != null ? DictationAsr.routeFor(s.lang, route) : null;
+        final DictationAsr.Route r = s.lang != null ? DictationAsr.routeForCaptions(s.lang, route) : null;
         return r != null && DictationAsr.isLoaded(r.model) ? r : route;
     }
 
-    private void run(DictationAsr.Route route) {
+    private void run(DictationAsr.Route route, int startEpoch) {
+        DictationAsr.pinToFastCores(); // the streams run here: on the big cores, as tinyasr's own threads (they start from this one)
         final SparseArray<Speaker> speakers = new SparseArray<>();
         int open = 0;
         try {
-            while (running) {
+            while (running && startEpoch == epoch) {
                 final byte[] data = NativeInstance.readIncomingAudio();
                 final long now = System.currentTimeMillis();
                 if (data != null) {
@@ -343,16 +388,21 @@ public final class LiveCaptions {
                         s.from = s.committedLength;
                     }
                 }
+                for (int i = speakers.size() - 1; i >= 0; i--) {
+                    final Speaker s = speakers.valueAt(i);
+                    if (s.stream == null && !s.lidBusy && s.text.isEmpty() && now - s.lastVoice > SPEAKER_TTL) speakers.removeAt(i);
+                }
                 Thread.sleep(POLL_MS);
             }
         } catch (InterruptedException ignore) {
         } catch (Throwable e) {
-            Log.e(TAG, "live captions", e);
+            FileLog.e("Dictation: live captions", e);
         } finally {
             for (int i = 0; i < speakers.size(); i++) {
                 final Speaker s = speakers.valueAt(i);
                 if (s.stream != null) {
-                    s.stream.close();
+                    if (running && startEpoch == epoch) s.stream.close();
+                    else s.stream.discard();
                     s.stream = null;
                 }
                 s.endSentence();

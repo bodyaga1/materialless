@@ -1798,6 +1798,45 @@ class DockStudio(ButtonsEditor):
         self._color_job = self._search_job = None
         self._live_preview = None
 
+    def mount_fragment(self, host):
+        """Use exactly the existing Studio layout, without a separate Android window."""
+        self.host = host
+        self.ctx = self.p.ui_activity()
+        self.density = self.ctx.getResources().getDisplayMetrics().density
+        self.ru = _is_ru()
+        self.sel = list(self.p.enabled_keys())
+        self._token = object()
+        self.load_colors()
+        # The existing page/callback guards use dlg as a lifetime identity.
+        # In a fragment that identity is the host, never an Android Dialog.
+        self.dlg = host
+        try:
+            root = self.build_ui()
+            root.setFitsSystemWindows(False)  # Insets belong to the Telegram fragment.
+            errors = self.render()
+            if errors:
+                raise RuntimeError("; ".join(errors))
+            return root
+        except Exception:
+            self.unmount_fragment()
+            raise
+
+    def unmount_fragment(self):
+        self.host = None
+        self.dlg = None
+        self.on_dismiss()
+
+    def dismiss(self):
+        host = getattr(self, "host", None)
+        if host is not None:
+            self.hide_keyboard()
+            host.closeStudio()
+        else:
+            super().dismiss()
+
+    def has_inner_back(self):
+        return bool(self.history or self.page != "home")
+
     def report_show_error(self):
         self.p._dialog(self.tr("Не удалось открыть настройки", "Could not open settings"),
                        self.tr("Попробуйте открыть их ещё раз. Подробности: ", "Try opening them again. Details: ") + str(self.p._last_editor_error),
@@ -5227,7 +5266,7 @@ class StudioSettings:
 
     def share_config(self, profile_id=None):
         item = self.profile(profile_id) if profile_id is not None else {"name": self.tr("Моя панель", "My dock"), "settings": self.current_config()}
-        uri = self.bridge.shareFile(self.config_json(item["settings"], item["name"]))
+        uri = self.bridge.shareFile(self.config_json(item["settings"], item["name"]), item["name"])
         Intent = jclass("android.content.Intent")
         intent = Intent("android.intent.action.SEND")
         intent.setType("application/octet-stream")
@@ -6452,6 +6491,40 @@ def _get_session(activity):
     else:
         _session.reload_settings()
     return _session
+
+
+def mount_fragment(activity, host, page, key):
+    # Each navigation entry owns its session and invalidates callbacks on removal.
+    session = StudioSettings(activity)
+    studio = session._studio = DockStudio(session)
+    studio.page = page
+    try:
+        studio.mount_fragment(host)
+        if key:
+            studio.open_setting(key)
+        return session
+    except Exception:
+        dispose_fragment(session)
+        raise
+
+
+def fragment_view(session):
+    return session._studio.root
+
+
+def fragment_has_back(session):
+    return session._studio.has_inner_back()
+
+
+def fragment_back(session):
+    session._studio.back()
+
+
+def dispose_fragment(session):
+    if session._studio is not None:
+        session._studio.unmount_fragment()
+        session._studio = None
+    session.close()
 
 
 def show(activity, page, key):

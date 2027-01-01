@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import socketserver
+import sys
 import threading
 
 HOST = "127.0.0.1"
@@ -53,7 +54,6 @@ def _publish_token(token: str) -> None:
         _log(f"token written to {path}")
     except Exception as e:
         _log(f"cannot write token file: {e}")
-    _log(f"token: {token}")
 
 
 def _log(message):
@@ -182,17 +182,42 @@ def _cmd_remove_plugin(request):
     return {}
 
 
+def _ensure_debugpy():
+    import importlib
+    try:
+        import debugpy
+        if not getattr(debugpy, "_exteraless_shim", False):
+            return debugpy
+    except ImportError:
+        pass
+    import pip_controller
+    pip_controller.restore_sys_path()
+    pip_controller.ensure_requirements("__dev_server__", ["debugpy"])
+    for mod_name in list(sys.modules):
+        if mod_name == "debugpy" or mod_name.startswith("debugpy."):
+            if getattr(sys.modules.get(mod_name), "_exteraless_shim", False):
+                sys.modules.pop(mod_name, None)
+    importlib.invalidate_caches()
+    import debugpy
+    if getattr(debugpy, "_exteraless_shim", False):
+        raise RuntimeError("debugpy download did not provide real debugpy module")
+    return debugpy
+
+
 def _cmd_start_debugger(request):
-    host = str(request.get("host") or "127.0.0.1")
+    requested_host = str(request.get("host") or HOST).strip().lower()
+    if requested_host not in (HOST, "localhost"):
+        return {"ok": False, "error": f"debugger can only listen on {HOST}"}
+    host = HOST
     port = int(request.get("port") or 5678)
     platform = str(request.get("platform") or "vscode")
     if _debugger["listening"]:
         return {"ok": True, "debugger": dict(_debugger),
                 "note": "debugger already listening"}
     try:
-        import debugpy
-    except ImportError:
-        return {"ok": False, "error": "debugpy is not available"}
+        debugpy = _ensure_debugpy()
+    except Exception as e:
+        return {"ok": False, "error": f"debugpy is not available: {e}"}
     try:
         debugpy.listen((host, port))
     except Exception as e:
@@ -204,9 +229,8 @@ def _cmd_start_debugger(request):
 
 
 def _cmd_stop_debugger(request):
-    try:
-        import debugpy
-    except ImportError:
+    debugpy = sys.modules.get("debugpy")
+    if debugpy is None or getattr(debugpy, "_exteraless_shim", False):
         return {"ok": False, "error": "debugpy is not available"}
     stop = getattr(debugpy, "stop_listening", None)
     if stop is None:

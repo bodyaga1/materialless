@@ -56,6 +56,7 @@ class PluginsWatchdog {
     static class PluginsController {
         static final PluginsController INSTANCE=new PluginsController();
         static PluginsController getInstance(){return INSTANCE;}
+        boolean isDeveloperMode(){return false;}
         record Request(String id,Consumer<String> completion){}
         final List<Request> requests=new ArrayList<>();
         void setPluginEnabled(String id,boolean enabled,Consumer<String> callback){

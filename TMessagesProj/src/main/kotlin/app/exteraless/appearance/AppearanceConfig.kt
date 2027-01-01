@@ -80,6 +80,14 @@ object AppearanceConfig {
     val hideActionBarStatus =
         addConfig("OEAppearanceHideActionBarStatus", ConfigItem.configTypeBool, false)
 
+    @JvmField
+    val savedMessagesHeaderButton =
+        addConfig("OEAppearanceSavedMessagesHeaderButton", ConfigItem.configTypeBool, false)
+
+    @JvmField
+    val pinInSelectionBar =
+        addConfig("OEAppearancePinInSelectionBar", ConfigItem.configTypeBool, false)
+
     /**
      * Текст заголовка списка чатов: 0 — имя приложения, 1 — username, 2 — имя,
      * 3 — «Чаты». Только UI.
@@ -571,6 +579,19 @@ object AppearanceConfig {
         return showFeedTab.Bool()
     }
 
+    const val FEED_SOURCE_AUTO = 0
+    const val FEED_SOURCE_LOCAL = 1
+    const val FEED_SOURCE_TELEGRAM = 2
+
+    @JvmField
+    val feedSource = addConfig("OEAppearanceFeedSource", ConfigItem.configTypeInt, FEED_SOURCE_AUTO)
+
+    @JvmStatic
+    fun feedSource(): Int {
+        ensureLoaded()
+        return feedSource.Int()
+    }
+
     /** Счётчик непрочитанных постов на вкладке ленты. */
     @JvmField
     val showFeedUnreadCounter =
@@ -639,6 +660,18 @@ object AppearanceConfig {
     fun hideActionBarStatus(): Boolean {
         ensureLoaded()
         return hideActionBarStatus.Bool()
+    }
+
+    @JvmStatic
+    fun savedMessagesHeaderButton(): Boolean {
+        ensureLoaded()
+        return savedMessagesHeaderButton.Bool()
+    }
+
+    @JvmStatic
+    fun pinInSelectionBar(): Boolean {
+        ensureLoaded()
+        return pinInSelectionBar.Bool()
     }
 
     /** true, если аватарки должны остаться обычными кругами — быстрый выход из хот-пути. */

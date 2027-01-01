@@ -4,6 +4,7 @@ import app.exteraless.ai.data.ModelInfo;
 import app.exteraless.ai.network.Client;
 import app.exteraless.ai.network.ModelsCatalog;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.Utilities;
 import okhttp3.FakeNetwork;
 import okhttp3.Response;
 
@@ -21,7 +22,8 @@ class ModelsCatalogTest {
     final View progressView = new View(), emptyView = new View(), adapter = new View();
     final ArrayList<String> models = new ArrayList<>(), filtered = new ArrayList<>();
     String query = "", typed = "", customModel, loadError;
-    boolean closed;
+    boolean closed, dismissed;
+    okhttp3.Call modelsCall;
     String getString(int id) { return "empty"; }
     boolean isDismissed() { return closed; }
     // PICKER
@@ -32,6 +34,7 @@ class ModelsCatalogTest {
         {"data":[{"id":"mini"},{"id":"two"}]}
         """;
     static void deliver(int call, String data) throws Exception {
+        Utilities.globalQueue.drain();
         FakeNetwork.deliver(FakeNetwork.calls.get(call), new Response(200, data));
         AndroidUtilities.drainUI();
     }
@@ -41,6 +44,7 @@ class ModelsCatalogTest {
             case "shared", "shared-failure" -> {
                 ModelsCatalog.load(results::add);
                 ModelsCatalog.load(results::add);
+                Utilities.globalQueue.drain();
                 assert FakeNetwork.calls.size() == 1 && results.isEmpty() : results;
                 boolean ok = scenario.equals("shared");
                 if (ok) deliver(0, CATALOG); else FakeNetwork.fail(FakeNetwork.calls.get(0));
@@ -86,7 +90,8 @@ class ModelsCatalogTest {
             }
             default -> {
                 progressView.visibility = View.VISIBLE;
-                if (scenario.equals("models-first")) ModelsCatalog.load(results::add);
+                ModelsCatalog.load(results::add);
+                Utilities.globalQueue.drain();
                 load();
                 assert FakeNetwork.calls.size() == 2;
                 switch (scenario) {

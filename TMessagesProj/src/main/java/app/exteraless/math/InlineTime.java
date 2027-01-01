@@ -140,6 +140,13 @@ final class InlineTime {
         }
     }
 
+    /** Message highlights require an explicitly recognized zone; do not infer one from prose. */
+    static ZoneId highlightZone(String raw) {
+        String normalized = raw.trim().toLowerCase(Locale.ROOT).replace('−', '-');
+        List<String> words = Arrays.asList(normalized.split("[ \\u00a0\\u202f]+"));
+        return zoneFor(words, 0, words.size());
+    }
+
     private static String format(LocalTime time, String meridiem) {
         String minutes = String.format(Locale.ROOT, "%02d", time.getMinute());
         if (meridiem == null) {

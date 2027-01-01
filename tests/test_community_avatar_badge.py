@@ -11,9 +11,9 @@ BADGE = (ROOT / 'org/telegram/ui/community/CommunityArrowDrawable.java').read_te
 def test_native_mute_is_restored_and_community_keeps_avatar_action():
     gate = java_block(CELL, 'private boolean hasLinkedCommunityBadge()')
     assert '!insideCommunityList' in gate and 'linked_community_id != 0' in gate
-    assert 'final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && drawScam == 0;' in CELL
+    assert 'final boolean reserveMuteSlot = (dialogMuted || isHiddenInCommunity || drawUnmute || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM);' in CELL
     assert 'if (reserveMuteSlot)' in CELL
-    assert 'if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && drawScam == 0)' in CELL
+    assert 'if (dialogsType != 2 && (drawMuted || dialogMutedProgress > 0) && !drawVerified && (drawScam == 0 || drawScam == DRAW_SCAM_SPAM))' in CELL
     assert 'Theme.dialogs_muteDrawable.draw(canvas);' in CELL
     assert 'useCommunityMuteBadge' not in CELL
     assert 'if (hasLinkedCommunityBadge() && isCardStyle())' in CELL

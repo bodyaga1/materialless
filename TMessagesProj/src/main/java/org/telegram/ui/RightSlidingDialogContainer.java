@@ -26,6 +26,8 @@ import androidx.dynamicanimation.animation.FloatValueHolder;
 import androidx.dynamicanimation.animation.SpringAnimation;
 import androidx.dynamicanimation.animation.SpringForce;
 
+import app.exteraless.utils.PredictiveBackAnimationHelper;
+import app.exteraless.utils.PredictiveBackHandler;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AnimationNotificationsLocker;
 import org.telegram.messenger.NotificationCenter;
@@ -316,6 +318,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     public void finishPreviewInernal() {
+        predictiveBackInProgress = false;
         isOpenned = false;
         if (!SharedConfig.animationsEnabled()) {
             openedProgress = 0;
@@ -386,6 +389,9 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         if (navigationLayout != null && navigationLayout.isInPreviewMode()) {
             return false;
         }
+        if (predictiveBackInProgress) {
+            return false;
+        }
         if (hasFragment() && enabled) {
             if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN) {
                 startedTrackingPointerId = ev.getPointerId(0);
@@ -439,22 +445,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
                     if (!backAnimation) {
                         finishPreviewInernal();
                     } else {
-                        openAnimator = ValueAnimator.ofFloat(openedProgress, 1f);
-                        openAnimator.addUpdateListener(animation -> {
-                            if (animation != openAnimator) return;
-                            openedProgress = (float) animation.getAnimatedValue();
-                            updateOpenAnimationProgress();
-                        });
-                        openAnimator.addListener(new AnimatorListenerAdapter() {
-                            @Override
-                            public void onAnimationEnd(Animator animation) {
-                                if (animation != openAnimator) return;
-                                openAnimator = null;
-                                openAnimationFinished(true);
-                            }
-                        });
-                        configureOpenAnimator(openAnimator);
-                        openAnimator.start();
+                        animateSwipeBack();
                     }
                 }
                 maybeStartTracking = false;
@@ -476,6 +467,80 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
         }
         return false;
     }
+
+    private void animateSwipeBack() {
+        openAnimator = ValueAnimator.ofFloat(openedProgress, 1f);
+        openAnimator.addUpdateListener(animation -> {
+            if (animation != openAnimator) return;
+            openedProgress = (float) animation.getAnimatedValue();
+            updateOpenAnimationProgress();
+        });
+        openAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation != openAnimator) return;
+                openAnimator = null;
+                openAnimationFinished(true);
+            }
+        });
+        configureOpenAnimator(openAnimator);
+        openAnimator.start();
+    }
+
+    private static final float PREDICTIVE_BACK_TRAVEL = 0.35f;
+    private boolean predictiveBackInProgress;
+
+    public boolean canCloseByPredictiveBack() {
+        return hasFragment() && enabled && isOpenned && !isPaused && openAnimator == null && !replaceAnimationInProgress
+                && !startedTracking && (navigationLayout == null || !navigationLayout.isInPreviewMode());
+    }
+
+    public final PredictiveBackHandler predictiveBackHandler = new PredictiveBackHandler() {
+        @Override
+        public void onBackProgress(float progress) {
+            if (!predictiveBackInProgress) {
+                if (!canCloseByPredictiveBack()) {
+                    return;
+                }
+                predictiveBackInProgress = true;
+                maybeStartTracking = false;
+                openAnimationStarted(false);
+            } else if (!hasFragment() || !isOpenned || openAnimator != null) {
+                return;
+            }
+            openedProgress = 1f - PREDICTIVE_BACK_TRAVEL * PredictiveBackAnimationHelper.getGestureProgress(progress);
+            updateOpenAnimationProgress();
+        }
+
+        @Override
+        public void onBackCancelled() {
+            if (!predictiveBackInProgress) {
+                return;
+            }
+            predictiveBackInProgress = false;
+            if (hasFragment() && isOpenned && openAnimator == null) {
+                animateSwipeBack();
+            }
+        }
+
+        @Override
+        public boolean onBackInvoked() {
+            if (!predictiveBackInProgress) {
+                return false;
+            }
+            if (!hasFragment() || !isOpenned || openAnimator != null) {
+                predictiveBackInProgress = false;
+                return true;
+            }
+            if (!currentFragment.onBackPressed(false)) {
+                onBackCancelled();
+                return false;
+            }
+            predictiveBackInProgress = false;
+            finishPreviewInernal();
+            return true;
+        }
+    };
 
     private void prepareForMoving(MotionEvent ev) {
         maybeStartTracking = false;
@@ -519,6 +584,7 @@ public abstract class RightSlidingDialogContainer extends FrameLayout {
     }
 
     public void onPause() {
+        predictiveBackHandler.onBackCancelled();
         isPaused = true;
         if (currentFragment != null) {
             currentFragment.onPause();

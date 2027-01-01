@@ -54,8 +54,12 @@ def test_settings_backup_picker_keeps_legacy_file_import():
     assert chat.count("EtgBackupUi.confirmImportAsync(") == 2
     assert "EtgBackupUi.confirmImport(" not in chat
     legacy = (JAVA / "app/exteraless/backup/EtgBackupUi.java").read_text(encoding="utf-8")
-    sync = java_block(legacy, "public static boolean confirmImport(BaseFragment fragment, File file)")
-    assert "EtgBackup.readBackup(file)" in sync and "return false" in sync and "return true" in sync
+    file_entry = java_block(legacy, "public static boolean confirmImport(BaseFragment fragment, File file)")
+    assert "confirmImportAsync(fragment, file)" in file_entry and "return false" in file_entry and "return true" in file_entry
+    assert "readBackup" not in file_entry  # never parse a user-selected file synchronously
+    file_async = java_block(legacy, "public static void confirmImportAsync(BaseFragment fragment, File file)")
+    assert "SettingsBackupHelper.prepareEtgImport(activity, file, stillCurrent," in file_async
+    assert "confirmPreparedImport(origin, stillCurrent, preview)" in file_async
     assert "return matches && confirmImport(fragment, file)" in java_block(legacy, "public static boolean handleFileTap(")
 
 

@@ -5,6 +5,7 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Looper;
 
 import com.google.gson.JsonObject;
 
@@ -15,6 +16,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -43,13 +45,34 @@ public final class EtgBackupUi {
         if (activity == null) {
             return;
         }
-        try {
-            File file = new File(AndroidUtilities.getCacheDir(), EtgBackup.generateBackupName());
-            FileUtil.writeUtf8String(EtgBackup.buildBackup(true), file);
-            ShareUtil.shareFile(activity, file);
-        } catch (Exception e) {
-            AlertUtil.showSimpleAlert(activity, e);
-        }
+        SettingsBackupPickerOrigin<BaseFragment> origin = new SettingsBackupPickerOrigin<>(fragment);
+        if (origin.currentActivity() != activity) return;
+        Utilities.globalQueue.postRunnable(() -> {
+            File file = null;
+            Exception failure = null;
+            try {
+                file = new File(AndroidUtilities.getCacheDir(), EtgBackup.generateBackupName());
+                FileUtil.writeUtf8String(EtgBackup.buildBackup(true), file);
+            } catch (Exception e) {
+                failure = e;
+            }
+            final File result = file;
+            final Exception error = failure;
+            AndroidUtilities.runOnUIThread(() -> {
+                Activity current = origin.currentActivity();
+                if (current == null) {
+                    return;
+                }
+                try {
+                    if (error != null) {
+                        throw error;
+                    }
+                    ShareUtil.shareFile(current, result);
+                } catch (Exception e) {
+                    AlertUtil.showSimpleAlert(current, e);
+                }
+            });
+        });
     }
 
     // UI thread only. Weak keys plus weak-owner tickets do not keep a detached
@@ -197,61 +220,29 @@ public final class EtgBackupUi {
         }
     }
 
-    /** Спрашивает подтверждение и импортирует. Возвращает false, если файл не наш. */
+    /** Returns true when the file was accepted for asynchronous inspection, not proof it is valid. */
     public static boolean confirmImport(BaseFragment fragment, File file) {
-        Activity activity = fragment == null ? null : fragment.getParentActivity();
-        if (activity == null || file == null) {
-            return false;
-        }
-        JsonObject backup = EtgBackup.readBackup(file);
-        int known = backup == null ? 0 : EtgBackup.countKnownKeys(backup);
-        if (known == 0) {
-            BulletinFactory.of(fragment)
-                    .createErrorBulletin(getString(R.string.OEGeneralImportEtgEmpty))
-                    .show();
-            return false;
-        }
-        AlertUtil.showConfirm(activity,
-                getString(R.string.OEGeneralImportEtgSettings),
-                LocaleController.formatString(R.string.OEGeneralImportEtgConfirm, known),
-                R.drawable.msg_settings,
-                getString(R.string.Import),
-                false,
-                () -> apply(fragment, backup));
+        if (Looper.myLooper() != Looper.getMainLooper() || fragment == null || file == null
+                || fragment.getParentActivity() == null) return false;
+        confirmImportAsync(fragment, file);
         return true;
     }
 
-    private static void apply(BaseFragment fragment, JsonObject backup) {
-        Activity activity = fragment.getParentActivity();
-        if (activity == null) {
-            return;
+    /** Compatibility entry point for callers that already decoded a backup on their own. */
+    public static boolean confirmImport(BaseFragment fragment, JsonObject backup) {
+        if (Looper.myLooper() != Looper.getMainLooper() || fragment == null || backup == null) return false;
+        SettingsBackupPickerOrigin<BaseFragment> origin = new SettingsBackupPickerOrigin<>(fragment);
+        Activity activity = origin.currentActivity();
+        if (activity == null || fragment.isPaused()) return false;
+        if (EtgBackup.countKnownKeys(backup) == 0) {
+            showPreparedError(fragment, R.string.OEGeneralImportEtgEmpty);
+            return false;
         }
-        int applied = EtgBackup.applyBackup(backup);
-
-        LocaleController.getInstance().recreateFormatters();
-        Theme.reloadAllResources(activity);
-        if (fragment.getParentLayout() != null) {
-            fragment.getParentLayout().rebuildAllFragmentViews(false, false);
-        }
-        NotificationCenter center = NotificationCenter.getInstance(UserConfig.selectedAccount);
-        center.postNotificationName(NotificationCenter.reloadInterface);
-        center.postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_CHAT);
-        center.postNotificationName(NotificationCenter.mainUserInfoChanged);
-        center.postNotificationName(NotificationCenter.dialogFiltersUpdated);
-        center.postNotificationName(NotificationCenter.dialogsNeedReload, true);
-
-        BulletinFactory.of(fragment)
-                .createSimpleBulletin(R.raw.contact_check,
-                        LocaleController.formatString(R.string.OEGeneralImportEtgDone, applied))
-                .show();
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        builder.setTitle(getString(R.string.OEGeneralImportEtgSettings));
-        builder.setMessage(getString(R.string.RestartAppToTakeEffect));
-        builder.setPositiveButton(getString(R.string.RestartApp), (dialog, which) ->
-                AppRestartHelper.triggerRebirth(activity, new Intent(activity, LaunchActivity.class)));
-        builder.setNegativeButton(getString(R.string.Cancel), null);
-        fragment.showDialog(builder.create());
+        fileRoutes.put(fragment, origin);
+        BooleanSupplier stillCurrent = () -> isCurrentFileRoute(origin);
+        SettingsBackupHelper.prepareEtgImport(activity, backup, stillCurrent,
+                preview -> confirmPreparedImport(origin, stillCurrent, preview));
+        return true;
     }
 
     /** Тап по документу в чате: если это .extera, предлагаем импорт и забираем обработку себе. */

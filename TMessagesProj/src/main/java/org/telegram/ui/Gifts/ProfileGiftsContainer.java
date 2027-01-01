@@ -12,6 +12,7 @@ import static org.telegram.ui.Stars.StarGiftSheet.isMineWithActions;
 
 import android.app.Activity;
 import android.content.Context;
+import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.blur3.utils.Blur3Utils;
 import org.telegram.utils.glass.GlassEngine;
 import android.graphics.RectF;
@@ -103,6 +104,7 @@ import org.telegram.ui.Components.ViewPagerFixed;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProviderThemed;
+import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PeerColorActivity;
 import org.telegram.ui.ProfileActivity;
@@ -136,6 +138,18 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private final FrameLayout buttonContainer;
     private final CharSequence sendGiftsToFriendsText, addGiftsText;
     private final ButtonWithCounterView button;
+    private ProfileActivity.Button2 button2;
+
+    /** The send button on another glass, e.g. the one of the media's tabs: the pill around the button. */
+    public void setButtonGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundProvider colors) {
+        if (button2 == null) {
+            return;
+        }
+        final BlurredBackgroundDrawable drawable = factory.create(button2, colors);
+        drawable.setPadding(dp(8));
+        drawable.setRadius(dp(22));
+        button2.setBackground(drawable);
+    }
     private int buttonContainerHeightDp;
 
     private final LinearLayout checkboxLayout;
@@ -377,9 +391,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (isCollection) {
                         parent.fillTabs(true);
                     }
-                    final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
-                    if (lastFragment instanceof ProfileActivity && ((ProfileActivity) lastFragment).giftsView != null) {
-                        ((ProfileActivity) lastFragment).giftsView.update();
+                    // the profile may be a main tab: its fragment is not the last one of the stack
+                    if (parent.fragment instanceof ProfileActivity && ((ProfileActivity) parent.fragment).giftsView != null) {
+                        ((ProfileActivity) parent.fragment).giftsView.update();
                     }
                     return true;
                 }
@@ -392,9 +406,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 @Override
                 public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
                     if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
-                        if (list != null) {
-                            list.reorderDone();
-                        }
+                        // the order is sent by Save: the back may still discard it
                     } else {
                         if (listView != null) {
                             listView.cancelClickRunnables(false);
@@ -619,9 +631,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             return false;
         }
 
+        private ArrayList<TL_stars.SavedStarGift> reorderSnapshot;
+
         private void setReordering(boolean reordering) {
             if (this.reordering == reordering) return;
             this.reordering = reordering;
+            if (reordering) {
+                reorderSnapshot = list != null ? list.getOrderSnapshot() : null;
+            }
             parent.updatedReordering(parent.isReordering());
             for (int i = 0; i < listView.getChildCount(); ++i) {
                 final View child = listView.getChildAt(i);
@@ -632,22 +649,38 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if (listView.adapter != null) {
                 listView.adapter.updateWithoutNotify();
             }
-            if (reordering) {
-                final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
-                if (lastFragment instanceof ProfileActivity) {
-                    ((ProfileActivity) lastFragment).scrollToSharedMedia(false);
-                    AndroidUtilities.runOnUIThread(() -> {
-                        ((ProfileActivity) lastFragment).scrollToSharedMedia(true);
-                    });
-                }
-            }
         }
 
         public void resetReordering() {
             if (!reordering) return;
             if (list != null) {
-                list.sendPinnedOrder();
+                list.sendReorder(reorderSnapshot);
             }
+            reorderSnapshot = null;
+            setReordering(false);
+        }
+
+        public boolean hasReorderChanges() {
+            return reordering && list != null && list.isOrderChanged(reorderSnapshot);
+        }
+
+        /** Leaves the reordering with the order it started with, sending nothing. */
+        public void discardReordering() {
+            if (!reordering) return;
+            if (list != null && list.isOrderChanged(reorderSnapshot)) {
+                list.restoreOrder(reorderSnapshot);
+                if (isCollection) {
+                    parent.collections.updateIcon(list.collectionId);
+                    parent.fillTabs(true);
+                }
+                if (parent.fragment instanceof ProfileActivity && ((ProfileActivity) parent.fragment).giftsView != null) {
+                    ((ProfileActivity) parent.fragment).giftsView.update();
+                }
+                if (listView.adapter != null) {
+                    listView.adapter.update(true);
+                }
+            }
+            reorderSnapshot = null;
             setReordering(false);
         }
 
@@ -772,14 +805,14 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     }
                     if (list.togglePinned(userGift, newPinned, true)) {
                         BulletinFactory.of(parent.fragment)
-                            .createSimpleBulletin(R.raw.chats_infotip, LocaleController.formatPluralStringComma("GiftsPinLimit", MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit))
+                            .createSimpleBulletin(R.raw.chats_infotip, LocaleController.formatPluralStringComma("GiftsPinLimit", MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get()))
                             .show();
                     }
                     if (newPinned) {
                         listView.scrollToPosition(0);
                     }
                 } else {
-                    new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider)
+                    new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider))
                         .setOnGiftUpdatedListener(() -> {
                             update(false);
                         })
@@ -933,7 +966,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
                             final boolean newPinned = !savedStarGift.pinned_to_top;
                             if (list.togglePinned(savedStarGift, newPinned, false)) {
-                                new UnpinSheet(getContext(), parent.dialogId, savedStarGift, resourcesProvider, () -> {
+                                new UnpinSheet(getContext(), parent.dialogId, savedStarGift, Theme.getWindowsProvider(resourcesProvider), () -> {
                                     ((GiftSheet.GiftCell) view).setPinned(newPinned, true);
                                     listView.scrollToPosition(0);
                                     return BulletinFactory.of(parent.fragment);
@@ -970,7 +1003,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     if (isMineWithActions(currentAccount, DialogObject.getPeerDialogId(gift.owner_id))) {
                         final boolean worn = StarGiftSheet.isWorn(currentAccount, gift);
                         o.add(worn ? R.drawable.menu_takeoff : R.drawable.menu_wear, getString(worn ? R.string.Gift2Unwear : R.string.Gift2Wear), () -> {
-                            new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                            new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                                 @Override
                                 public BulletinFactory getBulletinFactory() {
                                     return BulletinFactory.of(parent.fragment);
@@ -987,7 +1020,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                             .show();
                     });
                     o.addIf(link != null, R.drawable.msg_share, getString(R.string.ShareFile), () -> {
-                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                             @Override
                             public BulletinFactory getBulletinFactory() {
                                 return BulletinFactory.of(parent.fragment);
@@ -1023,7 +1056,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
                     final boolean canTransfer = DialogObject.getPeerDialogId(gift.owner_id) == selfId;
                     o.addIf(canTransfer, R.drawable.menu_transfer, getString(R.string.Gift2TransferOption), () -> {
-                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, resourcesProvider) {
+                        new StarGiftSheet(getContext(), currentAccount, parent.dialogId, Theme.getWindowsProvider(resourcesProvider)) {
                             @Override
                             public BulletinFactory getBulletinFactory() {
                                 return BulletinFactory.of(parent.fragment);
@@ -1127,7 +1160,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         this.list.load();
         this.resourcesProvider = resourcesProvider;
 
-        viewPager = new ViewPagerFixed(context) {
+        viewPager = new ViewPagerFixed(context, resourcesProvider) {
             @Override
             public void onTabAnimationUpdate(boolean manual) {
                 super.onTabAnimationUpdate(manual);
@@ -1265,18 +1298,18 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                             1 + collections.indexOf(current.list.collectionId);
                     tabsView.selectTab(position, position, 0.0f);
                 }
-
-                AndroidUtilities.cancelRunOnUIThread(sendCollectionsOrder);
-                AndroidUtilities.runOnUIThread(sendCollectionsOrder, 1000);
+                // sent when the reordering ends with Save: the back may still discard it
             }
         });
         addView(viewPager, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         tabsView = viewPager.createTabsView(true, 10);
+        // the content's keys, not the glass tabs' ones: these tabs are right on the profile's background (light over its
+        // colours); the chip is a tint of the selected text
         tabsView.setColors(
             Theme.key_profile_tabSelectedLine,
             Theme.key_windowBackgroundWhiteBlackText,
-            Theme.key_profile_tabText,
+            Theme.key_windowBackgroundWhiteGrayText2,
             Theme.key_profile_tabSelector,
             Theme.key_actionBarDefault
         );
@@ -1390,7 +1423,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 //        tabsView.setBackgroundColor(backgroundColor);
         addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 42, Gravity.TOP));
 
-        ProfileActivity.Button2 button2 = new ProfileActivity.Button2(context);
+        final ProfileActivity.Button2 button2 = this.button2 = new ProfileActivity.Button2(context);
         BlurredBackgroundDrawable drawable = buttonGlassFactory.create(button2, new BlurredBackgroundColorProviderThemed(resourcesProvider, Theme.key_windowBackgroundWhite));
         drawable.setPadding(dp(8));
         drawable.setRadius(dp(22));
@@ -1597,23 +1630,43 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         ProfileGiftsContainer.this.collections.sendOrder();
     };
 
+    private ArrayList<Integer> collectionsSnapshot;
+
+    private ArrayList<Integer> getCollectionIds() {
+        final ArrayList<Integer> ids = new ArrayList<>();
+        for (final TL_stars.TL_starGiftCollection collection : collections.getCollections()) {
+            ids.add(collection.collection_id);
+        }
+        return ids;
+    }
+
     public void setReorderingCollections(boolean reordering) {
+        setReorderingCollections(reordering, true);
+    }
+
+    private void setReorderingCollections(boolean reordering, boolean save) {
         if (this.reorderingCollections == reordering) return;
+        if (reordering) {
+            collectionsSnapshot = getCollectionIds();
+        } else if (!save && collectionsSnapshot != null && !collectionsSnapshot.equals(getCollectionIds())) {
+            collections.reorder(collectionsSnapshot);
+            // the tabs move back under the indicator: an animated refill would leave it at the old place
+            fillTabs(false);
+            final Page current = getCurrentPage();
+            if (current != null) {
+                final int position = !current.isCollection ? 0 : 1 + collections.indexOf(current.list.collectionId);
+                tabsView.selectTab(position, position, 0.0f);
+            }
+        }
         this.reorderingCollections = reordering;
         updatedReordering(isReordering());
         tabsView.setReordering(reordering);
-        if (reordering) {
-            final BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
-            if (lastFragment instanceof ProfileActivity) {
-                ((ProfileActivity) lastFragment).scrollToSharedMedia(false);
-                AndroidUtilities.runOnUIThread(() -> {
-                    ((ProfileActivity) lastFragment).scrollToSharedMedia(true);
-                });
-            }
-        }
         if (!reordering) {
             AndroidUtilities.cancelRunOnUIThread(sendCollectionsOrder);
-            AndroidUtilities.runOnUIThread(sendCollectionsOrder);
+            if (save && (collectionsSnapshot == null || !collectionsSnapshot.equals(getCollectionIds()))) {
+                AndroidUtilities.runOnUIThread(sendCollectionsOrder);
+            }
+            collectionsSnapshot = null;
         }
     }
 
@@ -1623,6 +1676,23 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             currentPage.resetReordering();
         }
         setReorderingCollections(false);
+    }
+
+    public boolean hasReorderChanges() {
+        final Page currentPage = getCurrentPage();
+        if (currentPage != null && currentPage.hasReorderChanges()) {
+            return true;
+        }
+        return reorderingCollections && collectionsSnapshot != null && !collectionsSnapshot.equals(getCollectionIds());
+    }
+
+    /** Leaves the reordering of the gifts and of the collections with the order they started with. */
+    public void discardReordering() {
+        final Page currentPage = getCurrentPage();
+        if (currentPage != null) {
+            currentPage.discardReordering();
+        }
+        setReorderingCollections(false, false);
     }
 
     public boolean canAdd() {

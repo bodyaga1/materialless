@@ -33,6 +33,7 @@ import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
@@ -65,7 +66,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private static final long UI_FRAME_FALLBACK_DELAY_NS = 70_000_000L;
     private static final long CAMERA_FLIP_MINIMUM_DURATION_MS = 580L;
 
-    private final InstantCameraView.Delegate delegate;
+    private final Delegate delegate;
     private final Theme.ResourcesProvider resourcesProvider;
     private final int currentAccount = UserConfig.selectedAccount;
     private final int recordingGuid;
@@ -148,7 +149,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     public InstantCameraView2(
             Context context,
-            InstantCameraView.Delegate delegate,
+            Delegate delegate,
             Theme.ResourcesProvider resourcesProvider,
             boolean isNewDesign
     ) {
@@ -170,7 +171,26 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         cameraContainer = new CameraContainer(context);
         progressView = new RoundVideoProgressView(context, resourcesProvider);
-        previewContainer = new FrameLayout(context);
+        previewContainer = new FrameLayout(context) {
+            private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
+
+            @Override
+            protected void dispatchDraw(Canvas canvas) {
+                final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
+                if (shape == 0) {
+                    super.dispatchDraw(canvas);
+                    return;
+                }
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                final int save = canvas.save();
+                try {
+                    localShapeMask.clip(canvas, shape, 0, 0, getWidth(), getHeight());
+                    super.dispatchDraw(canvas);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+            }
+        };
         textureView = createTextureView(context);
         previewContainer.addView(textureView, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
@@ -394,8 +414,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         beginRoundRecording(delegate);
         upload = longRoundSession.enabled ? null : new TelegramRoundVideoUpload(currentAccount, secretChat);
         activeOutputResolution = SharedSettings.roundVideoOutputResolution.get();
+        File outputDir = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE);
+        if (outputDir == null) {
+            outputDir = AndroidUtilities.getCacheDir();
+        }
         session = new RoundVideoSession.Builder(getContext(), textureView)
-                .setOutputDirectory(new File(ApplicationLoader.getFilesDirFixed(), "cache"))
+                .setOutputDirectory(outputDir)
                 .setInitialFacing(SharedSettings.roundVideoLastCamera.get())
                 .setOutputResolution(activeOutputResolution)
                 .setVideoBitrate(SharedSettings.roundVideoVideoBitrate.get())
@@ -403,6 +427,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setFrameRate(app.exteraless.chats.ChatsConfig.extendedFramesPerSecond.Bool() ? RoundVideoSession.FrameRate.FPS_60 : RoundVideoSession.FrameRate.FPS_30)
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
                 .setMaximumDurationMs(longRoundSession.limitMs)
+                .setAppendOnlyOutput(secretChat)
                 .setListener(sessionListener)
                 .setOutputListener(upload != null ? upload : new RoundVideoSession.OutputListener() {})
                 .setScreenFlashController(this::setScreenFlashEnabled)
@@ -419,8 +444,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             visibilityAnimator.removeAllListeners();
             visibilityAnimator.cancel();
         }
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null) pipRoundVideoView.showTemporary(!open);
+        MediaController.getInstance().setRoundPipHidden(open);
         if (open && !opened) {
             cameraContainer.setTranslationX(0f);
             animationTranslationY = fromPaused ? 0f : getMeasuredHeight() * 0.5f;
@@ -1450,6 +1474,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     private final class CameraContainer extends InstantCameraViewBase.InstantViewCameraContainer {
         private ImageReceiver imageReceiver;
+        private app.exteraless.camera.LocalRoundVideoShape.Mask localShapeMask;
         private float imageProgress;
         private boolean messageTransition;
 
@@ -1483,6 +1508,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 canvas.scale(scale, scale);
             }
             canvas.translate(-imageReceiver.getImageX(), -imageReceiver.getImageY());
+            final int localShape = app.exteraless.camera.LocalRoundVideoShape.selected();
+            if (localShape != 0) {
+                if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
+                localShapeMask.clip(canvas, localShape, imageReceiver.getImageX(), imageReceiver.getImageY(),
+                        imageReceiver.getImageWidth(), imageReceiver.getImageHeight());
+            }
             float oldAlpha = imageReceiver.getAlpha();
             imageReceiver.setAlpha(imageProgress);
             imageReceiver.draw(canvas);

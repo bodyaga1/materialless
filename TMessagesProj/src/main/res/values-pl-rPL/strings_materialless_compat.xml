@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="PluginsUnsafeModeInfo">Wtyczki działają bez ograniczeń</string>
+    <string name="PluginsMenuDelete">Usuń</string>
+    <string name="PluginsPythonSdkInfo">SDK jest dołączone do aplikacji, więc nie ma czego pobierać ani aktualizować.</string>
+    <string name="PluginActivityLogInfo">Pokazuje, o co wtyczka prosi i z czego naprawdę korzysta.</string>
+    <string name="PluginLevelIsolatedInfo">Tylko własne menu, okna dialogowe i ustawienia. Bez wiadomości, plików i sieci.</string>
+    <string name="PluginLevelGatedInfo">Uprawnienia przyznajesz pojedynczo; aplikacja ich pilnuje.</string>
+    <string name="PluginLevelTrustedInfo">Odblokowuje hooki — przepisywanie kodu aplikacji. Niczego poniżej nie da się wtedy wyegzekwować.</string>
+    <string name="PluginPermissionsLegacyInfo">Wtyczka niczego nie zadeklarowała, więc wypisano wszystko, o co mogłaby poprosić.</string>
+    <string name="PluginLevelApply">Użyj tego poziomu</string>
+    <string name="PluginPermShortMessagesRead">Odczyt wiadomości</string>
+    <string name="PluginPermShortMessagesSend">Działania na wiadomościach</string>
+    <string name="PluginPermShortNetwork">Dostęp do internetu</string>
+    <string name="PluginPermShortFiles">Działania na Twoich plikach</string>
+    <string name="PluginPermShortIntents">Otwieranie linków w Twoim imieniu</string>
+    <string name="PluginPermShortSettings">Zmiana ustawień aplikacji</string>
+    <string name="PluginPermShortNative">Ładowanie bibliotek natywnych</string>
+    <string name="PluginPermShortHooks">Hooki / przepisywanie aplikacji</string>
+</resources>

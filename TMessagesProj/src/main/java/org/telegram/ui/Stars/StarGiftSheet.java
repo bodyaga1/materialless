@@ -74,10 +74,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewPropertyAnimator;
+import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TableRow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -1386,7 +1389,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 final MessagesController m = MessagesController.getInstance(currentAccount);
                 button.setLoading(true);
                 MessagesController.getInstance(currentAccount).getBoostsController().getBoostsStats(did, boostsStatus -> {
-                    if (boostsStatus == null || boostsStatus.level >= m.channelEmojiStatusLevelMin) {
+                    if (boostsStatus == null || boostsStatus.level >= m.config.channelEmojiStatusLevelMin.get()) {
                         button.setLoading(false);
                         toggleWear(true);
                     } else {
@@ -1775,6 +1778,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     }
 
     @Override
+    protected boolean useFloatingActionBar() {
+        return container == null || !container.usesGiftScroller();
+    }
+
+    @Override
     protected int getActionBarProgressHeight() {
         return dp(12);
     }
@@ -1784,13 +1792,73 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         private final RectF rect = new RectF();
         private final Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        private float giftOpenTop = Float.NaN;
+        // A genuine native scroll range even when the expanded gift and all its
+        // metadata fit on screen. The existing RecyclerView still owns other pages.
+        private final ScrollView giftScroller;
+        private final View giftScrollSpace;
+        private int giftViewport, giftMaxScroll;
+        private boolean giftGesture;
+        private float giftDownX, giftDownY;
 
         public ContainerView(Context context) {
             super(context);
             setWillNotDraw(false);
             setClipChildren(false);
             setClipToPadding(false);
+            giftScroller = new ScrollView(context) {
+                // The card and metadata stay as real interactive siblings above
+                // this scroll driver. ContainerView routes only vertical drags.
+                @Override public boolean dispatchTouchEvent(MotionEvent event) { return false; }
+                @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+                    super.onScrollChanged(x, y, oldX, oldY);
+                    if (usesGiftScroller()) {
+                        updateTranslations();
+                        ContainerView.this.invalidate();
+                    }
+                }
+            };
+            giftScroller.setFillViewport(true);
+            giftScroller.setNestedScrollingEnabled(false); // reverse scroll expands the card, not the outer sheet
+            giftScroller.setVerticalScrollBarEnabled(false);
+            giftScroller.setOverScrollMode(OVER_SCROLL_NEVER);
+            giftScroller.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            giftScroller.setVisibility(INVISIBLE);
+            giftScrollSpace = new View(context) {
+                @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                    // ScrollView measures its child with UNSPECIFIED height; the
+                    // requested native scroll extent must be the child's real height.
+                    setMeasuredDimension(MeasureSpec.getSize(widthSpec), Math.max(0, getLayoutParams().height));
+                }
+            };
+            giftScroller.addView(giftScrollSpace, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, 0));
+            addView(giftScroller, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        }
+
+        private boolean usesGiftScroller() {
+            return topView != null && topView.isMaterialGiftInfo();
+        }
+
+        private void updateGiftScrollerVisibility() {
+            boolean active = usesGiftScroller();
+            giftScroller.setVisibility(active ? VISIBLE : INVISIBLE);
+            recyclerListView.setVisibility(active ? INVISIBLE : VISIBLE);
+            if (active) actionBar.setVisibility(INVISIBLE);
+        }
+
+        private int giftScrollY() { return Math.min(giftMaxScroll, Math.max(0, giftScroller.getScrollY())); }
+
+        private void resetGiftScroll() {
+            giftScroller.fling(0);
+            giftScroller.scrollTo(0, 0);
+            giftGesture = false;
+        }
+
+        static int giftScrollRange(int viewport, int expanded, int metadata, int opening, int collapse) {
+            return Math.max(Math.max(0, collapse), Math.max(0, opening + expanded + metadata - viewport));
+        }
+
+        private int giftOpeningTop() {
+            return Math.max(0, giftViewport - topView.getFinalHeight() - getBottomHeight());
         }
 
         @Override
@@ -1802,8 +1870,65 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             return super.dispatchTouchEvent(ev);
         }
 
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (!usesGiftScroller()) return super.onInterceptTouchEvent(event);
+            final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                giftGesture = event.getY() >= top() && event.getY() < buttonContainer.getY();
+                giftDownX = event.getX();
+                giftDownY = event.getY();
+                if (giftGesture) return giftScroller.onInterceptTouchEvent(event);
+                return false;
+            }
+            if (!giftGesture) return false;
+            if (action == MotionEvent.ACTION_MOVE) {
+                final float dx = Math.abs(event.getX() - giftDownX), dy = event.getY() - giftDownY;
+                final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                if ((dx > slop && dx > Math.abs(dy)) || (dy > slop && giftScrollY() == 0)) {
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    giftScroller.onInterceptTouchEvent(cancel);
+                    cancel.recycle();
+                    giftGesture = false; // horizontal gift paging or native sheet dismissal
+                    return false;
+                }
+                if (Math.abs(dy) > slop && Math.abs(dy) > dx) return giftScroller.onInterceptTouchEvent(event);
+                return false;
+            }
+            giftScroller.onInterceptTouchEvent(event);
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) giftGesture = false;
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (!usesGiftScroller() || !giftGesture) return super.onTouchEvent(event);
+            // ScrollView supplies velocity, overscroll bounds and fling; no synthetic
+            // movement of the real views until a genuine scroll has occurred.
+            boolean handled = giftScroller.onTouchEvent(event);
+            if (event.getActionMasked() == MotionEvent.ACTION_UP || event.getActionMasked() == MotionEvent.ACTION_CANCEL) giftGesture = false;
+            return handled;
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            if (usesGiftScroller() && giftMaxScroll > 0) {
+                info.setScrollable(true);
+                if (giftScrollY() < giftMaxScroll) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+                if (giftScrollY() > 0) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+            }
+        }
+
+        @Override public boolean performAccessibilityAction(int action, Bundle args) {
+            if (usesGiftScroller() && (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+                int next = Math.max(0, Math.min(giftMaxScroll, giftScrollY() + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 1 : -1) * Math.max(dp(92), giftViewport / 2)));
+                if (next != giftScrollY()) { giftScroller.smoothScrollTo(0, next); return true; }
+            }
+            return super.performAccessibilityAction(action, args);
+        }
+
         @Override
         protected void dispatchDraw(@NonNull Canvas canvas) {
+            if (usesGiftScroller()) updateTranslations();
             preDrawInternal(canvas, this);
             canvas.save();
 
@@ -1824,7 +1949,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             if (dimAlpha != 0) {
                 canvas.drawColor(Theme.multAlpha(0xFF000000, dimAlpha));
             }
-            updateTranslations();
+            if (!usesGiftScroller()) updateTranslations();
 
             canvas.restore();
             drawView(canvas, actionBar);
@@ -1884,8 +2009,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         public void updateTranslations() {
-            final float raw = rawTop();
             if (topView.canCollapseGiftInfo() && topView.giftCollapseDistance <= 0) topView.updateGiftCollapse(0);
+            final float raw = rawTop();
             final float top = giftVisualTop(raw);
             topView.updateGiftCollapse(top - raw);
             actionView.setTranslationY(top - actionView.getHeight());
@@ -1902,7 +2027,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             if (topBulletinContainer != null) {
                 topBulletinContainer.setTranslationY(getTranslationY() - height() - AndroidUtilities.navigationBarHeight);
             }
-            AndroidUtilities.updateViewVisibilityAnimated(buttonShadow, recyclerListView.canScrollVertically(1));
+            AndroidUtilities.updateViewVisibilityAnimated(buttonShadow, usesGiftScroller()
+                    ? giftScrollY() < giftMaxScroll : recyclerListView.canScrollVertically(1));
         }
 
         @Override
@@ -1929,12 +2055,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         private float giftVisualTop(float raw) {
             if (!topView.canCollapseGiftInfo()) return raw;
-            if (topView.giftCollapseDistance <= 0 || recyclerListView.getChildCount() == 0) return Math.max(0, raw);
-            if (Float.isNaN(giftOpenTop) || raw > giftOpenTop) giftOpenTop = Math.max(0, raw);
-            return TopView.giftPinnedTop(raw, giftOpenTop, topView.giftCollapseDistance);
+            if (topView.giftCollapseDistance <= 0) return Math.max(0, raw);
+            return TopView.giftPinnedTop(raw, giftOpeningTop(), topView.giftCollapseDistance);
         }
 
         private float rawTop() {
+            if (usesGiftScroller()) return giftOpeningTop() - giftScrollY();
             float top = Math.max(0, getHeight() - height());
             for (int i = recyclerListView.getChildCount() - 1; i >= 0; --i) {
                 final View child = recyclerListView.getChildAt(i);
@@ -1968,10 +2094,15 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             final int width = MeasureSpec.getSize(widthMeasureSpec);
             for (int i = 0; i < getChildCount(); ++i) {
                 View child = getChildAt(i);
-                if (child instanceof HintView2) {
+                if (child == giftScroller) {
+                    continue; // measure after the exact sizes of the live card and details
+                } else if (child instanceof HintView2) {
                     child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(dp(100), MeasureSpec.EXACTLY));
                 } else if (child == recyclerListView) {
                     child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(height - bottomInset, MeasureSpec.EXACTLY));
+                } else if (child == infoLayout && topView.materialGiftCard && currentPage.to(PAGE_INFO)) {
+                    // Full metadata height, even on a short screen or with a large font.
+                    child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
                 } else {
                     final int allowedHeight = child.getLayoutParams() != null && child.getLayoutParams().height == LayoutHelper.MATCH_PARENT ?
                         height : 9999;  // why 9999?
@@ -1979,6 +2110,18 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     child.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(allowedHeight, MeasureSpec.AT_MOST));
                 }
             }
+            giftViewport = Math.max(1, height - bottomInset);
+            int expanded = topView.getFinalHeight(), metadata = getBottomHeight();
+            giftMaxScroll = topView.materialGiftCard && currentPage.to(PAGE_INFO)
+                    ? giftScrollRange(giftViewport, expanded, metadata, giftOpeningTop(), (int) Math.ceil(topView.measuredGiftCollapseDistance())) : 0;
+            int scrollContentHeight = giftViewport + giftMaxScroll;
+            if (giftScrollSpace.getLayoutParams().height != scrollContentHeight) {
+                giftScrollSpace.getLayoutParams().height = scrollContentHeight;
+                giftScrollSpace.forceLayout();
+                giftScroller.forceLayout();
+            }
+            giftScroller.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(giftViewport, MeasureSpec.EXACTLY));
+            updateGiftScrollerVisibility();
             setMeasuredDimension(width, height);
             if (adapter != null) {
                 adapter.setHeights(
@@ -2236,7 +2379,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         private boolean canCollapseGiftInfo() {
-            return isMaterialGiftInfo() && getWidth() - getPaddingLeft() - getPaddingRight() >= dp(280)
+            return isMaterialGiftInfo() && canCollapseGiftWidth(getWidth());
+        }
+
+        private boolean canCollapseGiftWidth(int width) {
+            return width - getPaddingLeft() - getPaddingRight() >= dp(280)
                     && getResources().getConfiguration().fontScale <= 1.3f;
         }
 
@@ -2245,6 +2392,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         private void resetGiftTransforms() {
+            if (giftCollapse > 0) {
+                imageLayout.setScaleX(1);
+                imageLayout.setScaleY(1);
+                imageLayout.setTranslationX(0);
+                imageLayout.setTranslationY(0);
+            }
             displayedHeight = 0;
             giftHeroBottom = 0;
             giftCollapse = 0;
@@ -2280,6 +2433,21 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             return max;
         }
 
+        private float giftHeadingScale(int width) {
+            final float left = getPaddingLeft() + dp(14), right = width - getPaddingRight() - dp(14);
+            final float headingWidth = Math.max(dp(48), right - left - dp(64 + 20 + 48));
+            float longest = Math.max(lineWidth(titleView[PAGE_INFO]), lineWidth(subtitleView[PAGE_INFO]));
+            longest = Math.max(longest, Math.max(lineWidth(releasedView), lineWidth(collectionReleasedView)));
+            return Math.min(.86f, headingWidth / Math.max(1f, longest));
+        }
+
+        private float measuredGiftCollapseDistance() {
+            if (!canCollapseGiftWidth(getMeasuredWidth())) return 0;
+            float expanded = getFinalHeight(), headingHeight = infoHeading.getMeasuredHeight();
+            float compactHeading = Math.max(dp(92), headingHeight * giftHeadingScale(getMeasuredWidth()) + dp(20));
+            return Math.max(0, expanded - giftCompactHeight(expanded, layoutLayoutParams[PAGE_INFO].topMargin, headingHeight, compactHeading));
+        }
+
         private void updateGiftCollapse(float scroll) {
             if (!isMaterialGiftInfo() || infoHeading.getWidth() <= 0 || infoHeading.getHeight() <= 0
                     || imageLayout.getWidth() <= 0) return;
@@ -2290,10 +2458,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             final float imageCx = LocaleController.isRTL ? right - dp(12) - imageSize / 2f : left + dp(12) + imageSize / 2f;
             final float textLeft = LocaleController.isRTL ? left + dp(48) : left + imageSize + dp(20);
             final float textRight = LocaleController.isRTL ? right - imageSize - dp(20) : right - dp(48);
-            final float headingWidth = Math.max(dp(48), textRight - textLeft);
-            float longest = Math.max(lineWidth(titleView[PAGE_INFO]), lineWidth(subtitleView[PAGE_INFO]));
-            longest = Math.max(longest, Math.max(lineWidth(releasedView), lineWidth(collectionReleasedView)));
-            final float headingScale = Math.min(.86f, headingWidth / Math.max(1f, longest));
+            final float headingScale = giftHeadingScale(getWidth());
             final float headingHeight = infoHeading.getMeasuredHeight();
             final float compactHeading = Math.max(dp(92), headingHeight * headingScale + dp(20));
             final float compactHeight = giftCompactHeight(expanded, layout[PAGE_INFO].getTop(), headingHeight, compactHeading);
@@ -2787,9 +2952,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                         layoutLayoutParams[i].topMargin = dp(24 + 160);
                     }
                 } else {
-                    changed = dp(8 + 160 + 2) != layoutLayoutParams[i].topMargin || layout[i].getPaddingBottom() != dp(3);
+                    final int bottom = dp(i == PAGE_INFO && materialGiftCard ? 14 : 3);
+                    changed = dp(8 + 160 + 2) != layoutLayoutParams[i].topMargin || layout[i].getPaddingBottom() != bottom;
                     if (changed) {
-                        layout[i].setPadding(0, 0, 0, dp(3));
+                        layout[i].setPadding(0, 0, 0, bottom);
                         layoutLayoutParams[i].topMargin = dp(8 + 160 + 2);
                     }
                 }
@@ -3613,7 +3779,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (!firstSet) {
             lastTop = container.top();
         }
-        if (page != PAGE_INFO || currentPage == null || !currentPage.is(PAGE_INFO)) container.giftOpenTop = Float.NaN;
+        if (page != PAGE_INFO || currentPage == null || !currentPage.is(PAGE_INFO)) container.resetGiftScroll();
         currentPage = new PageTransition(currentPage == null ? PAGE_INFO : currentPage.to, page, 0.0f);
         adapter.setHeights(topView.getFinalHeight(), getBottomHeight() + (currentPage.to(PAGE_UPGRADE) && underButtonContainer.getVisibility() == View.VISIBLE ? underButtonContainer.getMeasuredHeight() : 0));
         if (currentPage.to == PAGE_INFO && roller != null) {
@@ -3694,6 +3860,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         craftLayout.setAlpha(currentPage.at(PAGE_CRAFT));
         buttonContainer.setAlpha(1.0f - currentPage.at(PAGE_CRAFTING));
         topView.onSwitchPage(currentPage);
+        container.updateGiftScrollerVisibility();
         topView.craftView.setVisibility(currentPage.is(PAGE_INFO) && showCraft() ? View.VISIBLE : View.GONE);
         final float actionAlpha = Utilities.clamp01(AndroidUtilities.ilerp(container.top() - actionView.getHeight(), 0, dp(32)));
         actionView.setAlpha(currentPage.at(PAGE_INFO) * actionAlpha);
@@ -4726,7 +4893,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         final boolean hosting = gift != null && gift.host_id != null;
         if (walletTransaction == null && hosting && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             beforeTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
             beforeTableTextView.setVisibility(View.VISIBLE);
             ThemeBind.textColor(beforeTableTextView, Theme.key_dialogTextGray2, resourcesProvider);
@@ -4736,7 +4903,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         if (walletTransaction == null && !hosting && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             afterTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
             afterTableTextView.setVisibility(View.VISIBLE);
         } else {
@@ -5018,7 +5185,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings()
                 && walletTransaction == null && walletCollectible == null
                 && !rolling && (roller == null || !roller.isRolling());
-        if (firstSet || topView.materialGiftCard != expressive) container.giftOpenTop = Float.NaN;
+        if (firstSet || topView.materialGiftCard != expressive) container.resetGiftScroll();
         tableView.setGiftCards(expressive);
         topView.setMaterialGiftCard(expressive);
         updateGiftDetailSurface();
@@ -5037,6 +5204,57 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         afterTableTextView.setBackground(expressive ? Theme.createRoundRectDrawable(dp(20), ColorUtils.blendARGB(
                 Theme.getColor(Theme.key_dialogBackground, resourcesProvider),
                 Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), .075f)) : null);
+    }
+
+    private void addGiftPriceRow(long paidStars, long convertibleStars, boolean convertible) {
+        final String amount = LocaleController.formatNumber(paidStars, ',');
+        final CharSequence sale = convertible ? formatPluralStringComma("Gift2ButtonSell", (int) convertibleStars) : null;
+        if (!topView.materialGiftCard) {
+            tableView.addRow(getString(R.string.Gift2Value), replaceStarsWithPlain(TextUtils.concat("⭐️ " + amount,
+                    " ", sale != null ? ButtonSpan.make(sale, this::convert, resourcesProvider) : ""), .8f));
+            return;
+        }
+        addExpressiveGiftValue(getString(R.string.Gift2Value), amount, true, sale, this::convert);
+    }
+
+    private void addExpressiveGiftValue(CharSequence title, CharSequence amount, boolean stars,
+                                        CharSequence actionText, Runnable action) {
+        final Context context = getContext();
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView value = new TextView(context);
+        value.setText(amount);
+        value.setGravity(Gravity.CENTER);
+        value.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        value.setTypeface(AndroidUtilities.bold());
+        ThemeBind.textColor(value, Theme.key_dialogTextBlack, resourcesProvider);
+        if (stars) {
+            // Use the real Stars vector, not an inline emoji span that can be replaced
+            // by custom font/emoji handling. Price and action never share a text line.
+            Drawable star = context.getResources().getDrawable(R.drawable.star_small_inner, context.getTheme()).mutate();
+            star.setBounds(0, 0, dp(22), dp(22));
+            value.setCompoundDrawablesRelative(star, null, null, null);
+            value.setCompoundDrawablePadding(dp(3));
+            value.setContentDescription(amount + " " + getString(R.string.TelegramStars));
+        }
+        content.addView(value, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        if (actionText != null && action != null) {
+            TextView control = new TextView(context);
+            int accent = getThemedColor(Theme.key_featuredStickers_addButton);
+            int background = ColorUtils.blendARGB(getThemedColor(Theme.key_dialogBackground), accent, .18f);
+            control.setText(actionText);
+            control.setTextColor(accent);
+            control.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+            control.setSingleLine(false);
+            control.setGravity(Gravity.CENTER);
+            control.setMinimumHeight(dp(44));
+            control.setPadding(dp(6), dp(6), dp(6), dp(6));
+            control.setBackground(Theme.createRadSelectorDrawable(background, Theme.multAlpha(accent, .20f), 16, 16));
+            control.setOnClickListener(v -> action.run());
+            content.addView(control, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 5, 0, 0));
+        }
+        tableView.addRow(title, content);
     }
 
     private CharSequence giftDoneText() {
@@ -5180,9 +5398,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             if (!TextUtils.isEmpty(gift.slug) && (gift.flags & 256) != 0) {
                 final String roundedValue = BillingController.getInstance().formatCurrency(gift.value_amount, gift.value_currency, BillingController.getInstance().getCurrencyExp(gift.value_currency), true);
                 final String value = BillingController.getInstance().formatCurrency(gift.value_amount, gift.value_currency);
-                tableView.addRow(getString(R.string.GiftValue2), "~" + roundedValue, getString(R.string.GiftValue2LearnMore), () -> {
-                    openValueStats(gift.gift_id, gift.title, getGiftName(), value, gift.getDocument(), gift.slug);
-                });
+                Runnable openValue = () -> openValueStats(gift.gift_id, gift.title, getGiftName(), value, gift.getDocument(), gift.slug);
+                if (topView.materialGiftCard) {
+                    addExpressiveGiftValue(getString(R.string.GiftValue2), "~" + roundedValue, false, getString(R.string.GiftValue2LearnMore), openValue);
+                } else {
+                    tableView.addRow(getString(R.string.GiftValue2), "~" + roundedValue, getString(R.string.GiftValue2LearnMore), openValue);
+                }
             }
         }
         final TL_stars.starGiftAttributeOriginalDetails details = findAttribute(gift.attributes, TL_stars.starGiftAttributeOriginalDetails.class);
@@ -5518,8 +5739,17 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             button.setSubText(OnchainGiftSale.isOnchainLot(gift) ? null : StarsIntroActivity.replaceStars(formatPluralStringComma("ResellGiftBuyEq", (int) stars.asDecimal())), !firstSet);
         } else {
             button.setText(StarsIntroActivity.replaceStars(formatPluralStringComma("ResellGiftBuy", (int) stars.asDecimal())), !firstSet);
-            button.setSubText(null, !firstSet);
+            // "or N TON" only when the purchase alert offers paying this lot with Grams from the wallet
+            final AmountUtils.Amount ton = gift.getResellAmount(AmountUtils.Currency.TON);
+            final boolean grams = gift instanceof TL_stars.TL_starGiftUnique && ton != null && ton.asNano() > 0
+                && OnchainGiftSale.canPayStarsLotFromWallet(currentAccount, (TL_stars.TL_starGiftUnique) gift, getResaleRecipient());
+            button.setSubText(grams ? StarsIntroActivity.whiteGram(true, StarsIntroActivity.replaceStars(true, LocaleController.formatString(R.string.ResellGiftBuyOrTON, ton.asFormatString()))) : null, !firstSet);
         }
+    }
+
+    /** Who a resale purchase from this sheet is for: the chat it was opened from with a gift for someone, else oneself. */
+    private long getResaleRecipient() {
+        return slugStarGift != null && resale && dialogId != 0 ? dialogId : UserConfig.getInstance(currentAccount).getClientUserId();
     }
 
     public boolean isSaved() {
@@ -5565,7 +5795,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         final long from_id = DialogObject.getPeerDialogId(savedStarGift.from_id);
         final boolean fromBot = UserObject.isBot(MessagesController.getInstance(currentAccount).getUser(from_id));
-        final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - savedStarGift.date);
+        final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - savedStarGift.date);
         final long selfId = UserConfig.getInstance(currentAccount).getClientUserId();
         final long fromId = (savedStarGift.flags & 2) != 0 ? from_id : UserObject.ANONYMOUS;
         final boolean isForChannel = dialogId < 0;
@@ -5646,7 +5876,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
             }
             tableView.addRow(getString(R.string.StarsTransactionDate), LocaleController.formatString(R.string.formatDateAtTime, LocaleController.getInstance().getFormatterGiveawayCard().format(new Date(savedStarGift.date * 1000L)), LocaleController.getInstance().getFormatterDay().format(new Date(savedStarGift.date * 1000L))));
-            tableView.addRow(getString(R.string.Gift2Value), replaceStarsWithPlain(TextUtils.concat("⭐️ " + LocaleController.formatNumber(savedStarGift.gift.stars + savedStarGift.upgrade_stars, ','), " ", canConvert() && !refunded ? ButtonSpan.make(formatPluralStringComma("Gift2ButtonSell", (int) savedStarGift.convert_stars), this::convert, resourcesProvider) : ""), .8f));
+            addGiftPriceRow(savedStarGift.gift.stars + savedStarGift.upgrade_stars, savedStarGift.convert_stars, canConvert() && !refunded);
             if (savedStarGift.gift.limited && !refunded) {
                 addAvailabilityRow(tableView, currentAccount, savedStarGift.gift, resourcesProvider);
             }
@@ -5718,7 +5948,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             ThemeBind.textColor(beforeTableTextView, Theme.key_text_RedBold, resourcesProvider);
         } else if (hosted && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             beforeTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
             beforeTableTextView.setVisibility(View.VISIBLE);
             ThemeBind.textColor(beforeTableTextView, Theme.key_dialogTextGray2, resourcesProvider);
@@ -5734,7 +5964,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         if (!hosted && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             afterTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
             afterTableTextView.setVisibility(View.VISIBLE);
         } else if (myProfile && isMine(currentAccount, dialogId)) {
@@ -6005,7 +6235,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             }
             tableView.addRowDateTime(getString(R.string.StarsTransactionDate), date);
             if (stargift.stars > 0) {
-                tableView.addRow(getString(R.string.Gift2Value), replaceStarsWithPlain(TextUtils.concat("⭐️ " + LocaleController.formatNumber(stargift.stars + upgrade_stars, ','), " ", canConvert() && !refunded ? ButtonSpan.make(formatPluralStringComma("Gift2ButtonSell", (int) convert_stars), this::convert, resourcesProvider) : ""), .8f));
+                addGiftPriceRow(stargift.stars + upgrade_stars, convert_stars, canConvert() && !refunded);
             }
             if (stargift != null && stargift.limited && !refunded) {
                 addAvailabilityRow(tableView, currentAccount, stargift, resourcesProvider);
@@ -6118,7 +6348,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         } else if (hosted && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             beforeTableTextView.setVisibility(View.VISIBLE);
             beforeTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
             ThemeBind.textColor(beforeTableTextView, Theme.key_dialogTextGray2, resourcesProvider);
         } else if (TextUtils.isEmpty(owner_address) && TextUtils.isEmpty(gift_address) && name_hidden && !self) {
@@ -6136,7 +6366,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (!hosted && !TextUtils.isEmpty(owner_address) && !TextUtils.isEmpty(gift_address)) {
             afterTableTextView.setVisibility(View.VISIBLE);
             afterTableTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.Gift2InBlockchain), () -> {
-                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).tonBlockchainExplorerUrl + gift_address);
+                Browser.openUrlInSystemBrowser(getContext(), MessagesController.getInstance(currentAccount).config.tonBlockchainExplorerUrl.get() + gift_address);
             }), true, dp(8f / 3f), dp(.66f)));
         } else if (!converted && !refunded && stargift != null && isMine(currentAccount, getDialogId()) && auctionPeer == null) {
             afterTableTextView.setVisibility(View.VISIBLE);
@@ -6342,12 +6572,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 final boolean out = messageObject.isOutOwner();
                 final boolean self = messageObject.getDialogId() == UserConfig.getInstance(currentAccount).getClientUserId();
                 final int date = messageObject.messageOwner.date;
-                final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
+                final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
                 return (!isForChannel || action.peer != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(action.peer))) && !action.converted && action.convert_stars > 0 && within > 0;
             }
         } else if (savedStarGift != null) {
             final int date = savedStarGift.date;
-            final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
+            final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
             return isMineWithActions(currentAccount, dialogId) && (savedStarGift.flags & (dialogId < 0 ? 2048 : 8)) != 0 && (savedStarGift.flags & 16) != 0 && (savedStarGift.flags & 2) != 0 && within > 0;
         }
         return false;
@@ -6362,12 +6592,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 final boolean out = messageObject.isOutOwner();
                 final boolean self = messageObject.getDialogId() == UserConfig.getInstance(currentAccount).getClientUserId();
                 final int date = messageObject.messageOwner.date;
-                final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
+                final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
                 return (!isForChannel && (!out || self) || action.peer != null && isMineWithActions(currentAccount, DialogObject.getPeerDialogId(action.peer))) && !action.converted && action.convert_stars > 0 && within > 0;
             }
         } else if (savedStarGift != null) {
             final int date = savedStarGift.date;
-            final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
+            final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
             return isMineWithActions(currentAccount, dialogId) && (savedStarGift.flags & (dialogId < 0 ? 2048 : 8)) != 0 && (savedStarGift.flags & 16) != 0 && (savedStarGift.flags & 2) != 0 && within > 0;
         }
         return false;
@@ -6413,7 +6643,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         } else {
             return;
         }
-        final int within = MessagesController.getInstance(currentAccount).stargiftsConvertPeriodMax - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
+        final int within = (int) MessagesController.getInstance(currentAccount).config.stargiftsConvertPeriodMax.getSeconds() - (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - date);
         final int withinDays = Math.max(1, within / (60 * 60 * 24));
         final CharSequence confirmationText = AndroidUtilities.replaceTags(formatPluralString("Gift2ConvertText2", withinDays,
                 UserObject.isService(fromId) || fromId == UserObject.ANONYMOUS ? getString(R.string.StarsTransactionHidden) : DialogObject.getShortName(fromId),
@@ -8901,7 +9131,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             return;
         }
 
-        final long to = slugStarGift != null && resale && dialogId != 0 ? dialogId : UserConfig.getInstance(currentAccount).getClientUserId();
+        final long to = getResaleRecipient();
         final AmountUtils.Currency currency = gift.resale_ton_only ?
             AmountUtils.Currency.TON : AmountUtils.Currency.STARS;
 
@@ -8973,7 +9203,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             if (form == null) return;
             final PaymentFormState initial = new PaymentFormState(currency, form);
 
-            new ResaleBuyTransferAlert(getContext(), resourcesProvider, gift, initial, currentAccount, to, getGiftName(), false, (state, progress) -> {
+            final ResaleBuyTransferAlert alert = new ResaleBuyTransferAlert(getContext(), resourcesProvider, gift, initial, currentAccount, to, getGiftName(), false, (state, progress) -> {
                 progress.init();
                 StarsController.getInstance(currentAccount, state.currency).buyResellingGift(state.form, gift, to, message, hideMyName, (status, err) -> {
                     progress.end();
@@ -8988,7 +9218,35 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                         dismiss();
                     }
                 });
-            }).setGiftMessage(message, hideMyName).show();
+            }).setGiftMessage(message, hideMyName);
+            if (OnchainGiftSale.canPayStarsLotFromWallet(currentAccount, gift, to)) {
+                alert.setPayFromWallet(() -> buyStarsLotFromWallet(gift, to, message, hideMyName, giftMessageBottomSheet));
+            }
+            alert.show();
+        });
+    }
+
+    /**
+     * A listing for Stars paid with Grams from the wallet: the payment is credited as the price in Stars, which buy the
+     * gift. The outcome comes later with the updates; the lot leaves the catalog once the payment went through.
+     */
+    private void buyStarsLotFromWallet(TL_stars.TL_starGiftUnique gift, long recipient, TLRPC.TL_textWithEntities message, boolean hideMyName,
+                                       GiftMessageBottomSheet giftMessageBottomSheet) {
+        final StarsController.IGiftsList boughtFrom = giftsList;
+        final BulletinFactory bulletins = giftMessageBottomSheet != null ? BulletinFactory.of(giftMessageBottomSheet.getContainer(), resourcesProvider) : getBulletinFactory();
+        OnchainGiftSale.buyStarsLot(getContext(), currentAccount, gift, recipient, message, !hideMyName, resourcesProvider, loading -> {
+            button.setLoading(loading);
+            if (giftMessageBottomSheet != null) giftMessageBottomSheet.setLoading(loading);
+        }, bulletins, () -> {
+            if (giftMessageBottomSheet != null) {
+                giftMessageBottomSheet.dismiss();
+                skipDismissAnimation();
+            }
+            dismiss();
+        }, () -> {
+            if (boughtFrom instanceof ResaleGiftsFragment.ResaleGiftsList) {
+                ((ResaleGiftsFragment.ResaleGiftsList) boughtFrom).removeGift(gift);
+            }
         });
     }
 
@@ -9022,6 +9280,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         if (currentPage.is(PAGE_CRAFTING) && topView.craftTopView.crafting) {
             return false;
         }
+        // Reverse dragging must expand the gift before native downward dismissal is allowed.
+        if (container != null && container.usesGiftScroller() && container.giftScrollY() > 0) return false;
         return super.canDismissWithSwipe();
     }
 
@@ -9799,6 +10059,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         public final AlertDialog alertDialog;
         private final @Nullable HorizontalRoundTabsLayout currencyTabsView;
         private final TextView textInfoView;
+        private Runnable payFromWallet;
         private BalanceCloud balanceCloud;
         private TextView positiveButton;
         private FrameLayout rootView;
@@ -9811,6 +10072,19 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         private final HashSet<AmountUtils.Currency> loadingForms = new HashSet<>();
         private AmountUtils.Currency selectedCurrency;
         private @Nullable  HintView2 tonHint;
+
+        /**
+         * "Pay in Grams" buys the listing for Stars on-chain from the wallet (the alert closes first). Without it there is
+         * no Grams tab: Gram earnings no longer pay for gifts.
+         */
+        public ResaleBuyTransferAlert setPayFromWallet(Runnable payFromWallet) {
+            this.payFromWallet = payFromWallet;
+            return this;
+        }
+
+        private boolean isGramsOnchain() {
+            return payFromWallet != null && selectedCurrency == AmountUtils.Currency.TON;
+        }
 
         public ResaleBuyTransferAlert setGiftMessage(TLRPC.TL_textWithEntities message, boolean hideMyName) {
             this.giftMessage = message;
@@ -9916,6 +10190,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             alertDialog = new AlertDialog.Builder(context, resourcesProvider)
                 .setView(frameView)
                 .setPositiveButton("_", (di, w) -> {
+                    if (isGramsOnchain()) {
+                        // the wallet's own sheets quote the amount and check its balance
+                        di.dismiss();
+                        payFromWallet.run();
+                        return;
+                    }
                     PaymentFormState state = forms.get(selectedCurrency);
                     if (state == null) {
                         return;
@@ -9929,7 +10209,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                         if (selectedCurrency == AmountUtils.Currency.STARS) {
                             new StarsIntroActivity.StarsNeededSheet(context, resourcesProvider, state.amount.asDecimal(), StarsIntroActivity.StarsNeededSheet.TYPE_STAR_GIFT_BUY_RESALE, null, null, 0).show();
                         } else if (selectedCurrency == AmountUtils.Currency.TON){
-                            new TONIntroActivity.StarsNeededSheet(context, resourcesProvider, state.amount, true, null).show();
+                            new TONIntroActivity.StarsNeededSheet(context, resourcesProvider, state.amount, null).show();
                         }
                         return;
                     }
@@ -9952,7 +10232,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             balanceCloud = alertDialog.getStarsBalanceCloud();
             rootView = alertDialog.getFullscreenContainerView();
 
-            if (rootView != null && canSwitchToTON) {
+            if (currencyTabsView != null && payFromWallet == null) {
+                currencyTabsView.setVisibility(View.GONE);
+                selectedCurrency = AmountUtils.Currency.STARS;
+            }
+            if (rootView != null && canSwitchToTON && payFromWallet != null) {
                 tonHint = new HintView2(context, HintView2.DIRECTION_BOTTOM)
                         .setMultilineText(true)
                         .setTextAlign(Layout.Alignment.ALIGN_NORMAL)
@@ -9967,11 +10251,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         private void onUpdateCurrency(boolean animated) {
             final AmountUtils.Currency currency = selectedCurrency;
-            final PaymentFormState state = forms.get(currency);
+            final boolean onchain = isGramsOnchain();
+            final PaymentFormState state = onchain ? null : forms.get(currency);
 
-            textInfoView.animate().alpha(state != null ? 1f : 0.25f).start();
-            textInfoView.setEnabled(state != null);
-            positiveButton.setEnabled(state != null);
+            textInfoView.animate().alpha(state != null || onchain ? 1f : 0.25f).start();
+            textInfoView.setEnabled(state != null || onchain);
+            positiveButton.setEnabled(state != null || onchain);
+            balanceCloud.setWalletTon(payFromWallet != null, false);
             balanceCloud.setCurrency(currency, animated);
             if (currencyTabsView != null) {
                 currencyTabsView.setSelectedIndex(currency == AmountUtils.Currency.TON ? 1 : 0, animated);
@@ -9995,7 +10281,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 lastPositiveButtonProgress = null;
             }
 
-            if (state != null) {
+            if (onchain) {
+                // the listing's price in Grams; the wallet's sheet quotes the exact amount by the current rate
+                final String amount = gift.getResellAmount(AmountUtils.Currency.TON).asFormatString();
+                final boolean isSelf = dialogId == UserConfig.getInstance(currentAccount).getClientUserId();
+                positiveButton.setText(replaceStars(true, LocaleController.formatString(R.string.Gift2BuyDoPrice2TON, amount)));
+                textInfoView.setText(AndroidUtilities.replaceTags(isSelf ?
+                    LocaleController.formatString(R.string.Gift2BuyPriceSelfTextTON, amount, giftName) :
+                    LocaleController.formatString(R.string.Gift2BuyPriceTextTON, amount, giftName, DialogObject.getShortName(dialogId))
+                ));
+            } else if (state != null) {
                 final boolean isSelf = dialogId == UserConfig.getInstance(currentAccount).getClientUserId();
 
                 if (state.currency == AmountUtils.Currency.STARS) {

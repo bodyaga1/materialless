@@ -255,7 +255,7 @@ public class RuntimeDispatchFixture {
     static class XC_MethodHook {static class MethodHookParam {Object thisObject;java.lang.reflect.Method method; int applied;Object result;void setResult(Object value){applied++;result=value;}}}
     static class ActionBar {static class UnreadImageView {int begin,end;public void onDraw(){}void beginPluginUnreadBadge(){begin++;}void endPluginUnreadBadge(){end++;}}}
     static class HookStats {static boolean enabled; static boolean isMainThread(){return false;} static String findBlocker(PluginsWatchdog wd){return null;}void record(long n,boolean m,String b){}}
-    static class HookFilter {static boolean evaluateAll(List<?> filters,XC_MethodHook.MethodHookParam param,boolean after){return true;}}
+    static class HookFilter {static boolean evaluateAll(String owner,List<?> filters,XC_MethodHook.MethodHookParam param,boolean after){if(owner==null)throw new AssertionError("owner");return true;}}
     static class HookNumbers {static void coerce(XC_MethodHook.MethodHookParam param){}}
     static class XposedHooks {
         static PluginsWatchdog watchdog(){return PluginsController.INSTANCE.wd;}

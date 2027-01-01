@@ -26,7 +26,9 @@ def test_actual_header_draws_single_pair_plate_and_retains_native_actions():
     assert "groupHeaderRightMargin()" in CALL and "getRightGap()" in CALL
     assert "otherItem.toggleSubMenu()" in java_block(CALL, "otherItem.setOnClickListener(v ->")
     pip = java_block(CALL, "pipItem.setOnClickListener(v ->")
-    assert "RtmpStreamPipContent.openFloating(parentActivity)" in pip
+    # Streams now have their own activity; dismissing this sheet hands off to the native bubble.
+    cleanup = java_block(CALL, "public void dismissInternal()")
+    assert cleanup.index("groupCallUiVisible = false") < cleanup.index("GroupCallPip.updateVisibility(getContext())")
     assert "GroupCallPip.clearForce()" in pip and "dismiss()" in pip
     assert "onBackPressed();" in java_block(CALL, "public void onItemClick(int id)", after="actionBar.setActionBarMenuOnItemClick")
     assert "setContentDescription(getString(R.string.AccDescrPipMode))" in CALL

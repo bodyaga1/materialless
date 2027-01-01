@@ -101,7 +101,8 @@ public final class ConfigItem {
     public static int stickerTimeMode() { return stickerTimeMode; }
     public static void setStickerTimeMode(int value) { stickerTimeMode = value; }""",
         "NekoConfig": "    public static final int DIALOG_FILTER_EXCLUDE_NONE = 0, DIALOG_FILTER_EXCLUDE_ALL = 2;",
-        "AppearanceConfig": "    public static void ensureLoaded() { ConfigItem.assertOwner(); }",
+        "AppearanceConfig": """    public static void ensureLoaded() { ConfigItem.assertOwner(); }
+    public static int feedSource() { ensureLoaded(); return feedSource.Int(); }""",
     }
     for qualified in configs:
         name = qualified.rsplit(".", 1)[-1]
@@ -111,7 +112,8 @@ public final class ConfigItem {
         if name == "AppearanceConfig":
             # The actual MainMenuLayout uses this persisted string; the ETG
             # mapping accesses it indirectly through the real drawer class.
-            fields.add("mainMenuLayout")
+            # Kotlin exposes feedSource as both a Java field and a getter.
+            fields.update(("mainMenuLayout", "feedSource"))
         declarations = "\n".join(f'    public static final ConfigItem {f} = new ConfigItem("{name}.{f}");' for f in sorted(fields))
         add(qualified, "import tw.nekomimi.nekogram.config.ConfigItem;\n" + f"public final class {name} {{\n" +
             "    public static void init() { ConfigItem.assertOwner(); }\n" + declarations + "\n" + specials.get(name, "") + "\n}")
@@ -162,7 +164,7 @@ def etg_jvm(tmp_path_factory):
     return java, os.pathsep.join(map(str, (output, gson)))
 
 
-@pytest.mark.parametrize("scenario", ["legacy-format", "file-uri-format", "known-apply", "prepared-parity", "remap-import-policy", "remap-export-canonical",
+@pytest.mark.parametrize("scenario", ["legacy-format", "file-uri-format", "known-apply", "feed-source", "prepared-parity", "remap-import-policy", "remap-export-canonical",
                     "menu-import-parity", "menu-navigation-parity", "menu-failure-parity", "menu-reorder-roundtrip"])
 def test_etg_backup_compatibility(etg_jvm, tmp_path, scenario):
     java, classpath = etg_jvm

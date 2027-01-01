@@ -28,10 +28,12 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 /** A recording-only surface. The original host owns recording, gestures and sending. */
 final class RoundRecorderPanel extends FrameLayout {
     static final int HEIGHT = 140;
+    private static final int OVERHANG = 76;
     static final int CAMERA_ROW = 48;
     private final Theme.ResourcesProvider colors;
     private final ChatActivityEnterView host;
     private final LinearLayout cameraRow, lockedRow, holdRow;
+    private final View panelSurface;
     private final FrameLayout zoomSlot, actions, send;
     private final TextView holdTimer, lockedTimer, hint;
     private final FrameLayout pause;
@@ -79,14 +81,19 @@ final class RoundRecorderPanel extends FrameLayout {
         GradientDrawable sheet = rounded(surface, 28);
         float r = dp(28);
         sheet.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        setBackground(sheet);
+        // The lock and view-once controls previously drew outside this view's
+        // real touch bounds. Give them space inside the parent; only the body
+        // has an opaque background, so the visual geometry is unchanged.
+        panelSurface = new View(context);
+        panelSurface.setBackground(sheet);
+        addView(panelSurface, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, HEIGHT, Gravity.BOTTOM));
         setVisibility(GONE);
 
         cameraRow = new LinearLayout(context);
         cameraRow.setGravity(Gravity.CENTER_VERTICAL);
         cameraRow.setClipChildren(false);
         cameraRow.setClipToPadding(false);
-        addView(cameraRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, CAMERA_ROW, Gravity.TOP, 16, 12, 16, 0));
+        addView(cameraRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, CAMERA_ROW, Gravity.TOP, 16, OVERHANG + 12, 16, 0));
         zoomSlot = new FrameLayout(context);
         zoomSlot.setClipChildren(false);
         zoomSlot.setClipToPadding(false);
@@ -99,7 +106,7 @@ final class RoundRecorderPanel extends FrameLayout {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setClipChildren(false);
-        addView(row, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.TOP, 16, 72, 16, 0));
+        addView(row, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.TOP, 16, OVERHANG + 72, 16, 0));
         actions = new FrameLayout(context);
         row.addView(actions, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
         holdRow = new LinearLayout(context);
@@ -161,9 +168,10 @@ final class RoundRecorderPanel extends FrameLayout {
         lockHint.addView(lockGlyph, LayoutHelper.createLinear(24, 24));
         ImageView arrow = icon(R.drawable.baseline_keyboard_arrow_up_24, onAccent);
         lockHint.addView(arrow, LayoutHelper.createLinear(24, 24));
-        addView(lockHint, LayoutHelper.createFrame(40, 58, Gravity.TOP | Gravity.RIGHT, 0, 0, 16, 0));
+        addView(lockHint, LayoutHelper.createFrame(40, 58, Gravity.TOP | Gravity.RIGHT, 0, OVERHANG, 16, 0));
         lockHint.setTranslationY(-dp(64));
         lockHint.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        lockHint.setOnClickListener(v -> host.lockRoundRecorderPanel());
         androidx.core.view.ViewCompat.addAccessibilityAction(holdRow,
                 app.exteraless.appearance.FloatingDockConfig.tr("Зафиксировать запись", "Lock recording"),
                 (v, args) -> { host.lockRoundRecorderPanel(); return true; });
@@ -176,7 +184,7 @@ final class RoundRecorderPanel extends FrameLayout {
         onceGlyph.setBackground(rounded(tonal, 22));
         onceGlyph.setContentDescription(app.exteraless.appearance.FloatingDockConfig.tr("Одноразовый просмотр", "View once"));
         onceGlyph.setOnClickListener(v -> host.toggleRoundRecorderOnce());
-        addView(onceGlyph, LayoutHelper.createFrame(40, 40, Gravity.LEFT | Gravity.TOP, 16, 0, 0, 0));
+        addView(onceGlyph, LayoutHelper.createFrame(40, 40, Gravity.LEFT | Gravity.TOP, 16, OVERHANG, 0, 0));
         onceGlyph.setTranslationY(-dp(48));
         onceGlyph.setVisibility(GONE);
         MaterialMotion.applyPress(trashGlyph, .95f, 1f);
@@ -218,9 +226,36 @@ final class RoundRecorderPanel extends FrameLayout {
         if (bottomInset == inset && getLayoutParams() instanceof FrameLayout.LayoutParams
                 && ((FrameLayout.LayoutParams)getLayoutParams()).bottomMargin == -parentPadding) return;
         bottomInset = inset;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, dp(HEIGHT) + inset, Gravity.BOTTOM);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, dp(HEIGHT + OVERHANG) + inset, Gravity.BOTTOM);
         lp.bottomMargin = -parentPadding;
         setLayoutParams(lp);
+        FrameLayout.LayoutParams surfaceLp = (FrameLayout.LayoutParams) panelSurface.getLayoutParams();
+        surfaceLp.height = dp(HEIGHT) + inset;
+        panelSurface.setLayoutParams(surfaceLp);
+    }
+
+    /** Only the actual visible panel surface or floating controls own a new gesture. */
+    boolean hitRecorderControl(float x, float y) {
+        if (!bound || getVisibility() != VISIBLE) return false;
+        if (x >= 0 && x < getWidth() && y >= dp(OVERHANG) && y < getHeight()) return true;
+        return hitVisibleControl(onceGlyph, x, y) || hitVisibleControl(lockHint, x, y);
+    }
+
+    private static boolean hitVisibleControl(View view, float x, float y) {
+        return view.getVisibility() == VISIBLE && view.getAlpha() > .02f
+                && x >= view.getX() && x < view.getX() + view.getWidth()
+                && y >= view.getY() && y < view.getY() + view.getHeight();
+    }
+
+    void freezeInteractions() {
+        // Never allow a late tap on the outgoing recording UI to send/cancel a preview.
+        trashGlyph.setEnabled(false);
+        pause.setEnabled(false);
+        send.setEnabled(false);
+        onceGlyph.setEnabled(false);
+        lockHint.setEnabled(false);
+        camera2ZoomRow.setEnabled(false);
+        for (TextView stop : camera2Stops) stop.setEnabled(false);
     }
 
     boolean isBound() { return bound; }
@@ -290,6 +325,10 @@ final class RoundRecorderPanel extends FrameLayout {
         float t = MaterialMotion.enabled() ? host.roundRecorderLockProgress() : (locked ? 1f : 0f);
         t = Math.max(0f, Math.min(1f, t));
         setAlpha(alpha);
+        lockHint.setEnabled(!locked);
+        onceGlyph.setEnabled(locked);
+        camera2ZoomRow.setEnabled(true);
+        for (TextView stop : camera2Stops) stop.setEnabled(true);
         lockedRow.setAlpha(t);
         lockedRow.setTranslationX(dp(6) * (1f - t));
         holdRow.setAlpha(1f-t);
@@ -335,6 +374,7 @@ final class RoundRecorderPanel extends FrameLayout {
             holdTimer.setText(styled);
             lockedTimer.setText(styled);
         }
+        trashGlyph.setEnabled(locked && host.canCancelRoundRecorderPanel());
         send.setEnabled(locked && host.canSendRoundRecorderPanel());
         if (pause.isEnabled() != host.canPauseRoundRecorderPanel()) pause.setEnabled(host.canPauseRoundRecorderPanel());
         pause.setAlpha(pause.isEnabled() ? 1f : .45f);

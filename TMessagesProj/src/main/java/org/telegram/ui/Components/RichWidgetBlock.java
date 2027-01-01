@@ -263,6 +263,10 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
 
     @Override
     protected void onAttachedToWindow() {
+        if (WidgetMedia.revive(embed.url, root.messageObject)) {
+            message = null;
+            WidgetMedia.register(embed.url, this);
+        }
         if (message == null) message = WidgetMedia.find(embed.url);
         if (message == null && tapPlaceholder == null && WidgetMedia.isAutoplayBlocked(embed.url)) {
             tapPlaceholder = new app.exteraless.chats.WidgetPlaceholder(() -> { if (view != null) view.invalidate(); });
@@ -302,12 +306,11 @@ public final class RichWidgetBlock extends RichMessageLayout.RichBlock
 
     @Override
     protected void onDetachedFromWindow() {
-        if (player == null) {
-            tapPlaceholder = null;
-            return;
+        if (player != null) {
+            stop();
+            player.unbind();
         }
-        stop();
-        player.unbind();
+        tapPlaceholder = null;
         // Once this block let the widget go, another one still attached may run it.
         WidgetMedia.detach(embed.url, this);
     }

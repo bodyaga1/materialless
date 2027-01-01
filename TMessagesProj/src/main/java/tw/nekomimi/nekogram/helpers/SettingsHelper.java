@@ -53,7 +53,6 @@ import app.exteraless.appearance.FloatingDockConfig;
 import app.exteraless.settings.OpenExteraSettingsActivity;
 import tw.nekomimi.nekogram.settings.BaseNekoSettingsActivity;
 import tw.nekomimi.nekogram.settings.BaseNekoXSettingsActivity;
-import tw.nekomimi.nekogram.settings.NekoAboutActivity;
 import tw.nekomimi.nekogram.settings.NekoEmojiSettingsActivity;
 import tw.nekomimi.nekogram.settings.NekoPasscodeSettingsActivity;
 import tw.nekomimi.nekogram.settings.NekoTranslatorSettingsActivity;
@@ -395,7 +394,7 @@ public class SettingsHelper {
         } else {
             switch (publicRoute(segment, NAGRAM_LEGACY_SCREENS)) {
                 case "about":
-                    fragment = new NekoAboutActivity();
+                    fragment = new MateriallessAboutActivity();
                     break;
                 case "emoji":
                     fragment = neko_fragment = new NekoEmojiSettingsActivity();

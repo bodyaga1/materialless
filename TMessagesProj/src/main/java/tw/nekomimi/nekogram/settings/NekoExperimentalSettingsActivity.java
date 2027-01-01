@@ -166,7 +166,7 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
                         progressDialog.dismiss();
                         BulletinFactory.of(this).createSimpleBulletin(R.raw.done, getString(R.string.ClearMessageDatabaseNotification)).show();
                     });
-                    AyuData.loadSizes(this);
+                    AyuData.loadSizes(this::refreshAyuDataSize);
                 });
             })
             .setNegativeButton(getString(R.string.Cancel), (d, w) -> d.dismiss())
@@ -228,7 +228,7 @@ public class NekoExperimentalSettingsActivity extends BaseNekoXSettingsActivity 
     @Override
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
-        AyuData.loadSizes(this);
+        AyuData.loadSizes(this::refreshAyuDataSize);
         return true;
     }
 

@@ -38,9 +38,11 @@ class WeatherSettingsActivity {
     static boolean isLocationPermissionGranted(){return granted;}
     static boolean isLocationEnabled(){return true;}
     int pillsRow=1,currentLocationRow=2,customLocationRow=3,mapPreviewRow=4,addressRow=5,permissionRow=6;
-    boolean opened;
+    boolean opened,previousPillStack,finished,presented;
+    boolean hasPreviousPillStack(){return previousPillStack;}
+    void finishFragment(){finished=true;}
     void applyLocationMode(boolean current){PillStackConfig.current=current;}
-    void presentFragment(Object f){} void requestLocationPermission(){} void openSystemLocationSettings(){}
+    void presentFragment(Object f){presented=true;} void requestLocationPermission(){} void openSystemLocationSettings(){}
     void openMapPicker(){opened=true;}
     // CLICK
 }
@@ -64,12 +66,13 @@ class ExchangeRates { static String resolveTargetCurrency(String value){return v
 class PillCurrencies { static final String AUTO="AUTO"; }
 class Base {
     boolean attached=true;
+    int visibility=VISIBLE;int getVisibility(){return visibility;}
     boolean isAttachedToWindow(){return attached;}
     void onDetachedFromWindow(){attached=false;}
     boolean isRefreshDue(){return false;}
     final View iconView=new View(),textView=new View();
     String result="empty";
-    static int VISIBLE=0,GONE=8;
+    static final int VISIBLE=0,GONE=8;
     void animateSizeChange(){} void startLoading(){} void stopLoading(){} void markDataUpdated(){}
     void setErrorState(boolean animated){result="error";}
     void setLocationState(int textResId,boolean animated){result="permission";}
@@ -123,6 +126,8 @@ public class Results {
                 screen.onItemClick(null,3,0,0);
                 assert screen.opened && PillStackConfig.current:"changed location before picker confirmation";
             }
+            case "hidden" -> { a.visibility=Base.GONE;a.onUpdateData(true);assert a.requests.isEmpty(); }
+            case "back" -> { var screen=new WeatherSettingsActivity();screen.previousPillStack=true;screen.onItemClick(null,1,0,0);assert screen.finished&&!screen.presented; }
             case "same" -> {
                 b.onUpdateData(false);b.onUpdateData(false);a.onUpdateData(false);a.onUpdateData(false);
                 assert Weather.requests.size()==1 && a.requests.size()==1;
@@ -148,6 +153,6 @@ public class Results {
     return out
 
 
-@pytest.mark.parametrize('scenario', ['fallback', 'pair', 'detach', 'location', 'permission', 'cancel', 'same'])
+@pytest.mark.parametrize('scenario', ['fallback', 'pair', 'detach', 'location', 'permission', 'cancel', 'same', 'hidden', 'back'])
 def test_pill_result(requests, scenario):
     subprocess.run(['java', '-ea', '-cp', requests, 'Results', scenario], check=True)

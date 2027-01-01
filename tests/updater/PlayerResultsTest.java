@@ -55,6 +55,8 @@ public class PlayerResultsTest {
         void setPosition(long ms){}
         void stopFollowing(){}
     }
+    boolean dismissed;
+    boolean isDismissed(){return dismissed;}
     boolean detached,lyricsMode,dark,editing,closing,previewMode,skipMorph;
     int colorsApplied,lyricsRequest;
     float editorTarget;
@@ -91,6 +93,12 @@ public class PlayerResultsTest {
         if(closed.colorsApplied!=0)failures.add("color after detach");
         closed.openEditor();
         if(closed.editing)failures.add("reopened detached editor");
+        PlayerResultsTest dismissing=new PlayerResultsTest();
+        dismissing.setLyricsMode(true,false);
+        dismissing.dismissed=true;
+        OnlineLyrics.disk.remove(0).reply(null,1);
+        if(!OnlineLyrics.network.isEmpty())failures.add("network after dismissal before detach");
+        OnlineLyrics.network.clear();
         PlayerResultsTest sheet=new PlayerResultsTest();
         sheet.setLyricsMode(true,false);
         OnlineLyrics.disk.remove(0).reply(null,1);

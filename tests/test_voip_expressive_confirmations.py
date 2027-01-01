@@ -9,16 +9,19 @@ SHEET = (ROOT / "app/exteraless/settingslist/ExpressiveActionSheet.java").read_t
 
 
 def test_shared_sheet_is_full_width_and_buttons_match_native_consent_order():
-    factory = java_block(SHEET, "public static ExpressiveActionSheet createIconConfirmation(")
+    overload = java_block(SHEET, "public static ExpressiveActionSheet createIconConfirmation(")
+    assert "return createIconConfirmation(context, provider, title, icon, message, cancel, confirm, false, action)" in overload
+    factory = java_block(SHEET[SHEET.index(overload) + len(overload):], "public static ExpressiveActionSheet createIconConfirmation(")
     assert "new ExpressiveActionSheet(context, provider, null)" in factory
     assert "sheet.iconResources.getDrawable(icon).mutate()" in factory
     assert "ExpressiveStyle.settingsBadge(4, fill)" in factory
-    assert "sheet.addConfirmationButtons(cancel, confirm, false, action)" in factory
+    assert "sheet.addConfirmationButtons(cancel, confirm, destructive, action)" in factory
     assert "fullWidth = true" in SHEET and "occupyNavigationBar = true" in SHEET
     assert "backgroundPaddingLeft = backgroundPaddingTop = 0" in SHEET
-    pair = java_block(SHEET, "public TextView addConfirmationButtons(")
+    pair = java_block(SHEET, "public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action)")
     assert pair.count("new LinearLayout.LayoutParams(0, -1, 1f)") == 2
-    assert "confirmationButton(cancel, 0, null)" in pair
+    assert "confirmationButton(cancel, 0, cancelAction)" in pair
+    assert "return addConfirmationButtons(cancel, confirm, destructive, null, action);" in SHEET
     button = java_block(SHEET, "private TextView confirmationButton(")
     assert "isDismissed() || confirmationHandled" in button
     assert button.index("confirmationHandled = true;") < button.index("action.run()") < button.index("dismiss();")

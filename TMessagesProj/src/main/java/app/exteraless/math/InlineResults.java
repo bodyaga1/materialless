@@ -44,10 +44,16 @@ public final class InlineResults {
     private static final class CachedRates implements InlineOptions.Rates {
         private final int account;
         private final Runnable onUpdated;
+        private final boolean allowRefresh;
 
         CachedRates(int account, Runnable onUpdated) {
+            this(account, onUpdated, true);
+        }
+
+        CachedRates(int account, Runnable onUpdated, boolean allowRefresh) {
             this.account = account;
             this.onUpdated = onUpdated;
+            this.allowRefresh = allowRefresh;
         }
 
         @Override
@@ -64,10 +70,10 @@ public final class InlineResults {
 
         private Double usdPrice(String code) {
             if ("XTR".equals(code)) {
-                float rate = MessagesController.getInstance(account).starsUsdSellRate1000;
+                float rate = (float) MessagesController.getInstance(account).config.starsUsdSellRate1000.get();
                 return rate > 0 ? rate / 100000d : null;
             }
-            requestRates(onUpdated);
+            if (allowRefresh) requestRates(onUpdated);
             ExchangeRates.State state = ExchangeRates.getCached();
             BigDecimal price = state == null ? null : state.getUsdRate(rateCode(code));
             return price == null ? null : price.doubleValue();
@@ -120,6 +126,13 @@ public final class InlineResults {
     private static boolean cyrillicLabels() {
         Locale locale = LocaleController.getInstance().getCurrentLocale();
         return locale != null && CYRILLIC_LANGUAGES.contains(locale.getLanguage());
+    }
+
+    /** Detection, rendering and local conversions in messages never start network requests. */
+    static InlineOptions highlightOptions(int account, char decimalSeparator) {
+        InlineOptions options = options(account, decimalSeparator, null, false);
+        if (options.rates != null) options.rates = new CachedRates(account, null, false);
+        return options;
     }
 
     public static InlineOptions options(char decimalSeparator, Runnable onRatesUpdated) {

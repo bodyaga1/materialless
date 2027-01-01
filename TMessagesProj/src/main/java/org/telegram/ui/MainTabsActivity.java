@@ -132,6 +132,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private static final int INDEX_CALLS = 3;
     private static final int INDEX_PROFILE = 4;
     private static final int INDEX_FEED = 5;
+    private static final int INDEX_NEWS = 6;
+
+    private boolean lastHasContactsOrFeedTab;
+    private boolean lastOfficialNewsTabEnabled;
 
     private java.util.List<String> dockPagerKeys() {
         ArrayList<String> keys = new ArrayList<>();
@@ -167,18 +171,29 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private int indexToPosition(int index, java.util.List<String> dockPages) {
-        if (dockPages != null) return dockPages.indexOf(DOCK_KEYS[index]);
+        if (index == INDEX_NEWS && !isOfficialNewsTabEnabled() || index == INDEX_FEED && !isLocalFeedTabEnabled()) return -1;
+        if (dockPages != null) return index >= 0 && index < DOCK_KEYS.length ? dockPages.indexOf(DOCK_KEYS[index]) : -1;
         if (index == INDEX_CHATS) {
             return MainTabsHelper.getChatsPosition();
+        } else if (index == INDEX_NEWS) {
+            return isOfficialNewsTabEnabled() ? MainTabsHelper.getContactsPosition() : -1;
         } else if (index == INDEX_CONTACTS) {
             return MainTabsHelper.isContactsTabHidden() || isFeedTabEnabled() ? -1 : MainTabsHelper.getContactsPosition();
         } else if (index == INDEX_FEED) {
-            return isFeedTabEnabled() ? MainTabsHelper.getContactsPosition() : -1;
+            return isLocalFeedTabEnabled() ? MainTabsHelper.getContactsPosition() : -1;
         } else if (index == INDEX_PROFILE) {
             return MainTabsHelper.getProfilePosition();
         } else {
             return MainTabsHelper.getCallsOrSettingsPosition();
         }
+    }
+
+    private boolean isOfficialNewsTabEnabled() {
+        return AppearanceConfig.showFeedTab() && getMessagesController().newsFeedAllowed();
+    }
+
+    private boolean isLocalFeedTabEnabled() {
+        return AppearanceConfig.showFeedTab() && !isOfficialNewsTabEnabled();
     }
 
     private boolean isFeedTabEnabled() {
@@ -429,8 +444,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (tabsView == null || tabs[INDEX_CONTACTS] == null) {
             return;
         }
+        if (isFeedTabEnabled()) {
+            tabs[INDEX_CONTACTS].setCounter(null, true, false);
+            return;
+        }
         final boolean hasPermission = ContactsController.hasContactsPermission();
-        if (hasPermission) {
+        if (hasPermission && !MessagesController.getGlobalNotificationsSettings().getBoolean("askAboutContacts2", false)) {
             MessagesController.getGlobalNotificationsSettings().edit().putBoolean("askAboutContacts2", true).apply();
         }
         if (UserConfig.getInstance(currentAccount).syncContacts && !hasPermission && MessagesController.getGlobalNotificationsSettings().getBoolean("askAboutContacts2", true)) {
@@ -462,13 +481,17 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         // отступов и без ограничения ширины
         MainTabsUiHelper.applyTabsLayoutStyle(tabsView, dp(328 + DialogsActivity.MAIN_TABS_MARGIN * 2));
 
-        tabs = new GlassTabView[6];
+        lastHasContactsOrFeedTab = hasContactsOrFeedTab();
+        lastOfficialNewsTabEnabled = isOfficialNewsTabEnabled();
+
+        tabs = new GlassTabView[INDEX_NEWS + 1];
         tabs[INDEX_CHATS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CHATS, R.string.MainTabsChats);
         tabs[INDEX_CONTACTS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CONTACTS, R.string.MainTabsContacts);
         tabs[INDEX_SETTINGS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.SETTINGS, R.string.Settings);
         tabs[INDEX_CALLS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.CALLS, R.string.MainTabsCalls);
         tabs[INDEX_PROFILE] = GlassTabView.createAvatar(context, resourceProvider, currentAccount, R.string.MainTabsProfile);
         tabs[INDEX_FEED] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.FEED, R.string.Feed);
+        tabs[INDEX_NEWS] = GlassTabView.createMainTab(context, resourceProvider, GlassTabView.TabAnimation.NEWS, R.string.NewsTitle);
         tabs[INDEX_CHATS].setOnLongClickListener(this::openFoldersSelector);
         tabs[INDEX_CONTACTS].setOnLongClickListener(this::openContactsSelector);
         tabs[INDEX_CALLS].setOnLongClickListener(this::openCallsSelector);
@@ -478,13 +501,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
 
         tabsView.addTabToIgnoreClick(tabs[INDEX_CHATS]);
+        tabsView.addTabToIgnoreClick(tabs[INDEX_NEWS]);
         tabsView.addTabToIgnoreClick(tabs[INDEX_CONTACTS]);
         tabsView.addTabToIgnoreClick(tabs[INDEX_SETTINGS]);
         tabsView.addTabToIgnoreClick(tabs[INDEX_PROFILE]);
         tabsView.addTabToIgnoreClick(tabs[INDEX_CALLS]);
         tabsView.addTabToIgnoreClick(tabs[INDEX_FEED]);
 
-        final int[] displayOrder = {INDEX_CHATS, INDEX_FEED, INDEX_CONTACTS, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
+        final int[] displayOrder = {INDEX_CHATS, INDEX_NEWS, INDEX_FEED, INDEX_CONTACTS, INDEX_SETTINGS, INDEX_CALLS, INDEX_PROFILE};
         for (int index : displayOrder) {
             final GlassTabView view = tabs[index];
             final int tabIndex = index;
@@ -493,8 +517,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 if (viewPager.isManualScrolling() || viewPager.isTouch()) {
                     return;
                 }
-                if (tabIndex == INDEX_FEED && isFeedTabEnabled() && AndroidUtilities.isTablet()) {
+                if (tabIndex == INDEX_FEED && isLocalFeedTabEnabled() && AndroidUtilities.isTablet()) {
                     FeedActivity.presentFeed(this);
+                    return;
+                }
+                if (tabIndex == INDEX_NEWS && isOfficialNewsTabEnabled() && AndroidUtilities.isTablet()) {
+                    presentFragment(new NewsActivity());
                     return;
                 }
                 final int position = indexToPosition(tabIndex);
@@ -616,10 +644,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             dockView.onStockChanged();
         }
 
-        if (tabs[INDEX_FEED] == null || !isFeedTabEnabled()) {
+        if (tabs[INDEX_FEED] == null || !isLocalFeedTabEnabled()) {
+            if (tabs[INDEX_FEED] != null) {
+                tabs[INDEX_FEED].setCounter(null, false, animated);
+            }
             return;
         }
-        final int feedUnreadCount = FeedController.getInstance(currentAccount).getUnreadCount();
+        final int feedUnreadCount = AppearanceConfig.showFeedUnreadCounter()
+                ? FeedController.getInstance(currentAccount).getUnreadCount() : 0;
         tabs[INDEX_FEED].setCounter(feedUnreadCount > 0 ? LocaleController.formatNumber(feedUnreadCount, ',') : null, false, animated);
     }
 
@@ -653,9 +685,39 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         o.add(R.drawable.msg_archive_hide, getString(R.string.HideFeedTab), () -> {
             AppearanceConfig.showFeedTab.setConfigBool(false);
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.feedTabVisibleToggled);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload);
+        });
+        o.add(R.drawable.tabs_news_24, getString(R.string.FeedSwitchToTelegramNews), () -> {
+            AppearanceConfig.feedSource.setConfigInt(AppearanceConfig.FEED_SOURCE_TELEGRAM);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.feedTabVisibleToggled);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload);
         });
         o.add(R.drawable.msg_markread, getString(R.string.FeedMarkAllRead), this::markFeedAsRead);
         o.add(R.drawable.msg_settings, getString(R.string.FeedSettings), () -> presentFragment(new FeedChannelsActivity()));
+        o.setBlur(true);
+        o.translate(0, -dp(4));
+        o.setGravity(Gravity.LEFT);
+        final android.graphics.drawable.Drawable bg = MainTabsUiHelper.createMainTabsScrimBackground(resourceProvider, false);
+        o.setScrimViewBackground(bg);
+        o.show();
+        return true;
+    }
+
+    public boolean openNewsMenu(View anchor) {
+        if (getContext() == null || getParentActivity() == null) return false;
+        final ItemOptions o = ItemOptions.makeOptions(this, anchor);
+        o.add(R.drawable.news_customize, getString(R.string.FeedNewsSettings), () -> openNewsSettings(anchor));
+        o.add(R.drawable.ic_feed, getString(R.string.FeedSwitchToLocal), () -> {
+            AppearanceConfig.feedSource.setConfigInt(AppearanceConfig.FEED_SOURCE_LOCAL);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.feedTabVisibleToggled);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload);
+        });
+        o.add(R.drawable.msg_settings, getString(R.string.FeedSettings), () -> presentFragment(new FeedChannelsActivity()));
+        o.add(R.drawable.msg_archive_hide, getString(R.string.HideFeedTab), () -> {
+            AppearanceConfig.showFeedTab.setConfigBool(false);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.feedTabVisibleToggled);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload);
+        });
         o.setBlur(true);
         o.translate(0, -dp(4));
         o.setGravity(Gravity.LEFT);
@@ -673,6 +735,22 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             FeedController.getInstance(currentAccount).markAllRead();
         }
         checkUnreadCount(true);
+    }
+
+    public boolean openNewsSettings(View anchor) {
+        if (getContext() == null || getParentActivity() == null || !getMessagesController().newsFeedAllowed()) return false;
+        if (!NekoConfig.disableVibration.Bool()) {
+            anchor.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        }
+        for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
+            final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
+            if (fragment instanceof NewsActivity) {
+                ((NewsActivity) fragment).openNewsSettings();
+                return true;
+            }
+        }
+        presentFragment(new NewsSettingsActivity(null));
+        return true;
     }
 
     public boolean openCallsSelector(View anchor) {
@@ -1188,7 +1266,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     args.putBoolean("needFinishFragment", false);
                     return prepareTabFragment(new ContactsActivity(args));
                 case "feed":
-                    return prepareTabFragment(new FeedActivity(args));
+                    return isOfficialNewsTabEnabled() ? prepareTabFragment(new NewsActivity()) : prepareTabFragment(new FeedActivity(args));
                 case "settings":
                     return prepareTabFragment(new SettingsActivity(args));
                 case "calls":
@@ -1204,7 +1282,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                     return prepareTabFragment(dialogsActivity);
             }
         }
-        if (isFeedTabEnabled() && position == getPositionContacts()) {
+        if (isOfficialNewsTabEnabled() && position == getPositionContacts()) {
+            return prepareTabFragment(new NewsActivity());
+        } else if (isLocalFeedTabEnabled() && position == getPositionContacts()) {
             Bundle args = new Bundle();
             args.putBoolean("hasMainTabs", true);
             return prepareTabFragment(new FeedActivity(args));
@@ -1239,6 +1319,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return prepareTabFragment(new ProfileActivity(args));
         }
         return null;
+    }
+
+    public void setTabsVisibleByTab(boolean visible) {
+        animatorTabsVisible.setValue(visible, true);
     }
 
     public DialogsActivity getDialogsActivity() {
@@ -1458,8 +1542,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.notificationsCountUpdated || id == NotificationCenter.updateInterfaces) {
+        if (id == NotificationCenter.notificationsCountUpdated) {
             checkUnreadCount(fragmentView != null && fragmentView.isAttachedToWindow());
+        } else if (id == NotificationCenter.updateInterfaces) {
+            final int mask = args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : 0;
+            if ((mask & (MessagesController.UPDATE_MASK_READ_DIALOG_MESSAGE | MessagesController.UPDATE_MASK_NEW_MESSAGE)) != 0) {
+                checkUnreadCount(fragmentView != null && fragmentView.isAttachedToWindow());
+            }
         } else if (id == NotificationCenter.appUpdateLoading) {
             if (updateLayout != null) {
                 updateLayout.updateFileProgress(null);
@@ -1507,6 +1596,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
         } else if (id == NotificationCenter.feedTabVisibleToggled) {
             rebuildContactsSlot();
+        } else if (id == NotificationCenter.appConfigUpdated || id == NotificationCenter.currentUserPremiumStatusChanged) {
+            if (isOfficialNewsTabEnabled() != lastOfficialNewsTabEnabled) {
+                rebuildContactsSlot();
+            }
         } else if (id == NotificationCenter.contactsPermissionBadgeCheck) {
             checkContactsTabBadge();
         }
@@ -1525,6 +1618,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.callTabsVisibleToggled)
             .add(NotificationCenter.feedTabVisibleToggled)
+            .add(NotificationCenter.appConfigUpdated)
+            .add(NotificationCenter.currentUserPremiumStatusChanged)
             .add(NotificationCenter.mainUserInfoChanged)
             .add(NotificationCenter.contactsPermissionBadgeCheck)
             .addGlobal(NotificationCenter.appUpdateAvailable)
@@ -1687,22 +1782,34 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             dockView.onStockChanged();
         }
         if (tabsView != null) {
-            final boolean feedTabVisible = isFeedTabEnabled();
-            tabsView.setViewVisible(tabs[INDEX_FEED], feedTabVisible, animated);
-            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !feedTabVisible && !MainTabsHelper.isContactsTabHidden(), animated);
+            final boolean newsTabVisible = isOfficialNewsTabEnabled();
+            final boolean localFeedVisible = isLocalFeedTabEnabled();
+            tabsView.setViewVisible(tabs[INDEX_NEWS], newsTabVisible, animated);
+            tabsView.setViewVisible(tabs[INDEX_FEED], localFeedVisible, animated);
+            tabsView.setViewVisible(tabs[INDEX_CONTACTS], !newsTabVisible && !localFeedVisible && !MainTabsHelper.isContactsTabHidden(), animated);
         }
     }
 
     private void rebuildContactsSlot() {
         checkUi_contactsOrFeedTabVisible(true);
+        checkContactsTabBadge();
         checkUnreadCount(false);
+        final boolean hadSlot = lastHasContactsOrFeedTab;
+        final boolean hasSlot = hasContactsOrFeedTab();
+        final boolean prevOfficialNews = lastOfficialNewsTabEnabled;
+        final boolean nextOfficialNews = isOfficialNewsTabEnabled();
+        lastHasContactsOrFeedTab = hasSlot;
+        lastOfficialNewsTabEnabled = nextOfficialNews;
+        if (prevOfficialNews != nextOfficialNews) {
+            getMessagesController().sortDialogs(null);
+        }
         if (viewPager == null) {
             return;
         }
         int currentPosition = viewPager.getCurrentPosition();
-        if (!usesDockPager() && MainTabsHelper.isContactsTabHidden()) {
+        if (!usesDockPager() && hadSlot != hasSlot) {
             final int contactsPosition = getPositionContacts();
-            if (isFeedTabEnabled()) {
+            if (hasSlot) {
                 if (currentPosition >= contactsPosition) {
                     currentPosition++;
                 }
@@ -1961,6 +2068,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (index == INDEX_CONTACTS) {
             return openContactsSelector(button);
         }
+        if (index == INDEX_NEWS) {
+            return openNewsMenu(button);
+        }
         if (index == INDEX_FEED) {
             return openFeedSelector(button);
         }
@@ -2039,7 +2149,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     // ---------------------------------------------------------------- Floating Dock
 
-    private static final String[] DOCK_KEYS = new String[6];
+    private static final String[] DOCK_KEYS = new String[INDEX_NEWS + 1];
 
     static {
         DOCK_KEYS[INDEX_CHATS] = "chats";
@@ -2048,9 +2158,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         DOCK_KEYS[INDEX_CALLS] = "calls";
         DOCK_KEYS[INDEX_PROFILE] = "profile";
         DOCK_KEYS[INDEX_FEED] = "feed";
+        DOCK_KEYS[INDEX_NEWS] = "feed";
     }
 
     private int dockIndex(String key) {
+        if ("feed".equals(key) && isOfficialNewsTabEnabled()) return INDEX_NEWS;
         for (int i = 0; i < DOCK_KEYS.length; i++) {
             if (DOCK_KEYS[i].equals(key)) {
                 return i;
@@ -2067,7 +2179,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             case INDEX_CONTACTS:
                 return !isFeedTabEnabled() && !MainTabsHelper.isContactsTabHidden();
             case INDEX_FEED:
-                return isFeedTabEnabled();
+                return isLocalFeedTabEnabled();
+            case INDEX_NEWS:
+                return isOfficialNewsTabEnabled();
             case INDEX_SETTINGS:
                 return !dockCallsVisible;
             case INDEX_CALLS:

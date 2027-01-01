@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="PluginsUnsafeModeInfo">تعمل الإضافات دون أي قيود</string>
+    <string name="PluginsMenuDelete">حذف</string>
+    <string name="PluginsPythonSdkInfo">حزمة SDK مضمّنة في التطبيق، فلا حاجة إلى تنزيل أو تحديث أي شيء.</string>
+    <string name="PluginActivityLogInfo">يعرض ما تطلبه الإضافة وما تستخدمه فعليًا.</string>
+    <string name="PluginLevelIsolatedInfo">قوائمها ونوافذها الحوارية وإعداداتها فقط. لا رسائل ولا ملفات ولا شبكة.</string>
+    <string name="PluginLevelGatedInfo">تمنح الأذونات واحدًا تلو الآخر، والتطبيق يفرضها.</string>
+    <string name="PluginLevelTrustedInfo">يفتح الخطافات، أي إعادة كتابة شيفرة التطبيق. عندها لا يمكن فرض أي شيء مما يلي.</string>
+    <string name="PluginPermissionsLegacyInfo">لم تصرّح الإضافة بأي شيء، لذا تُعرض كل الأذونات التي قد تطلبها.</string>
+    <string name="PluginLevelApply">استخدام هذا المستوى</string>
+    <string name="PluginPermShortMessagesRead">قراءة الرسائل</string>
+    <string name="PluginPermShortMessagesSend">التفاعل مع الرسائل</string>
+    <string name="PluginPermShortNetwork">الوصول إلى الإنترنت</string>
+    <string name="PluginPermShortFiles">التفاعل مع ملفاتك</string>
+    <string name="PluginPermShortIntents">فتح الروابط باسمك</string>
+    <string name="PluginPermShortSettings">تغيير إعدادات التطبيق</string>
+    <string name="PluginPermShortNative">تحميل المكتبات الأصلية</string>
+    <string name="PluginPermShortHooks">الخطافات / إعادة كتابة التطبيق</string>
+</resources>

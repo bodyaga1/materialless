@@ -99,7 +99,7 @@ public class TLRPC {
     public static class Request extends TLObject {
         public InputPeer peer,to_peer;
         public InputChannel channel;
-        public int max_id,max_date;
+        public int max_id,max_date,schedule_date;
         public boolean increment;
         public java.util.ArrayList<Integer> id=new java.util.ArrayList<>();
     }
@@ -161,6 +161,8 @@ public class R {public static class string {
         "xyz/nextalone/nagram/NaConfig.java": """package xyz.nextalone.nagram;
 public class NaConfig {
     public static final NaConfig INSTANCE=new NaConfig();
+    private final tw.nekomimi.nekogram.NekoConfig.Config ghostSchedule=new tw.nekomimi.nekogram.NekoConfig.Config();
+    public tw.nekomimi.nekogram.NekoConfig.Config getGhostScheduledSend(){return ghostSchedule;}
     public tw.nekomimi.nekogram.NekoConfig.Config getAskBeforeOpeningStory(){
         tw.nekomimi.nekogram.NekoConfig.Config c=new tw.nekomimi.nekogram.NekoConfig.Config();c.value=true;return c;
     }
@@ -209,7 +211,7 @@ public class LongSparseArray<T> {
     return destination
 
 
-@pytest.mark.parametrize("scenario", ["read-flag", "selection-flag", "manual-read", "manual-read-owner",
+@pytest.mark.parametrize("scenario", ["schedule", "read-flag", "selection-flag", "manual-read", "manual-read-owner",
                                       "message-read", "message-read-owner",
                                       "read-after-send", "read-after-send-owner", "offline", "offline-owner"])
 def test_ghost_actions_keep_the_original_account_and_owner(ghost_classes, scenario):

@@ -43,11 +43,14 @@ import java.util.Collections;
 
 public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.NotificationCenterDelegate {
 
-    private final PlayerColors colors;
+    private PlayerColors colors;
     private final int account;
     private final FrameLayout root;
     private final RecyclerListView list;
     private final LinearLayoutManager layoutManager;
+    private final GradientDrawable background = new GradientDrawable();
+    private final GradientDrawable handleBg = new GradientDrawable();
+    private final TextView titleText;
     private final TextView subtitle;
     private final TextView chip;
     private final GradientDrawable chipBg = new GradientDrawable();
@@ -69,9 +72,8 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
         account = playing != null ? playing.currentAccount : currentAccount;
         currentAccount = account;
 
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(colors.surfaceLow);
-        bg.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
+        background.setColor(colors.surfaceLow);
+        background.setCornerRadii(new float[]{dp(28), dp(28), dp(28), dp(28), 0, 0, 0, 0});
         root = new FrameLayout(context) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -93,11 +95,10 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
                 return result;
             }
         };
-        root.setBackground(bg);
+        root.setBackground(background);
         containerView = root;
 
         View handle = new View(context);
-        GradientDrawable handleBg = new GradientDrawable();
         handleBg.setCornerRadius(dp(2));
         handleBg.setColor(ColorUtils.setAlphaComponent(colors.onSurfaceVariant, 0x73));
         handle.setBackground(handleBg);
@@ -109,12 +110,12 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
         header.setPadding(dp(24), 0, dp(24), 0);
         LinearLayout titles = new LinearLayout(context);
         titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = new TextView(context);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
-        title.setTypeface(AndroidUtilities.bold());
-        title.setTextColor(colors.onSurface);
-        title.setText(getString(R.string.OEPlayerQueue));
-        titles.addView(title, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
+        titleText = new TextView(context);
+        titleText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 22);
+        titleText.setTypeface(AndroidUtilities.bold());
+        titleText.setTextColor(colors.onSurface);
+        titleText.setText(getString(R.string.OEPlayerQueue));
+        titles.addView(titleText, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
         subtitle = new TextView(context);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         subtitle.setTextColor(colors.onSurfaceVariant);
@@ -271,11 +272,37 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
     @Override
     public void dismiss() {
         super.dismiss();
+        removeObservers();
+    }
+
+    @Override
+    public void dismissInternal() {
+        removeObservers();
+        super.dismissInternal();
+    }
+
+    private void removeObservers() {
         NotificationCenter nc = NotificationCenter.getInstance(account);
         PlayerArt.observePlayback(this, false);
         nc.removeObserver(this, NotificationCenter.messagePlayingDidReset);
         nc.removeObserver(this, NotificationCenter.moreMusicDidLoad);
         nc.removeObserver(this, NotificationCenter.musicDidLoad);
+    }
+
+    public void setColors(PlayerColors c) {
+        colors = c;
+        background.setColor(c.surfaceLow);
+        handleBg.setColor(ColorUtils.setAlphaComponent(c.onSurfaceVariant, 0x73));
+        titleText.setTextColor(c.onSurface);
+        subtitle.setTextColor(c.onSurfaceVariant);
+        updateChip();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (child instanceof Row) {
+                ((Row) child).updateColors();
+            }
+        }
+        AndroidUtilities.setLightNavigationBar(this, ColorUtils.calculateLuminance(c.surfaceLow) > 0.5);
     }
 
     @Override
@@ -452,9 +479,11 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
         private final TextView duration;
         private final Equalizer equalizer;
         private final View handle;
+        private final PlayerIcon handleIcon = PlayerIcon.stroke(PlayerIcon.DRAG, 22);
         private final GradientDrawable bg = new GradientDrawable();
         private MessageObject message;
         private boolean draggingRow;
+        private boolean isCurrent;
 
         Row(Context context) {
             super(context);
@@ -487,7 +516,6 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
             equalizer = new Equalizer(context);
             addView(equalizer, LayoutHelper.createFrame(22, 20, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 36, 0));
             handle = new View(context);
-            PlayerIcon handleIcon = PlayerIcon.stroke(PlayerIcon.DRAG, 22);
             handleIcon.setColor(colors.onSurfaceVariant);
             handle.setBackground(handleIcon);
             handle.setContentDescription(getString(R.string.OEPlayerDragToReorder));
@@ -535,15 +563,30 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
             updateState();
         }
 
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            updateColors();
+        }
+
         void updateState() {
             boolean current = message != null && message == currentItem();
-            bg.setColor(current ? colors.secondaryContainer : draggingRow ? colors.surfaceHigh : 0);
+            isCurrent = current;
             handle.setVisibility(SharedConfig.shuffleMusic ? INVISIBLE : VISIBLE);
-            title.setTextColor(current ? colors.onSecondaryContainer : colors.onSurface);
-            artist.setTextColor(current ? colors.onSecondaryContainer : colors.onSurfaceVariant);
             duration.setVisibility(current ? GONE : VISIBLE);
             equalizer.setVisibility(current ? VISIBLE : GONE);
             equalizer.setPlaying(current && !MediaController.getInstance().isMessagePaused());
+            updateColors();
+        }
+
+        void updateColors() {
+            bg.setColor(isCurrent ? colors.secondaryContainer : draggingRow ? colors.surfaceHigh : 0);
+            title.setTextColor(isCurrent ? colors.onSecondaryContainer : colors.onSurface);
+            artist.setTextColor(isCurrent ? colors.onSecondaryContainer : colors.onSurfaceVariant);
+            cover.setColors(colors.primaryContainer, colors.onPrimaryContainer);
+            duration.setTextColor(colors.onSurfaceVariant);
+            handleIcon.setColor(colors.onSurfaceVariant);
+            equalizer.setColor(colors.primary);
         }
     }
 
@@ -558,6 +601,13 @@ public class PlayerQueueSheet extends BottomSheet implements NotificationCenter.
         Equalizer(Context context) {
             super(context);
             paint.setColor(colors.primary);
+        }
+
+        void setColor(int color) {
+            if (paint.getColor() != color) {
+                paint.setColor(color);
+                invalidate();
+            }
         }
 
         void setPlaying(boolean value) {

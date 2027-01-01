@@ -323,6 +323,27 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
         return false;
     }
 
+    public static void warmUpHooks(Context context) {
+        PluginSinkGate.seedThreadOrigin();
+        final SharedPreferences prefs = context.getSharedPreferences(PluginsConstants.PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(PluginsConstants.KEY_ENGINE_ENABLED, false) || prefs.getBoolean(PluginsConstants.KEY_SAFE_MODE, false)) {
+            return;
+        }
+        if (hasEnabledPlugin(prefs)) {
+            app.exteraless.plugins.xposed.XposedHooks.ensureReady();
+        }
+    }
+
+    private static boolean hasEnabledPlugin(SharedPreferences preferences) {
+        for (java.util.Map.Entry<String, ?> entry : preferences.getAll().entrySet()) {
+            if (entry.getKey().startsWith(PluginsConstants.KEY_PLUGIN_ENABLED_PREFIX)
+                    && Boolean.TRUE.equals(entry.getValue())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public PluginsWatchdog getWatchdog() {
         return watchdog;
     }
@@ -376,7 +397,7 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
      * A replacement may temporarily rewrite the enabled preference; its
      * independent, durable forced-disable marker still closes this gate. */
     public boolean isPluginRuntimeDispatchAllowed(String id, long epoch) {
-        return id != null && isRuntimeDispatchAllowed(epoch)
+        return id != null && !org.telegram.ui.Wallet.WalletPluginFreeze.isFrozen() && isRuntimeDispatchAllowed(epoch)
                 && epoch >= disableGenerations.getOrDefault(id, 0L)
                 && isPluginRuntimeEnabled(id)
                 && epoch >= disableGenerations.getOrDefault(id, 0L)
@@ -2093,12 +2114,31 @@ public class PluginsController extends com.exteragram.messenger.plugins.PluginsC
     }
 
     public void rescanPlugins(Runnable onDone) {
+        final String caller = PluginSinkGate.callingPlugin();
         PythonPluginsEngine.getInstance().runOnEngine(() -> {
-            rescanPlugins();
-            if (onDone != null) {
-                AndroidUtilities.runOnUIThread(onDone);
+            try {
+                runRescanAsCaller(caller, this::rescanPlugins);
+            } catch (Throwable t) {
+                FileLog.e("PluginsController: rescan failed", t);
+            } finally {
+                if (onDone != null) {
+                    AndroidUtilities.runOnUIThread(() -> runRescanAsCaller(caller, onDone));
+                }
             }
         });
+    }
+
+    private static void runRescanAsCaller(String caller, Runnable work) {
+        if (caller == null) {
+            work.run();
+            return;
+        }
+        String previous = PluginRuntime.enter(caller);
+        try {
+            work.run();
+        } finally {
+            PluginRuntime.exit(previous);
+        }
     }
 
     public enum ReloadResult { RELOADED, DISABLED, MODE_BLOCKED, FAILED, NOT_FOUND }

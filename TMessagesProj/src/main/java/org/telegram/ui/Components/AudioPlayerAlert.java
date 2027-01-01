@@ -35,7 +35,6 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -133,6 +132,7 @@ import xyz.nextalone.nagram.NaConfig;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.player.WavySeekBar;
+import app.exteraless.player.ControlsRow;
 import app.exteraless.settingslist.ExpressiveStyle;
 
 public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.NotificationCenterDelegate, DownloadController.FileDownloadProgressListener {
@@ -180,14 +180,18 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private BackupImageView voiceAvatar;
     private AvatarDrawable voiceAvatarDrawable;
     private MessageObject voiceSeekMessage;
-    private GradientDrawable voicePlaySurface;
-    private ValueAnimator voicePlayShapeAnimator;
-    private float voicePlayRadius = 20f;
+    private static final int VOICE_CARD_RADIUS_DP = 24;
+    private static final int VOICE_CARD_INSET_DP = 12;
+    // Concentric corners keep the top and side gap uniform around the inner card.
+    private static final int VOICE_OUTER_RADIUS_DP = VOICE_CARD_RADIUS_DP + VOICE_CARD_INSET_DP;
+    private static final int VOICE_AVATAR_DP = 42;
+    private static final float VOICE_TRANSPORT_SCALE = .72f;
+    private ControlsRow voiceTransport;
     private Boolean voicePlaying;
     private final Paint voiceSheetPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private int playerHeightDp() {
-        return (expressiveVoicePlayer ? 184 : 179)
+        return (expressiveVoicePlayer ? 204 : 179)
                 + (!isMyList() && !noforwards ? (expressiveVoicePlayer ? 60 : 52) : 0);
     }
     private SimpleTextView timeTextView;
@@ -447,9 +451,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 if (playlist.size() <= 1) {
                     if (expressiveVoicePlayer) {
                         voiceSheetPaint.setColor(getThemedColor(Theme.key_dialogBackground));
-                        rect.set(0, getMeasuredHeight() - playerLayout.getMeasuredHeight() - backgroundPaddingTop,
-                                getMeasuredWidth(), getMeasuredHeight() + dp(28));
-                        canvas.drawRoundRect(rect, dp(28), dp(28), voiceSheetPaint);
+                        rect.set(0, playerLayout.getTop(), getMeasuredWidth(), getMeasuredHeight() + dp(24));
+                        canvas.drawRoundRect(rect, dp(VOICE_OUTER_RADIUS_DP), dp(VOICE_OUTER_RADIUS_DP), voiceSheetPaint);
                     } else {
                         shadowDrawable.setBounds(0, getMeasuredHeight() - playerLayout.getMeasuredHeight() - backgroundPaddingTop, getMeasuredWidth(), getMeasuredHeight());
                         shadowDrawable.draw(canvas);
@@ -1636,16 +1639,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         playerLayout.removeView(seekBarView);
 
         voiceHero = new FrameLayout(context);
-        playerLayout.addView(voiceHero, LayoutHelper.createFrame(-1, 112, Gravity.TOP | Gravity.START, 12, 8, 12, 0));
+        playerLayout.addView(voiceHero, LayoutHelper.createFrame(-1, 112, Gravity.TOP | Gravity.START, VOICE_CARD_INSET_DP, VOICE_CARD_INSET_DP, VOICE_CARD_INSET_DP, 0));
         LinearLayout identity = new LinearLayout(context);
         identity.setGravity(Gravity.CENTER_VERTICAL);
         identity.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         voiceHero.addView(identity, LayoutHelper.createFrame(-1, 48, Gravity.TOP | Gravity.START, 12, 6, 8, 0));
         voiceAvatar = new BackupImageView(context);
-        voiceAvatar.setRoundRadius(dp(22));
+        voiceAvatar.setRoundRadius(dp(VOICE_AVATAR_DP / 2));
         voiceAvatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         voiceAvatarDrawable = new AvatarDrawable();
-        identity.addView(voiceAvatar, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        identity.addView(voiceAvatar, new LinearLayout.LayoutParams(dp(VOICE_AVATAR_DP), dp(VOICE_AVATAR_DP)));
 
         LinearLayout labels = new LinearLayout(context);
         labels.setOrientation(LinearLayout.VERTICAL);
@@ -1672,7 +1675,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         playback.setGravity(Gravity.CENTER_VERTICAL);
         playback.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         voiceHero.addView(playback, LayoutHelper.createFrame(-1, 52, Gravity.TOP | Gravity.START, 12, 54, 12, 0));
-        moveVoiceView(playButton, playback, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        moveVoiceView(playbackSpeedButton, playback, new LinearLayout.LayoutParams(dp(VOICE_AVATAR_DP), dp(VOICE_AVATAR_DP)));
+        // The music player offsets are relative to its old header, not this button.
+        playbackSpeedButton.setAdditionalXOffset(0);
+        playbackSpeedButton.setAdditionalYOffset(0);
+        playbackSpeedButton.setSubMenuOpenSide(LocaleController.isRTL ? 2 : 1);
+        playbackSpeedButton.setShowOnTop(true);
+        playbackSpeedButton.setAnchorSizedReveal(true);
+        speedSlider.setRoundRadiusDp(VOICE_AVATAR_DP / 2f);
+        speedSlider.setDrawShadow(false);
+        speedSlider.useExpressiveTrack();
         LinearLayout timeline = new LinearLayout(context);
         timeline.setOrientation(LinearLayout.VERTICAL);
         timeline.setGravity(Gravity.CENTER_VERTICAL);
@@ -1716,15 +1728,23 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         moveVoiceView(timeTextView, times, LayoutHelper.createFrame(-2, -2, Gravity.START | Gravity.CENTER_VERTICAL));
         moveVoiceView(durationTextView, times, LayoutHelper.createFrame(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
 
-        LinearLayout transport = new LinearLayout(context);
-        transport.setGravity(Gravity.CENTER_VERTICAL);
-        transport.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-        playerLayout.addView(transport, LayoutHelper.createFrame(-1, 48, Gravity.TOP | Gravity.START, 12, 128, 12, 0));
-        for (View button : new View[]{backwardButton, playbackSpeedButton, forwardButton}) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1f);
-            if (transport.getChildCount() != 0) lp.setMarginStart(dp(4));
-            moveVoiceView(button, transport, lp);
-        }
+        // The music player owns the actual width/radius springs and play-pause icon transition.
+        // Reuse it at a compact scale; voice notes retain native +/-5-second actions.
+        voiceTransport = new ControlsRow(context);
+        voiceTransport.setVoiceMode();
+        voiceTransport.setStyle(VOICE_TRANSPORT_SCALE, false);
+        voiceTransport.prev.setIcon(null);
+        voiceTransport.prev.setText(backwardButton.getText().toString());
+        voiceTransport.next.setIcon(null);
+        voiceTransport.next.setText(forwardButton.getText().toString());
+        voiceTransport.prev.setContentDescription(backwardButton.getText());
+        voiceTransport.next.setContentDescription(forwardButton.getText());
+        voiceTransport.prev.setOnClickListener(v -> backwardButton.callOnClick());
+        voiceTransport.next.setOnClickListener(v -> forwardButton.callOnClick());
+        voiceTransport.play.setOnClickListener(v -> {
+            if (playButton.isEnabled()) playButton.callOnClick();
+        });
+        playerLayout.addView(voiceTransport, LayoutHelper.createFrame(-1, 64, Gravity.TOP | Gravity.START, 12, 132, 12, 0));
         saveToProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         unsaveFromProfileButton.setLayoutParams(LayoutHelper.createFrame(-1, 48, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 12, 0, 12, 8));
         updateVoiceColors();
@@ -1778,15 +1798,18 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     }
 
     private void updateVoiceColors() {
-        if (voiceHero == null || voiceSeekBar == null) return;
+        if (voiceHero == null || voiceSeekBar == null || voiceTransport == null) return;
         ExpressiveStyle colors = new ExpressiveStyle(resourcesProvider);
         playerLayout.setBackgroundColor(playlist != null && playlist.size() > 1
                 ? getThemedColor(Theme.key_dialogBackground) : Color.TRANSPARENT);
-        voiceHero.setBackground(ExpressiveStyle.shape(colors.surface, 24, 24));
+        voiceHero.setBackground(ExpressiveStyle.shape(colors.surface, VOICE_CARD_RADIUS_DP, VOICE_CARD_RADIUS_DP));
         int tonal = ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
-        for (View control : new View[]{backwardButton, playbackSpeedButton, forwardButton}) {
-            control.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(tonal, 18, 18), colors.text));
-        }
+        voiceTransport.prev.setColors(tonal, colors.text, tonal, colors.text);
+        voiceTransport.next.setColors(tonal, colors.text, tonal, colors.text);
+        int playInk = ExpressiveStyle.ink(colors.primary);
+        voiceTransport.play.setColors(colors.primary, playInk, colors.primary, playInk);
+        playbackSpeedButton.setBackground(ExpressiveStyle.ripple(
+                ExpressiveStyle.shape(tonal, VOICE_AVATAR_DP / 2, VOICE_AVATAR_DP / 2), colors.text));
         backwardButton.setTextColor(colors.text);
         forwardButton.setTextColor(colors.text);
         speedIcon.setColor(equals(MediaController.getInstance().getPlaybackSpeed(true), 1f) ? colors.text : colors.primary);
@@ -1797,32 +1820,20 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         timeTextView.setTextColor(colors.secondary);
         durationTextView.setTextColor(colors.secondary);
         voiceSeekBar.setColors(colors.primary, ExpressiveStyle.mix(colors.surface, colors.text, .27f));
-        voicePlaySurface = ExpressiveStyle.shape(colors.primary, Math.round(voicePlayRadius), Math.round(voicePlayRadius));
-        playButton.setBackground(ExpressiveStyle.ripple(voicePlaySurface, ExpressiveStyle.ink(colors.primary)));
-        playButton.setColorFilter(ExpressiveStyle.ink(colors.primary));
     }
 
     private void updateVoicePlaying(boolean playing) {
-        if (voiceSeekBar == null) return;
-        voiceSeekBar.setPlaying(playing);
-        if (voicePlaying != null && voicePlaying == playing) return;
-        boolean first = voicePlaying == null;
-        voicePlaying = playing;
-        if (voicePlayShapeAnimator != null) voicePlayShapeAnimator.cancel();
-        float target = playing ? 18f : 26f;
-        if (first || !MaterialMotion.enabled()) {
-            voicePlayRadius = target;
-            if (voicePlaySurface != null) voicePlaySurface.setCornerRadius(dp(target));
-            return;
+        if (voiceSeekBar != null) voiceSeekBar.setPlaying(playing);
+        if (voiceTransport != null) {
+            voiceTransport.play.setEnabled(playButton.isEnabled());
+            voiceTransport.play.setAlpha(playButton.isEnabled() ? 1f : .5f);
+            voiceTransport.play.setContentDescription(LocaleController.getString(
+                    playing ? R.string.AccActionPause : R.string.AccActionPlay));
+            if (voicePlaying == null || voicePlaying != playing) {
+                voiceTransport.setPlaying(playing, voicePlaying != null);
+                voicePlaying = playing;
+            }
         }
-        voicePlayShapeAnimator = ValueAnimator.ofFloat(voicePlayRadius, target);
-        voicePlayShapeAnimator.setDuration(220);
-        voicePlayShapeAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        voicePlayShapeAnimator.addUpdateListener(a -> {
-            voicePlayRadius = (float) a.getAnimatedValue();
-            if (voicePlaySurface != null) voicePlaySurface.setCornerRadius(dp(voicePlayRadius));
-        });
-        voicePlayShapeAnimator.start();
     }
 
     @Override
@@ -2022,7 +2033,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (speedIcon != null) {
                 speedIcon.setColor(color);
             }
-            playbackSpeedButton.setBackground(Theme.createSelectorDrawable(color & 0x19ffffff, 1, dp(14)));
+            if (!expressiveVoicePlayer) playbackSpeedButton.setBackground(Theme.createSelectorDrawable(color & 0x19ffffff, 1, dp(14)));
         }
         if (castItem != null) {
             castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));
@@ -2303,7 +2314,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     @Override
     protected boolean canDismissWithSwipe() {
-        return false;
+        return expressiveVoicePlayer;
     }
 
     private void updateLayout() {
@@ -2419,7 +2430,12 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (voiceSeekBar != null) {
             voiceSeekBar.setEnabled(false);
             voiceSeekBar.setFrozen(true);
-            if (voicePlayShapeAnimator != null) voicePlayShapeAnimator.cancel();
+            playbackSpeedButton.closeSubMenu(false);
+            if (voiceTransport != null) {
+                voiceTransport.play.setEnabled(false);
+                voiceTransport.prev.setEnabled(false);
+                voiceTransport.next.setEnabled(false);
+            }
         }
         super.dismiss();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset);
@@ -2618,6 +2634,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 voiceSeekBar.setEnabled(true);
             }
             playButton.setEnabled(true);
+        }
+        if (voiceTransport != null) {
+            updateVoicePlaying(playButton.isEnabled() && !MediaController.getInstance().isMessagePaused());
         }
     }
 

@@ -97,7 +97,7 @@ def test_deleted_dialog_restore_tracks_the_owner_of_a_reused_account_slot(tmp_pa
         pytest.skip("JDK required")
     source = (JAVA / "com/radolyn/ayugram/messages/AyuDeletedDialogs.java").read_text(encoding="utf-8")
     state = source[source.index("    private static final "):source.index("    private AyuDeletedDialogs()")]
-    restore = source[source.index("    public static void restore("):source.index("    private static TLRPC.Message loadLastMessage(")]
+    restore = source[source.index("    public static void onDialogEmptied("):source.index("    private static TLRPC.Message loadLastMessage(")]
     start = source.index("    private static boolean apply(")
     guard = source[source.index("{", start) + 1:source.index("        final MessagesController controller", start)]
     harness = (ROOT / "tests/ayu/DeletedDialogsLifecycleTest.java").read_text(encoding="utf-8")
@@ -133,3 +133,22 @@ public void put(long key,T value){data.put(key,value);}public void remove(long k
                     str(JAVA / "com/radolyn/ayugram/utils/AyuStateVariable.java"),
                     str(ROOT / "tests/ayu/DeletionPermissionTest.java")], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "DeletionPermissionTest"], check=True)
+
+
+def test_queued_history_uses_the_captured_login_for_the_entire_io_job(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    from java_source import java_block
+    pref=(JAVA/"com/radolyn/ayugram/messages/AyuSavePreferences.java").read_text()
+    user=(JAVA/"org/telegram/messenger/UserConfig.java").read_text()
+    history=(JAVA/"com/radolyn/ayugram/messages/AyuMessagesController.java").read_text()
+    prefs=pref[pref.index("    private final TLRPC.Message message;"):pref.index("    public AyuSavePreferences(TLRPC.Message msg, int accountId) {")]
+    prefs+="\n".join(java_block(pref,key) for key in ("public int getAccountId()", "public long getUserId()", "public boolean isCurrentOwner()", "public long getDialogId()", "public long getTopicId()", "public int getMessageId()", "public TLRPC.Message getMessage()"))
+    owner="\n".join(java_block(user,key) for key in ("public static final class AccountSession", "public AccountSession getAccountSession()", "public boolean matchesAccountSession("))
+    methods="\n".join(java_block(history,key) for key in ("private void onMessagesDeletedInner(", "private void onMessageDeletedInner(", "private void insertDeletedMessage("))
+    harness=(ROOT/"tests/ayu/HistoryQueuedOwnerTest.java").read_text()
+    path=tmp_path/"HistoryQueuedOwnerTest.java"
+    path.write_text(harness.replace("// OWNER_METHODS",owner).replace("// SNAPSHOT",prefs).replace("// HISTORY_METHODS",methods))
+    subprocess.run(["javac","-encoding","UTF-8","-d",str(tmp_path),str(path)],check=True)
+    for scenario in ("stale", "after-read", "after-map", "fresh"):
+        subprocess.run(["java","-cp",str(tmp_path),"HistoryQueuedOwnerTest",scenario],check=True)

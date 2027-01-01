@@ -77,10 +77,22 @@ public class EtgRemapUiFixture extends LocalRestoreWorkerFixture {
             if(async){EtgBackupUi.confirmImportAsync(fragment,f);drain();read();}
             else {
                 boolean claimed=EtgBackupUi.confirmImport(fragment,f);drain();
-                require(claimed==mixed,"raw legacy confirmImport returns false for unsupported-only and true for mixed representable values");
+                require(claimed,"legacy File route accepted asynchronous inspection, not proof of support");
+                read();
             }
             if(mixed){consent(2);assertMixed(name);}else emptyOutcome();
         }finally{Files.deleteIfExists(f.toPath());}
+    }
+    static void decoded(String name, int index, boolean mixed) {
+        initialize();
+        com.google.gson.JsonObject document = com.google.gson.JsonParser.parseString(
+                mixed ? mixed(name, index) : unsupported(name, index)).getAsJsonObject();
+        boolean accepted = EtgBackupUi.confirmImport(fragment, document);
+        require(accepted == mixed, "predecoded preview rejects documents without settings before consent");
+        document.remove("exteraconfig");
+        drain();
+        if (mixed) { read(); consent(2); assertMixed(name); }
+        else { require(FakeWorker.pending.isEmpty(),"unsupported decoded input scheduled an apply"); emptyOutcome(); }
     }
     static void bothUnsupported(){
         initialize();selectUri(document(key(INNER,3)+","+key(OUTER,4)));read();emptyOutcome();
@@ -98,6 +110,8 @@ public class EtgRemapUiFixture extends LocalRestoreWorkerFixture {
             case "mixed":asyncMixed(name,index);break;
             case "legacy":legacy(name,index,false,new File(args[1]),false);break;
             case "legacymixed":legacy(name,index,true,new File(args[1]),false);break;
+            case "json":decoded(name,index,false);break;
+            case "jsonmixed":decoded(name,index,true);break;
             case "file":legacy(name,index,false,new File(args[1]),true);break;
             case "filemixed":legacy(name,index,true,new File(args[1]),true);break;
             default:throw new AssertionError(kind);

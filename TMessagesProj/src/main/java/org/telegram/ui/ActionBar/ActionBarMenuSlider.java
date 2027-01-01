@@ -48,8 +48,11 @@ import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Components.AnimatedTextView;
 import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.FloatSeekBarAccessibilityDelegate;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.SeekBarAccessibilityDelegate;
+import org.telegram.ui.Components.SeekBarView;
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.settingslist.ExpressiveStyle;
 import org.telegram.ui.Components.SpeedIconDrawable;
 
 public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable {
@@ -160,6 +163,49 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
     }
 
     private ValueAnimator valueAnimator;
+    private SeekBarView expressiveTrack;
+    private boolean expressiveTrackPendingFinal;
+
+    /** Keep the existing range/commit callback; use the same MD3 slider as other materialless screens. */
+    public void useExpressiveTrack() {
+        if (expressiveTrack != null) return;
+        setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
+        expressiveTrack = new SeekBarView(getContext(), resourcesProvider);
+        expressiveTrack.setSliderStyleOverride(SeekBarView.SLIDER_STYLE_MD3);
+        expressiveTrack.setReportChanges(true);
+        // The outer SpeedSlider retains its speed-range accessibility delegate.
+        expressiveTrack.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        expressiveTrack.setDelegate(new SeekBarView.SeekBarViewDelegate() {
+            @Override
+            public void onSeekBarDrag(boolean stop, float progress) {
+                expressiveTrackPendingFinal = !stop;
+                updateValue(progress, stop);
+            }
+
+            @Override
+            public void onSeekBarPressed(boolean pressed) {
+                if (!pressed && expressiveTrackPendingFinal) {
+                    expressiveTrackPendingFinal = false;
+                    updateValue(expressiveTrack.getProgress(), true);
+                }
+            }
+        });
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
+        lp.setMarginStart(dp(48));
+        lp.setMarginEnd(dp(4));
+        addView(expressiveTrack, lp);
+        expressiveTrack.setProgress(value);
+        updateExpressiveTrackColors();
+    }
+
+    protected final boolean expressiveTrackEnabled() { return expressiveTrack != null; }
+
+    private void updateExpressiveTrackColors() {
+        if (expressiveTrack == null) return;
+        ExpressiveStyle colors = ExpressiveStyle.dialog(resourcesProvider);
+        expressiveTrack.setColors(ExpressiveStyle.mix(colors.surface, colors.text, .27f), colors.primary);
+        leftTextDrawable.setTextColor(colors.text);
+    }
 
     public void setValue(float value, boolean animated) {
         if (valueAnimator != null) {
@@ -169,7 +215,13 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
 
         value = MathUtils.clamp(value, 0, 1);
 
-        if (!animated) {
+        if (expressiveTrack != null) {
+            this.value = value;
+            if (!expressiveTrack.isDragging()) {
+                expressiveTrack.setProgress(value, animated && MaterialMotion.enabled());
+            }
+            invalidate();
+        } else if (!animated) {
             this.value = value;
             invalidate();
         } else {
@@ -195,12 +247,12 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
         String stringValue = getLeftStringValue(value);
         if (stringValue != null && !TextUtils.equals(leftTextDrawable.getText(), stringValue)) {
             leftTextDrawable.cancelAnimation();
-            leftTextDrawable.setText(stringValue, true);
+            leftTextDrawable.setText(stringValue, expressiveTrack == null || MaterialMotion.enabled());
         }
         stringValue = getRightStringValue(value);
         if (stringValue != null && !TextUtils.equals(rightTextDrawable.getText(), stringValue)) {
             rightTextDrawable.cancelAnimation();
-            rightTextDrawable.setText(stringValue, true);
+            rightTextDrawable.setText(stringValue, expressiveTrack == null || MaterialMotion.enabled());
         }
         fillPaint.setColor(getColorValue(value));;
     }
@@ -210,6 +262,7 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
         backgroundDark = AndroidUtilities.computePerceivedBrightness(backgroundPaint.getColor()) <= 0.721f;
         leftTextDrawable.setTextColor(backgroundDark ? 0xffffffff : 0xff000000);
         rightTextDrawable.setTextColor(backgroundDark ? 0xffffffff : 0xff000000);
+        updateExpressiveTrackColors();
     }
 
     private int themeBackgroundColor;
@@ -237,6 +290,7 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
             if (fillPaint != null) {
                 fillPaint.setColor(getColorValue(value));
             }
+            updateExpressiveTrackColors();
             invalidate();
         } catch (Exception e) {
             FileLog.e(e);
@@ -261,7 +315,7 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
         return Color.WHITE;
     }
 
-    private void updateValue(float value, boolean isFinal) {
+    protected final void updateValue(float value, boolean isFinal) {
         setValue(value, false);
         if (onValueChange != null) {
             onValueChange.run(this.value, isFinal);
@@ -358,6 +412,14 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (expressiveTrack != null) {
+            int left = LocaleController.isRTL ? getWidth() - dp(44) : dp(8);
+            int right = LocaleController.isRTL ? getWidth() - dp(8) : dp(44);
+            leftTextDrawable.setColorFilter(null);
+            leftTextDrawable.setBounds(left, getHeight() / 2, right, getHeight() / 2);
+            leftTextDrawable.draw(canvas);
+            return;
+        }
 
         AndroidUtilities.rectTmp.set(getPaddingLeft(), getPaddingTop(), getWidth() - getPaddingRight(), getHeight() - getPaddingBottom());
         if (drawShadow) {
@@ -512,6 +574,7 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (expressiveTrack != null) return false;
         final float x = event.getX() - getPaddingLeft();
 
         final int action = event.getAction();
@@ -576,7 +639,11 @@ public class ActionBarMenuSlider extends FrameLayout implements Theme.Colorable 
 
                 @Override
                 public void setProgress(float progress) {
-                    setSpeed(progress, true);
+                    if (SpeedSlider.this.expressiveTrackEnabled()) {
+                        SpeedSlider.this.updateValue((progress - MIN_SPEED) / (MAX_SPEED - MIN_SPEED), true);
+                    } else {
+                        setSpeed(progress, true);
+                    }
                 }
 
                 @Override

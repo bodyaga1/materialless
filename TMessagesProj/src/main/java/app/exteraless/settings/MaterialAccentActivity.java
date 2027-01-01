@@ -38,6 +38,7 @@ import tw.nekomimi.nekogram.helpers.MonetHelper;
 
 final class MaterialAccentActivity extends BaseFragment {
     private static final int MAX_PRESETS = 5;
+    private static final int APPLY = 1;
     private static final int FOOTER_BUTTON_DP = 52;
     private final EditText[] fields = new EditText[3];
     private final View[] swatches = new View[3];
@@ -58,8 +59,13 @@ final class MaterialAccentActivity extends BaseFragment {
     @Override public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(tr("Акценты темы", "Theme accents"));
+        actionBar.createMenu().addItem(APPLY, R.drawable.ic_ab_done, getResourceProvider())
+                .setContentDescription(tr("Сохранить акценты темы", "Save theme accents"));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-            @Override public void onItemClick(int id) { if (id == -1) finishFragment(); }
+            @Override public void onItemClick(int id) {
+                if (id == -1) finishFragment();
+                else if (id == APPLY && !isFinished && fields[0] != null) apply();
+            }
         });
         colors = new ExpressiveStyle(getResourceProvider());
         FrameLayout root = new FrameLayout(context);
@@ -120,7 +126,6 @@ final class MaterialAccentActivity extends BaseFragment {
 
         addButton(form, tr("Цвета обоев", "Use wallpaper colors"), R.drawable.menu_feature_wallpaper,
                 colors.surface, () -> setAccents(""));
-        addButton(form, tr("Применить", "Apply"), 0, colors.primary, this::apply);
         selectPreset(preset);
         form.requestFocus();
         return fragmentView = root;
@@ -405,12 +410,15 @@ final class MaterialAccentActivity extends BaseFragment {
             scroll.setDrawBackground(false);
             scroll.setDrawSectionSurfaces(false);
             scroll.setDrawSectionCorners(false);
-            scroll.setBackgroundColor(palette.get(Theme.key_chat_wallpaper, new ExpressiveStyle(getResourceProvider()).canvas));
+            FrameLayout root = new FrameLayout(context);
+            root.setBackgroundColor(palette.get(Theme.key_chat_wallpaper, new ExpressiveStyle(getResourceProvider()).canvas));
             scroll.addView(body);
+            // SimpleGlass inserts the action bar alongside the scroll view, not inside it.
+            root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
             applyStandaloneSettingsHeader(scroll);
             body.addView(new MaterialAccentPreview(context, currentAccount, palette, true),
                     ExpressiveStyle.row(-1, -2, 1, 0));
-            return fragmentView = scroll;
+            return fragmentView = root;
         }
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LiveUpdatesTitle">Live Updates</string>
+    <string name="LiveUpdatesDescription">Показывать передачу файлов, звонки и геопозицию в строке состояния Android 16 и новее.</string>
+    <string name="LiveTransferUpload">Отправка файлов</string>
+    <string name="LiveTransferSpeed">%1$s/с</string>
+    <string name="LiveTransferChannel">Передача файлов</string>
+    <string name="LiveTransferActive">Передача файлов</string>
+</resources>

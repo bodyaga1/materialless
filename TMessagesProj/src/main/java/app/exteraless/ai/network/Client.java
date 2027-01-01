@@ -152,11 +152,11 @@ public class Client {
         return effort == Service.REASONING_HIGH ? "high" : "medium";
     }
 
-    public void listModels(Utilities.Callback2<List<String>, String> callback) {
+    public Call listModels(Utilities.Callback2<List<String>, String> callback) {
         final Service service = service();
         if (service == null || TextUtils.isEmpty(service.getUrl())) {
             AndroidUtilities.runOnUIThread(() -> callback.run(null, "service is not configured"));
-            return;
+            return null;
         }
         String base = Service.normalizeUrl(service.getUrl());
         String url = base + (base.endsWith("/") ? "models" : "/models");
@@ -169,9 +169,10 @@ public class Client {
             built = request.build();
         } catch (Exception e) {
             AndroidUtilities.runOnUIThread(() -> callback.run(null, "invalid url: " + url));
-            return;
+            return null;
         }
-        httpClient.newCall(built).enqueue(new Callback() {
+        Call modelsCall = httpClient.newCall(built);
+        modelsCall.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
                 AndroidUtilities.runOnUIThread(() -> callback.run(null, e.getMessage()));
@@ -204,6 +205,7 @@ public class Client {
                 }
             }
         });
+        return modelsCall;
     }
 
     public boolean isGenerating() {
@@ -614,7 +616,7 @@ public class Client {
                 finish(state);
                 return;
             }
-            String line = source.readUtf8LineStrict();
+            String line = source.readUtf8LineStrict(1024 * 1024L);
             if (state.cancelled) {
                 finish(state);
                 return;

@@ -81,6 +81,7 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     private int heldLoadIndex;
     private int uiActiveClients;
     private int resumedUiClients;
+    private boolean trimmedWhileHidden;
 
     private boolean hasChannels;
     private boolean hasIncludedChannels;
@@ -174,7 +175,23 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
         notificationCenter.addObserver(this, NotificationCenter.messagesDeleted);
         notificationCenter.addObserver(this, NotificationCenter.historyCleared);
         notificationCenter.addObserver(this, NotificationCenter.didReceiveNewMessages);
+        notificationCenter.addObserver(this, NotificationCenter.replaceMessagesObjects);
         FeedChannelRegistry.getInstance(account).addListener(this::onFeedChannelsChanged);
+    }
+
+    public static void onAppDidLogout(int account) {
+        FeedConfig.getInstance(account).reset();
+        FeedController controller = Instance[account];
+        if (controller == null) {
+            return;
+        }
+        controller.clear(false);
+        controller.loader.invalidateChannelCache();
+        controller.hasChannels = false;
+        controller.hasIncludedChannels = false;
+        controller.cachedIncludedChannelCount = 0;
+        controller.initialUnreadScrollPending = true;
+        controller.badgeRefreshPending = false;
     }
 
     private static int getInactiveCacheCap() {
@@ -730,11 +747,16 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     }
 
     public void clear() {
+        clear(true);
+    }
+
+    private void clear(boolean flushPendingReads) {
         sessionGeneration++;
         configGeneration = FeedConfig.getInstance(currentAccount).getGeneration();
-        unreadTracker.clear();
+        unreadTracker.clear(flushPendingReads);
         store.clear();
         emptyAutoPages = 0;
+        trimmedWhileHidden = false;
         loading = false;
         loadingNewer = false;
         olderPagingBoundsDirty = false;
@@ -809,6 +831,11 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
                 return;
             }
             scheduleClosedRefresh();
+        } else if (id == NotificationCenter.replaceMessagesObjects) {
+            if (isUiActive()) {
+                return;
+            }
+            FeedMessageUtils.createReplacements(currentAccount, (Long) args[0], (ArrayList<MessageObject>) args[1]);
         }
     }
 
@@ -887,10 +914,18 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
     }
 
     public boolean isIncludedChannelPost(long dialogId) {
-        if (!DialogObject.isChatDialog(dialogId) || FeedConfig.getInstance(currentAccount).isExcluded(dialogId)) {
+        FeedConfig config = FeedConfig.getInstance(currentAccount);
+        if (!DialogObject.isChatDialog(dialogId) || config.isExcluded(dialogId)) {
             return false;
         }
-        return isEligibleChannel(MessagesController.getInstance(currentAccount).getChat(-dialogId));
+        MessagesController messagesController = MessagesController.getInstance(currentAccount);
+        if (!config.getIncludeArchived()) {
+            TLRPC.Dialog dialog = messagesController.dialogs_dict.get(dialogId);
+            if (dialog != null && dialog.folder_id == 1) {
+                return false;
+            }
+        }
+        return isEligibleChannel(messagesController.getChat(-dialogId));
     }
 
     public void loadChannels(ChannelsCallback callback) {
@@ -1068,7 +1103,25 @@ public class FeedController implements NotificationCenter.NotificationCenterDele
             resumedUiClients++;
         } else if (resumedUiClients > 0) {
             resumedUiClients--;
+            if (resumedUiClients == 0) {
+                trimForHiddenUi();
+            }
         }
+    }
+
+    public void trimForHiddenUi() {
+        if (resumedUiClients > 0 || store.isEmpty()) {
+            return;
+        }
+        if (store.trim(getInactiveCacheCap() * 2)) {
+            trimmedWhileHidden = true;
+        }
+    }
+
+    public boolean consumeHiddenTrim() {
+        boolean trimmed = trimmedWhileHidden;
+        trimmedWhileHidden = false;
+        return trimmed;
     }
 
     public void trimForInactiveCache() {

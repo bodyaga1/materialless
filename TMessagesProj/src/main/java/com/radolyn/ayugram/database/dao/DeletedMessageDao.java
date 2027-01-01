@@ -86,6 +86,18 @@ public interface DeletedMessageDao {
     @Query("DELETE FROM deletedmessage WHERE userId = :userId AND dialogId = :dialogId")
     void delete(long userId, long dialogId);
 
+    @Query("DELETE FROM deletedmessagereaction WHERE deletedMessageId IN (:deletedMessageIds)")
+    void deleteReactions(List<Long> deletedMessageIds);
+
+    @Query("DELETE FROM deletedmessagereaction WHERE deletedMessageId IN (SELECT fakeId FROM deletedmessage WHERE userId = :userId AND dialogId = :dialogId)")
+    void deleteReactionsByDialog(long userId, long dialogId);
+
+    @Query("DELETE FROM deletedmessagereaction WHERE deletedMessageId IN (SELECT fakeId FROM deletedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId IN (:messageIds))")
+    void deleteReactionsByMessageIds(long userId, long dialogId, List<Integer> messageIds);
+
+    @Query("SELECT COUNT(*) FROM deletedmessage WHERE mediaPath = :path OR hqThumbPath = :path")
+    int countFileReferences(String path);
+
     @Query("DELETE FROM deletedmessage WHERE userId = :userId AND dialogId = :dialogId AND messageId IN (:messageIds)")
     void deleteMessages(long userId, long dialogId, List<Integer> messageIds);
 

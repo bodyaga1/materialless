@@ -308,6 +308,7 @@ public final class AttachMediaPicker {
         }
         final Bitmap bitmap = SendMessagesHelper.createVideoThumbnail(path, MediaStore.Video.Thumbnails.MINI_KIND);
         if (bitmap == null) {
+            new File(path).delete();
             return null;
         }
         File cacheFile = null;

@@ -142,6 +142,10 @@ public final class PlayerColors {
             return ranked.isEmpty() ? fallback : ranked.get(0);
         } catch (Throwable e) {
             return fallback;
+        } finally {
+            if (!small.isRecycled()) {
+                small.recycle();
+            }
         }
     }
 

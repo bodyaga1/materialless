@@ -19,16 +19,18 @@ public class LyricsFollowTest extends LyricsHost {
     static class MediaController {
         static final MediaController controller = new MediaController();
         static MediaController getInstance(){return controller;}
-        boolean isMessagePaused(){return false;}
+        boolean paused;
+        boolean isMessagePaused(){return paused;}
     }
-    static class View { void setVisibility(int v){} void invalidate(){} }
+    static class View { int redraws; void invalidate(){redraws++;} void setVisibility(int v){} }
     static class LineView extends View { void setRole(int n,boolean animate){} }
     static class RecyclerView extends View {
         static final int SCROLL_STATE_IDLE=0, SCROLL_STATE_DRAGGING=1, SCROLL_STATE_SETTLING=2;
         int getHeight(){return 512;}
-        int getChildCount(){return 0;}
-        View getChildAt(int i){return null;}
-        int getChildAdapterPosition(View child){return 0;}
+        final LineView activeLine = new LineView(), otherLine = new LineView();
+        int getChildCount(){return 2;}
+        View getChildAt(int i){return i == 0 ? otherLine : activeLine;}
+        int getChildAdapterPosition(View child){return child == activeLine ? 1 : 0;}
         void stopScroll(){}
     }
     static final int VISIBLE=0,GONE=8,STATE_LYRICS=0;
@@ -44,7 +46,7 @@ public class LyricsFollowTest extends LyricsHost {
     void updateBlur(){}
     void applyPadding(){}
     int roleFor(int position){return 0;}
-    View findViewByPosition(int i){return list;}
+    View findViewByPosition(int i){return i == 1 ? list.activeLine : list.otherLine;}
     int getItemCount(){return lyrics.lines.size();}
     void scrollToPositionWithOffset(int index,int offset){top=index;seeks++;}
     void startSmoothScroll(LinearSmoothScroller scroller){smooth++;top=scroller.target;seeks++;}
@@ -57,6 +59,12 @@ public class LyricsFollowTest extends LyricsHost {
         Lyrics song=Lyrics.parse("[00:00]a\n[00:01]b\n[00:02]c\n[00:03]d",Lyrics.SOURCE_FILE);
         setLyrics(song,1000);
         check(top==1,"first visible lyric");
+        MaterialMotion.motion=true;
+        MediaController.controller.paused=true;
+        setPosition(1300);
+        check(list.activeLine.redraws==1 && list.otherLine.redraws==0,"only active lyric redraws between lines");
+        MediaController.controller.paused=false;
+        MaterialMotion.motion=false;
         setPosition(2400);
         check(top==2 && smooth==0,"animation disabled");
         MaterialMotion.motion=true;

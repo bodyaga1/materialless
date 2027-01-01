@@ -277,7 +277,9 @@ public class ProfileMusicCard extends FrameLayout implements NotificationCenter.
             } catch (Throwable ignore) {
                 return;
             } finally {
-                copy.recycle();
+                if (!copy.isRecycled()) {
+                    copy.recycle();
+                }
             }
             double contrast = ColorUtils.calculateContrast(Color.WHITE, base);
             if (contrast > 15) {

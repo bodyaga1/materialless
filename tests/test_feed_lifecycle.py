@@ -60,6 +60,7 @@ public static long getPeerDialogId(org.telegram.tgnet.TLRPC.InputPeer peer){retu
 public static MessagesController getInstance(int account){return new MessagesController();}
 public org.telegram.tgnet.TLRPC.InputPeer getInputPeer(long dialog){return new org.telegram.tgnet.TLRPC.InputPeer(dialog);}
 public org.telegram.tgnet.TLRPC.InputChannel getInputChannel(long channel){return null;}}""",
+        "app/exteraless/feed/FeedMessageIdentityMap.java": "package app.exteraless.feed;class FeedMessageIdentityMap {static boolean isPossiblyGenerated(int id){return id>=100 && id<=900;}}",
         "app/exteraless/feed/FeedController.java": """package app.exteraless.feed;public class FeedController {
 public static FeedController peekInstance(int account){return new FeedController();}public boolean hasNoSyntheticIds(){return false;}
 public long resolveRealDialogId(int id){return id==100||id==300?-10:id==200?-20:0;}

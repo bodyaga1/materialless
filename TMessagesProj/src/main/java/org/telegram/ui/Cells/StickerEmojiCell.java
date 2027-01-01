@@ -132,6 +132,10 @@ public class StickerEmojiCell extends FrameLayout implements NotificationCenter.
         setFocusable(true);
     }
 
+    protected int getStickerImageSize() {
+        return AndroidUtilities.dp(STICKER_SIZE);
+    }
+
     public TLRPC.Document getSticker() {
         return sticker;
     }
@@ -239,7 +243,11 @@ public class StickerEmojiCell extends FrameLayout implements NotificationCenter.
             //boolean isVideoSticker = MessageObject.isVideoSticker(document);
             TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(document.thumbs, 90);
             SvgHelper.SvgDrawable svgThumb = DocumentObject.getSvgThumb(document, fromEmojiPanel ? Theme.key_emptyListPlaceholder : Theme.key_windowBackgroundGray, fromEmojiPanel ? 0.2f : 1.0f, 1f, resourceProvider);
-            String imageFilter = fromEmojiPanel ? "66_66_pcache_compress" : "66_66";
+            // Keep the existing default cache key, requesting a sharper decode only
+            // when the user explicitly enlarged the picker grid.
+            final int imageSize = fromEmojiPanel && getStickerImageSize() > AndroidUtilities.dp(STICKER_SIZE)
+                    ? Math.round(getStickerImageSize() / AndroidUtilities.density) : STICKER_SIZE;
+            String imageFilter = imageSize + "_" + imageSize + (fromEmojiPanel ? "_pcache_compress" : "");
             if (MessageObject.isTextColorEmoji(document)) {
                 imageView.setColorFilter(Theme.getAnimatedEmojiColorFilter(resourceProvider));
             }
@@ -466,7 +474,7 @@ public class StickerEmojiCell extends FrameLayout implements NotificationCenter.
             }
             view.invalidate();
         }
-        int size = Math.min(AndroidUtilities.dp(STICKER_SIZE), Math.min(getMeasuredHeight(), getMeasuredWidth()));
+        int size = Math.min(getStickerImageSize(), Math.min(getMeasuredHeight(), getMeasuredWidth()));
         int cX = getMeasuredWidth() >> 1;
         int cY = getMeasuredHeight() >> 1;
         imageView.setImageCoords(cX - size / 2f, cY - size / 2f, size, size);

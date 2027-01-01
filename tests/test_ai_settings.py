@@ -24,7 +24,7 @@ def settings_classes(tmp_path_factory):
     compat = (JAVA / "com/exteragram/messenger/ai/AiController.java").read_text(encoding="utf-8")
     client = (AI / "network/Client.java").read_text(encoding="utf-8")
     harness = (ROOT / "tests/ai/AiSettingsTest.java").read_text(encoding="utf-8")
-    methods = ["private Service service()", "private void store(", "private void testConnection()",
+    methods = ["private String roleTitle(", "private Service service()", "private void store(", "private void testConnection()",
                "public void onFragmentDestroy()", "private void showPresets()", "private void savePresetAs()"]
     if "private void resetTest()" in settings:
         methods.append("private void resetTest()")

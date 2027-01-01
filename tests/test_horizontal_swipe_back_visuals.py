@@ -23,10 +23,11 @@ def test_interactive_route_and_release_keep_same_clip():
     assert "prepareForMoving(false)" in predictive
     assert "!predictiveBackInProgress" in touch
     assert "horizontalGesture && profileBackMotion == null && !isSheet && !isLayersLayout" in prepare
-    assert "springRouteBackgroundDrawable = " in prepare and ".getTransitionBackground(" in prepare
+    assert prepare.index("captureNavigationStyle();") < prepare.index("useSpringAnimation()")
+    assert "springRouteBackgroundDrawable =" in prepare and prepare.count(".getTransitionBackground(") == 1
     assert "setScaleX(m3s)" in touch and "setScaleX(m3s)" in settle
     assert "setTranslationY(" in touch and "setTranslationY(" in settle
-    assert draw.index("if (horizontalBackGesture") < draw.index("if (springRouteBackgroundDrawable != null")
+    assert draw.index("if (horizontalBackGesture") < draw.index("if (transitionAnimationInProgress && springRouteBackgroundDrawable != null")
     # The new branch does not depend on animationInProgress, so lifting the finger
     # cannot switch the scaled card to the old untransformed clipping geometry.
     assert "animationInProgress" not in java_block(ROUTE, "private boolean drawHorizontalBackChild(")

@@ -19,53 +19,44 @@ def run(tmp_path,name,code):
 
 
 def test_gallery_aligns_in_container_coordinates(tmp_path):
-    source=(JAVA/'org/telegram/ui/Components/ChatAttachAlert.java').read_text()
-    method=java_block(source,'private boolean alignGalleryMenuToHeader()').replace('app.exteraless.features.','').replace('app.exteraless.appearance.','')
+    source=(JAVA/'org/telegram/ui/ActionBar/SimpleActionBar.java').read_text()
+    attach=(JAVA/'org/telegram/ui/Components/ChatAttachAlert.java').read_text()
+    methods='\n'.join(java_block(source, name) for name in (
+        'private int getRowTop()', 'private int getRowHeight()', 'public boolean getMenuItemGlassRect('))
+    methods=methods.replace('app.exteraless.features.','')
+    assert 'simpleActionBar.setTranslationY(m.headerRowTop - m.insetTop)' in java_block(attach,'private void applyHeaderPlacement(')
+    assert 'simpleActionBar.setRowHeight(m.headerRowHeight)' in attach
+    assert 'headerMoreItem = simpleActionBar.createMenu().addItem(' in attach
+    assert 'containerView.addView(selectedMenuItem,' not in attach
     code='''
 class GalleryPosition {
- static class BuiltInFeatures{static boolean material=true;static boolean expressiveSettings(){return material;}}
- static class ChatHeaderUiHelper{static int getEdgeMargin(){return 10;}}
- static class AndroidUtilities{static float lerp(float a,float b,float t){return a+(b-a)*t;}}
+ static class AndroidUtilities{static int statusBarHeight=24;}
+ static class ActionBar{static int getCurrentActionBarHeight(){return 56;}}
+ static class BuiltInFeatures{static boolean groupHeaderButtons(){return false;}}
  static int dp(int value){return value;}
- static class View{
-   int top,left,height,width;float translationY,translationX,alpha=1f;
-   int getTop(){return top;}int getLeft(){return left;}int getMeasuredHeight(){return height;}int getMeasuredWidth(){return width;}
-   float getY(){return top+translationY;}float getX(){return left+translationX;}float getAlpha(){return alpha;}
-   float getTranslationY(){return translationY;}void setTranslationY(float y){translationY=y;}void setTranslationX(float x){translationX=x;}
- }
- static class Bar extends View{View back=new View();View getBackButton(){return back;}}
- Bar actionBar=new Bar();View selectedMenuItem=new View(),motionItem=new View(),motionHint=new View();
- boolean menuShowed,storyMediaPicker;int avatarPicker,selectionAlignments;float galleryMenuSheetTranslationY;
- // Selection title has a separate geometry contract in test_gallery_header_menu_fade.
- // Record its invocation while exercising the actual menu position math.
- void alignGallerySelectionHeader(){selectionAlignments++;}
+ static class View{float x;int width;View parent;float getX(){return x;}int getWidth(){return width;}View getParent(){return parent;}}
+ static class ActionBarMenuItem extends View{}
+ static class RectF{float left,top,right,bottom;void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}}
+ int statusBarInset=-1,rowHeight=-1;boolean occupyStatusBar=true,solidButtons=true;
+ View menu=new View();
+ float getSearchFactor(){return 0;}float getActionModeFactor(){return 0;}
+ float getTitlePillLeft(){return 72;}float getTitlePillRight(){return 300;}
+ void computeMenuPill(RectF r){r.set(1,2,3,4);}
  METHOD
- static void near(float v,float target,String label){if(Math.abs(target-v)>.001)throw new AssertionError(label+": "+v+" != "+target);}
+ static void near(float v,float expected){if(Math.abs(v-expected)>.001)throw new AssertionError(v+" != "+expected);}
  public static void main(String[] args){
-  for(int status:new int[]{0,24,44})for(int row:new int[]{48,56,64})for(int pan:new int[]{0,-180,36})for(int padding:new int[]{0,8,24}){
-   GalleryPosition p=new GalleryPosition();p.actionBar.back.top=status;p.actionBar.back.height=row;p.actionBar.translationY=pan;
-   p.actionBar.left=padding;p.actionBar.width=390-2*padding;
-   p.selectedMenuItem.top=status;p.selectedMenuItem.height=p.selectedMenuItem.width=48;
-   p.selectedMenuItem.left=390-48-2*padding-10;
-   if(!p.alignGalleryMenuToHeader())throw new AssertionError("No alignment");
-   if(p.selectionAlignments!=1)throw new AssertionError("Selection title wasn't aligned with the menu");
-   float y=p.actionBar.getY()+status+row/2f, x=p.actionBar.getX()+p.actionBar.width-10-23;
-   near(p.selectedMenuItem.getY()+24,y,"Double status inset or pan drift");
-   near(p.selectedMenuItem.getX()+24,x,"Right edge must mirror the actionbar, not the sheet double padding");
-   near(p.motionItem.getTranslationY(),p.selectedMenuItem.getTranslationY(),"Motion item drift");
-   p.menuShowed=true;p.galleryMenuSheetTranslationY=180+pan;
-   for(float fade:new float[]{0f,.2f,.5f,.8f,1f,.8f,.2f,0f}){
-    p.actionBar.alpha=fade;
-    int previousAlignments=p.selectionAlignments;
-    if(!p.alignGalleryMenuToHeader())throw new AssertionError("No selected-menu alignment");
-    if(p.selectionAlignments!=previousAlignments+1)throw new AssertionError("Selection header not kept in sync");
-    near(p.selectedMenuItem.getY(),AndroidUtilities.lerp(status+p.galleryMenuSheetTranslationY,y-24,fade),"Selected-menu drag interpolation");
-   }
+  for(int status:new int[]{0,24,44})for(int row:new int[]{48,56,64})for(int pan:new int[]{0,-180,36})for(int width:new int[]{240,390,720}){
+   GalleryPosition p=new GalleryPosition();p.statusBarInset=status;p.rowHeight=row;
+   p.menu.x=width-10-48;ActionBarMenuItem item=new ActionBarMenuItem();item.parent=p.menu;item.width=48;
+   RectF menu=new RectF(),title=new RectF();if(p.getMenuItemGlassRect(item,menu))throw new AssertionError("Solid button must have its own anchor");
+   if(!p.getMenuItemGlassRect(null,title))throw new AssertionError("Title must own its menu");
+   near((menu.top+menu.bottom)/2+pan,status+row/2f+pan);near((title.top+title.bottom)/2+pan,status+row/2f+pan);
+   near((menu.left+menu.right)/2,width-10-24);near(menu.right-menu.left,46);near(title.bottom-title.top,46);
   }
-  GalleryPosition p=new GalleryPosition();p.selectedMenuItem.translationY=13;p.selectedMenuItem.translationX=7;BuiltInFeatures.material=false;
-  if(p.alignGalleryMenuToHeader()||p.selectedMenuItem.translationY!=13||p.selectedMenuItem.translationX!=7||p.selectionAlignments!=0)throw new AssertionError("Legacy gallery changed");
+  GalleryPosition p=new GalleryPosition();p.solidButtons=false;ActionBarMenuItem item=new ActionBarMenuItem();item.parent=p.menu;
+  if(!p.getMenuItemGlassRect(item,new RectF()))throw new AssertionError("Classic grouped menu changed");
  }
-}'''.replace('METHOD',method)
+}'''.replace('METHOD',methods)
     run(tmp_path,'GalleryPosition',code)
 
 

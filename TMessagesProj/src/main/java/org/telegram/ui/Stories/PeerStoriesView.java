@@ -154,7 +154,7 @@ import org.telegram.ui.Components.EditTextCaption;
 import org.telegram.ui.Components.EmojiPacksAlert;
 import org.telegram.ui.Components.HashtagActivity;
 import org.telegram.ui.Components.HintView;
-import org.telegram.ui.Components.InstantCameraView;
+import org.telegram.ui.Components.InstantCameraViewBase;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LoadingDrawable;
@@ -396,7 +396,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
     private boolean isRecording;
     private float animatingKeyboardHeight;
     private ChatAttachAlert chatAttachAlert;
-    private InstantCameraView instantCameraView;
+    private InstantCameraViewBase instantCameraView;
     private int enterViewBottomOffset;
     private boolean isLongPressed;
 
@@ -6392,6 +6392,17 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         return selectedPosition;
     }
 
+    public boolean hasKeyboardOrEmojiToClose() {
+        return likesReactionShowing
+            || storyCaptionView.textSelectionHelper.isInSelectionMode()
+            || storyEditCaptionView != null && (storyEditCaptionView.editText.emojiExpanded || storyEditCaptionView.editText.isPopupShowing() || storyEditCaptionView.editText.isKeyboardVisible())
+            || popupMenu != null && popupMenu.isShowing()
+            || chatActivityEnterView != null && (chatActivityEnterView.isRecordLocked() || chatActivityEnterView.isPopupShowing())
+            || reactionsContainerLayout != null && reactionsContainerLayout.getReactionsWindow() != null && reactionsContainerLayout.getReactionsWindow().isShowing()
+            || getKeyboardHeight() >= AndroidUtilities.dp(20)
+            || storyCaptionView.getVisibility() == View.VISIBLE && storyCaptionView.getProgressToBlackout() > 0;
+    }
+
     public boolean closeKeyboardOrEmoji() {
         if (likesReactionShowing) {
             if (likesReactionLayout.getReactionsWindow() != null) {
@@ -8566,7 +8577,7 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
         if (instantCameraView != null || !CameraView.isCameraAllowed()) {
             return;
         }
-        instantCameraView = new InstantCameraView(getContext(), new InstantCameraView.Delegate() {
+        instantCameraView = InstantCameraViewBase.create(getContext(), new InstantCameraViewBase.Delegate() {
             @Override
             public View getFragmentView() {
                 return PeerStoriesView.this;
@@ -9126,25 +9137,16 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
 
     public boolean checkRecordLocked(boolean forceCloseOnDiscard) {
         if (chatActivityEnterView != null && chatActivityEnterView.isRecordLocked()) {
-            AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
-            if (chatActivityEnterView.isInVideoMode()) {
-                builder.setTitle(getString(R.string.DiscardVideoMessageTitle));
-                builder.setMessage(getString(R.string.DiscardVideoMessageDescription));
-            } else {
-                builder.setTitle(getString(R.string.DiscardVoiceMessageTitle));
-                builder.setMessage(getString(R.string.DiscardVoiceMessageDescription));
-            }
-            builder.setPositiveButton(getString(R.string.DiscardVoiceMessageAction), (dialog, which) -> {
-                if (chatActivityEnterView != null) {
-                    if (forceCloseOnDiscard) {
-                        storyViewer.close(true);
-                    } else {
-                        chatActivityEnterView.cancelRecordingAudioVideo();
-                    }
+            final ChatActivityEnterView recording = chatActivityEnterView;
+            final boolean video = recording.isInVideoMode();
+            delegate.showDialog(AlertsCreator.createDiscardRecordingDialog(getContext(), resourcesProvider, video, () -> {
+                if (chatActivityEnterView != recording || !recording.isRecordLocked() || recording.isInVideoMode() != video) return;
+                if (forceCloseOnDiscard) {
+                    storyViewer.close(true);
+                } else {
+                    recording.cancelRecordingAudioVideo();
                 }
-            });
-            builder.setNegativeButton(getString(R.string.Continue), null);
-            delegate.showDialog(builder.create());
+            }));
             return true;
         }
         return false;

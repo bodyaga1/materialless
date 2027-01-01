@@ -109,7 +109,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     public ActionBarMenuSubItem(Context context, int needCheck, boolean top, boolean bottom, Theme.ResourcesProvider resourcesProvider) {
         super(context);
-        this.resourcesProvider = resourcesProvider;
+        this.resourcesProvider = resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
 
         this.top = top;
         this.bottom = bottom;
@@ -167,7 +167,8 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int height = dp(itemHeight);
+        final int insets = edgeInsetTop + edgeInsetBottom;
+        int height = dp(itemHeight) + insets;
         if (expressivePopupItem && rightIcon != null) {
             int reserve = rightIcon.getVisibility() == VISIBLE
                     ? Math.max(dp(24), rightIcon.getLayoutParams().width) + dp(8) : 0;
@@ -181,9 +182,9 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             if (subtextView != null && subtextView.getVisibility() == VISIBLE) {
                 textHeight += unconstrainedTextHeight(subtextView) + dp(2);
             }
-            height = Math.max(height, textHeight + dp(12));
+            height = Math.max(height, textHeight + dp(12) + insets);
         } else if (expandIfMultiline && textView.getLayout() != null && textView.getLayout().getLineCount() > 1) {
-            height = dp(itemHeight + 8);
+            height = dp(itemHeight + 8) + insets;
         }
         if (height != getMeasuredHeight()) {
             super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
@@ -256,6 +257,29 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             setItemHeight(Math.max(52, 16 + Math.round(36 * fontScale)));
         }
         setContentDescription(textView.getText());
+    }
+
+    private int edgeInsetTop, edgeInsetBottom;
+
+    /**
+     * A row at the top or bottom edge of a menu grows by these and is padded by them: its ripple reaches the menu's
+     * edge, its content stays where it was.
+     */
+    public void setEdgeInsets(int top, int bottom) {
+        if (edgeInsetTop == top && edgeInsetBottom == bottom) {
+            return;
+        }
+        final int paddingTop = getPaddingTop() - edgeInsetTop;
+        final int paddingBottom = getPaddingBottom() - edgeInsetBottom;
+        edgeInsetTop = top;
+        edgeInsetBottom = bottom;
+        super.setPadding(getPaddingLeft(), paddingTop + top, getPaddingRight(), paddingBottom + bottom);
+        requestLayout();
+    }
+
+    @Override
+    public void setPadding(int left, int top, int right, int bottom) {
+        super.setPadding(left, top + edgeInsetTop, right, bottom + edgeInsetBottom);
     }
 
     public void setItemHeight(int itemHeight) {

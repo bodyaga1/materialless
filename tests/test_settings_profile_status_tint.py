@@ -23,6 +23,8 @@ def test_settings_rebind_and_theme_refresh_use_status_tint():
     assert bind.index('applyStatusEmojiColor();', bind.index('statusEmoji.set(status, false)')) < bind.index('nameView.setRightDrawable(')
     assert 'statusEmojiGift' not in bind
     assert 'applyStatusEmojiColor()' in java_block(SETTINGS, 'public void applyColors()')
+    assert 'newDesign = expressiveProfile == null && SharedConfig.profileNewDesign' in PROFILE
+    assert 'boolean light = newDesign && topView != null && topView.hasColorById' in java_block(PROFILE, 'private void updateContentLight(')
     # The real renderer only applies color filters to text-color/default status emoji.
     animated = (JAVA / 'org/telegram/ui/Components/AnimatedEmojiDrawable.java').read_text()
     assert 'else if (canOverrideColor())' in java_block(animated, 'public void setColorFilter(@Nullable ColorFilter colorFilter)')
@@ -43,6 +45,7 @@ public class TintProbe {
         static boolean dark;
         static boolean isCurrentThemeDark() {return dark;}
     }
+    static class Color {static final int WHITE=0xffffffff;}
     static class ColorUtils {
         static int blendARGB(int from, int to, float f) {
             int result=0;
@@ -69,7 +72,7 @@ public class TintProbe {
     View nameView=new View();
     Status statusEmoji=new Status(), emojiStatusDrawable=new Status(), animatedStatusView=new Status();
     Status botVerificationDrawable, badgeDrawable;
-    float mediaHeaderAnimationProgress, headerBlurFactor, lastEmojiStatusProgress;
+    float mediaHeaderAnimationProgress, headerBlurFactor, lastEmojiStatusProgress, contentLight;
     int getThemedColor(int key){return key==Theme.key_profile_verifiedBackground ? colors.color : 0xffeeeeee;}
     ''' + settings + '\n' + profile + '''
     void check(Integer expected) {
@@ -86,6 +89,21 @@ public class TintProbe {
         Theme.dark=false; p.check(ColorUtils.blendARGB(0xffb71b44,0xffffffff,.25f));
         p.peerColor=p.profileColor=null; p.check(0xff00aaff);
         if(p.nameView.redraws!=5) throw new AssertionError("theme refresh must invalidate name");
+        // The native coloured profile lightens just the collapsed title.
+        p.headerBlurFactor=1f;
+        p.contentLight=1f;
+        p.updateEmojiStatusDrawableColor(0f);
+        if (!Objects.equals(p.emojiStatusDrawable.tint,Color.WHITE)
+                || !Objects.equals(p.animatedStatusView.tint,Color.WHITE))
+            throw new AssertionError("collapsed native title must remain legible");
+        p.contentLight=0f;
+        p.updateEmojiStatusDrawableColor(0f);
+        if (!Objects.equals(p.emojiStatusDrawable.tint,0xffeeeeee))
+            throw new AssertionError("ordinary collapsed title keeps the theme color");
+        p.headerBlurFactor=0f;
+        p.contentLight=1f;
+        p.check(0xff00aaff);
+
     }
 }
 ''')

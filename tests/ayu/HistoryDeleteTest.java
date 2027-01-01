@@ -4,8 +4,16 @@ import java.util.*;
 
 public class HistoryDeleteTest {
     static class TextUtils {static boolean isEmpty(String text){return text==null||text.isEmpty();}}
-    static class FileLog {static void e(Exception error){throw new AssertionError(error);}static void e(String error){throw new AssertionError(error);}}
-    static class AyuData {static AyuData getDatabase(){return new AyuData();}void runInTransaction(Runnable task){task.run();}}
+    static class FileLog {static void e(Exception error){throw new AssertionError(error);}static void e(String error){throw new AssertionError(error);}static void e(String msg,Exception error){throw new AssertionError(msg,error);}}
+    static class AyuData {static AyuData getDatabase(){return new AyuData();}void runInTransaction(Runnable task){task.run();}static DeletedDialogDao getDeletedDialogDao(){return new DeletedDialogDao();}}
+    static class DeletedDialogDao {void delete(long user,long dialog){}}
+    static class Queue {void postRunnable(Runnable task){task.run();}}
+    static class AndroidUtilities {static void runOnUIThread(Runnable task){task.run();}}
+    static final Queue ayuIoQueue=new Queue();
+    static final int EXISTING_IDS_CHUNK_SIZE=500;
+    static final Map<String,Boolean> deletedIdCache=new HashMap<>();
+    static String deletedIdKey(long user,long dialog,int id){return user+":"+dialog+":"+id;}
+    static void invalidateDeletedIdCache(){deletedIdCache.clear();}
     static class AyuMessageBase {long userId,dialogId,fakeId;int messageId;String mediaPath,hqThumbPath;}
     static class EditedMessage extends AyuMessageBase {}
     static class DeletedMessageFull {AyuMessageBase message=new AyuMessageBase();}
@@ -18,11 +26,17 @@ public class HistoryDeleteTest {
         void delete(long dialog){rows.removeIf(row->row.message.dialogId==dialog);}
         void delete(long user,long dialog){rows.removeIf(row->row.message.userId==user&&row.message.dialogId==dialog);}
         void delete(long user,long dialog,int id){rows.removeIf(row->row.message.userId==user&&row.message.dialogId==dialog&&row.message.messageId==id);}
+        void deleteReactions(List<Long> ids){}
+        void deleteReactionsByMessageIds(long user,long dialog,List<Integer> ids){}
+        void deleteReactionsByDialog(long user,long dialog){}
+        int countFileReferences(String path){int n=0;for(DeletedMessageFull row:rows)if(path.equals(row.message.mediaPath)||path.equals(row.message.hqThumbPath))n++;return n;}
         void deleteMessages(long user,long dialog,List<Integer> ids){rows.removeIf(row->row.message.userId==user&&row.message.dialogId==dialog&&ids.contains(row.message.messageId));}
     }
     static class EditedDao {
         final List<EditedMessage> rows=new ArrayList<>();
         List<EditedMessage> getRevisionsByDialog(long user,long dialog){List<EditedMessage> result=new ArrayList<>();for(EditedMessage row:rows)if(row.userId==user&&row.dialogId==dialog)result.add(row);return result;}
+        List<EditedMessage> getRevisionsByMessageIds(long user,long dialog,List<Integer> ids){List<EditedMessage> result=getRevisionsByDialog(user,dialog);result.removeIf(row->!ids.contains(row.messageId));return result;}
+        int countFileReferences(String path){int n=0;for(EditedMessage row:rows)if(path.equals(row.mediaPath)||path.equals(row.hqThumbPath))n++;return n;}
         List<EditedMessage> getAllRevisions(long user,long dialog,long id){List<EditedMessage> result=getRevisionsByDialog(user,dialog);result.removeIf(row->row.messageId!=id);return result;}
         void delete(long dialog){rows.removeIf(row->row.dialogId==dialog);}
         void delete(long user,long dialog){rows.removeIf(row->row.userId==user&&row.dialogId==dialog);}

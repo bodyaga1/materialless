@@ -7,7 +7,7 @@ public class PlayerProfileTest {
         static class Document {long id,access_hash;byte[] file_reference;}
         static class TL_inputDocument extends Document {}
         static class TL_account_saveMusic {boolean unsave;TL_inputDocument id;}
-        static class TL_error {String text="FILE_REFERENCE_EXPIRED";}
+        static class TL_error {int code; String text="FILE_REFERENCE_EXPIRED";}
         static class UserFull {int flags2;Document saved_music;}
     }
     static class MessageObject {

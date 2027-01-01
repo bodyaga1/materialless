@@ -108,3 +108,158 @@ def test_voice_sheet_keeps_native_controls_and_account_guards():
     assert "fwd_from.from_name != null" in java_block(AUDIO, "private void bindVoiceAvatar(")
     # A single voice sheet reserves exactly enough space for its three sections and footer.
     assert "playerHeightDp()" in constructor and "playerHeightDp()" in java_block(AUDIO, "private void updateTitle(boolean shutdown)")
+
+
+def test_voice_controls_press_morph_swipe_and_speed_anchor():
+    layout = java_block(AUDIO, "private void configureVoiceLayout(")
+    assert "moveVoiceView(playbackSpeedButton, playback, new LinearLayout.LayoutParams(dp(VOICE_AVATAR_DP), dp(VOICE_AVATAR_DP)))" in layout
+    assert "identity.addView(voiceAvatar, new LinearLayout.LayoutParams(dp(VOICE_AVATAR_DP), dp(VOICE_AVATAR_DP)))" in layout
+    assert "voiceAvatar.setRoundRadius(dp(VOICE_AVATAR_DP / 2))" in layout
+    assert "voiceTransport = new ControlsRow(context)" in layout
+    assert "voiceTransport.setVoiceMode()" in layout
+    assert "voiceTransport.setStyle(VOICE_TRANSPORT_SCALE, false)" in layout
+    assert "voiceTransport.prev.setOnClickListener(v -> backwardButton.callOnClick())" in layout
+    assert "voiceTransport.next.setOnClickListener(v -> forwardButton.callOnClick())" in layout
+    assert "if (playButton.isEnabled()) playButton.callOnClick()" in layout
+    playing = java_block(AUDIO, "private void updateVoicePlaying(")
+    assert "voiceTransport.setPlaying(playing, voicePlaying != null)" in playing
+    assert "voiceTransport.play.setEnabled(playButton.isEnabled())" in playing
+    colors = java_block(AUDIO, "private void updateVoiceColors()")
+    assert "VOICE_CARD_RADIUS_DP, VOICE_CARD_RADIUS_DP" in colors
+    assert "VOICE_AVATAR_DP / 2, VOICE_AVATAR_DP / 2" in colors
+    menu = (ROOT / "org/telegram/ui/ActionBar/ActionBarMenuItem.java").read_text()
+    assert "surface.setCornerRadius(Math.min(button.getWidth(), button.getHeight()) / 2f)" in menu
+    assert "linearLayout.setClipToOutline(true)" in menu
+    assert "radius / sx, radius / sy" in menu
+    assert "popupLayout.setBackgroundDrawable(null)" in menu
+    assert "playbackSpeedButton.setAdditionalYOffset(0)" in layout
+    assert "playbackSpeedButton.setAdditionalXOffset(0)" in layout
+    assert "playbackSpeedButton.setShowOnTop(true)" in layout
+    assert "playbackSpeedButton.setAnchorSizedReveal(true)" in layout
+    assert "return expressiveVoicePlayer;" in java_block(AUDIO, "protected boolean canDismissWithSwipe()")
+    dismiss = java_block(AUDIO, "public void dismiss()")
+    assert "playbackSpeedButton.closeSubMenu(false)" in dismiss
+    assert "pauseMessage" not in dismiss and "cleanupPlayer" not in dismiss
+    assert "rect.set(0, playerLayout.getTop()," in AUDIO
+    assert "VOICE_OUTER_RADIUS_DP = VOICE_CARD_RADIUS_DP + VOICE_CARD_INSET_DP" in AUDIO
+    assert "canvas.drawRoundRect(rect, dp(VOICE_OUTER_RADIUS_DP), dp(VOICE_OUTER_RADIUS_DP), voiceSheetPaint)" in AUDIO
+    assert "VOICE_CARD_INSET_DP, VOICE_CARD_INSET_DP, VOICE_CARD_INSET_DP, 0" in layout
+
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_popup_anchor_bounds_reversible_after_layout(tmp_path):
+    popup = (ROOT / "org/telegram/ui/ActionBar/ActionBarPopupWindow.java").read_text()
+    method = java_block(popup, "static float anchorBoundsPivot(")
+    src = tmp_path / "AnchorBounds.java"
+    src.write_text("public class AnchorBounds {\n" + method + """
+        public static void main(String[] args) {
+            for (float full : new float[]{110, 220, 320, 480, 720})
+            for (float anchor : new float[]{48, 52, 72})
+            for (float start : new float[]{0, 40, 800, -60})
+            for (float offset : new float[]{0, 20, full-anchor, -12}) {
+                float target = anchor / full;
+                for (float current : new float[]{target,.3f,.6f,1f}) {
+                    float oldPivot = 0.6f * full;
+                    float translated = start + oldPivot*(1-current);
+                    float newPivot = anchorBoundsPivot(start+offset, translated, oldPivot,current,target);
+                    float left = start + newPivot*(1-target);
+                    float width = full*target;
+                    if (Math.abs(left-(start+offset))>0.001f || Math.abs(width-anchor)>0.001f)
+                        throw new AssertionError("popup collapsed to the wrong rectangle");
+                }
+            }
+        }
+    }
+    """)
+    subprocess.run(["javac", "-d", str(tmp_path), str(src)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "AnchorBounds"], check=True)
+    assert "anchorScale(viewGroup, true)" in java_block(popup, "public void dismiss(boolean animated)")
+    assert "anchorScale(viewGroup, false)" in java_block(popup, "public void dismiss(boolean animated)")
+
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_voice_reuses_music_press_width_and_radius_springs(tmp_path):
+    controls = (ROOT / "app/exteraless/player/ControlsRow.java").read_text()
+    spring = (ROOT / "app/exteraless/player/Spring.java").read_text()
+    methods = "\n".join(java_block(controls, sig) for sig in (
+        "public void setPlaying(", "public void onPressChanged(", "private void updateTargets(", "private void setWidth("
+    )).replace("app.exteraless.appearance.MaterialMotion.enabled()", "motion")
+    (tmp_path / "Spring.java").write_text(spring.replace("package app.exteraless.player;", ""))
+    (tmp_path / "VoiceMusicPhysics.java").write_text("""
+public class VoiceMusicPhysics {
+    static boolean motion=true;
+    boolean playing,shuffleOn,repeatOn,voiceMode;
+    boolean isAttachedToWindow(){return true;}
+    static int dp(float v){return Math.round(v);}
+    int getWidth(){return 0;}
+    int getHeight(){return 0;}
+    void measureButtons(){}
+    void layoutButtons(int w, int h){}
+    void startTick(){}
+    static class MorphButton {
+        Spring width=new Spring(0,700f,1f,.5f);
+        Spring radius=new Spring(0,520f,.55f,.3f);
+        boolean alternate;
+        void setRadius(float value,boolean animated){if(animated)radius.target=value;else radius.snap(value);}
+        void setAlt(boolean value,boolean animated){alternate=value;}
+    }
+    MorphButton prev=new MorphButton(),next=new MorphButton(),play=new MorphButton(),
+        shuffle=new MorphButton(),repeat=new MorphButton(),pressed;
+""" + methods + """
+    void settle(){
+        for(int i=0;i<180;i++) for(MorphButton b:new MorphButton[]{prev,play,next}) {
+            b.radius.step(.016f);
+            b.width.step(.016f);
+        }
+    }
+    void check(float a,float b){if(Math.abs(a-b)>.01)throw new AssertionError(a+" != "+b);}
+    void test(){
+        setPlaying(false,false);
+        check(play.width.value,88);check(play.radius.value,44);
+        onPressChanged(play,true);settle();
+        check(play.width.value,100);check(play.radius.value,20);
+        check(prev.width.value,58);check(next.width.value,58);
+        onPressChanged(play,false);setPlaying(true,true);settle();
+        check(play.radius.value,28);if(!play.alternate)throw new AssertionError();
+        onPressChanged(next,true);settle();
+        check(next.width.value,76);check(next.radius.value,18);check(play.width.value,80);
+        onPressChanged(next,false);setPlaying(false,true);settle();
+        check(next.width.value,64);check(next.radius.value,32);check(play.radius.value,44);
+        voiceMode=true;setPlaying(true,true);settle();
+        check(play.width.value,116);check(play.radius.value,28);
+        onPressChanged(play,true);settle();check(play.width.value,128);check(prev.width.value,58);
+        onPressChanged(play,false);setPlaying(false,true);settle();
+        check(play.width.value,88);check(play.radius.value,44);
+        motion=false;onPressChanged(prev,true);
+        check(prev.width.value,76);check(prev.radius.value,18);
+    }
+    public static void main(String[] args){new VoiceMusicPhysics().test();}
+}
+""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(tmp_path / "Spring.java"), str(tmp_path / "VoiceMusicPhysics.java")],check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "VoiceMusicPhysics"],check=True)
+
+
+def test_speed_uses_the_native_md3_slider_and_keeps_real_speed_callback():
+    layout = java_block(AUDIO, "private void configureVoiceLayout(")
+    assert "speedSlider.useExpressiveTrack()" in layout
+    slider = (ROOT / "org/telegram/ui/ActionBar/ActionBarMenuSlider.java").read_text()
+    use = java_block(slider, "public void useExpressiveTrack()")
+    assert "new SeekBarView(getContext(), resourcesProvider)" in use
+    assert "setSliderStyleOverride(SeekBarView.SLIDER_STYLE_MD3)" in use
+    assert "expressiveTrack.setReportChanges(true)" in use
+    assert "updateValue(progress, stop)" in use
+    assert "expressiveTrackPendingFinal" in use
+    assert "updateValue(expressiveTrack.getProgress(), true)" in use
+    value = java_block(slider, "public void setValue(float value, boolean animated)")
+    assert "if (!expressiveTrack.isDragging())" in value
+    assert "expressiveTrack.setProgress(value, animated && MaterialMotion.enabled())" in value
+    assert "MathUtils.clamp(value, 0, 1)" in value
+    update = java_block(slider, "protected final void updateValue(")
+    assert "onValueChange.run(this.value, isFinal)" in update
+    ctor = java_block(AUDIO, "public AudioPlayerAlert(final Context context, Theme.ResourcesProvider resourcesProvider)")
+    assert "setPlaybackSpeed(true, speedSlider.getSpeed(value))" in ctor
+    assert "MIN_SPEED = 0.2f" in slider and "MAX_SPEED = 3.0f" in slider
+    assert "updateValue((progress - MIN_SPEED) / (MAX_SPEED - MIN_SPEED), true)" in slider
+    assert "if (expressiveTrack != null) return false;" in java_block(slider, "public boolean onTouchEvent(MotionEvent event)")
+    assert "super.onDraw(canvas)" in java_block(slider, "protected void onDraw(Canvas canvas)")

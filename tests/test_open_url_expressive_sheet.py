@@ -12,7 +12,7 @@ SIGNATURE = "public static void showOpenUrlAlert(Context context, String url, bo
 def test_chat_link_routes_and_full_width_sheet():
     chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
     process = java_block(chat, "private void processExternalUrl(")
-    assert "authDomains.contains(host)" in process
+    assert "config.authDomains.get().contains(host)" in process
     assert "requestUrlAuth(url, this" in process
     assert "forceAlert || AndroidUtilities.shouldShowUrlInAlert(url)" in process
     assert "AlertsCreator.showOpenUrlAlert(ChatActivity.this, url, true, !forceNoIV, true, forceNotInternalForApps" in process
@@ -38,12 +38,17 @@ def test_chat_link_routes_and_full_width_sheet():
 def test_actual_alert_dispatch_callbacks_and_guarded_url(tmp_path):
     if not shutil.which("javac") or not shutil.which("java"):
         pytest.skip("JDK required")
-    method = java_block((ROOT / "org/telegram/ui/Components/AlertsCreator.java").read_text(), SIGNATURE)
+    alerts = (ROOT / "org/telegram/ui/Components/AlertsCreator.java").read_text()
+    method = java_block(alerts, SIGNATURE)
+    external = java_block(alerts, "public static void showOpenExternalBrowserAlert(")
     code = r'''
 public class LinkHarness {
     static boolean expressive=true, internal, skip, confirmAll, safeContext=true, locked;
     static String opened, copied, display, shownPreview;
-    static int opens, copies, bulletins, classic, sheets, formats;
+    static int opens, copies, bulletins, classic, sheets, formats, externalConfirms, externalCancels;
+    static boolean externalChecked, presentedCheckbox, secure;
+    static CheckBoxCell checkbox;
+    static class Utilities {interface Callback2<A,B> {void run(A a,B b);}}
     static Runnable openAction, copyAction, cancelAction;
     static final String RAW="https://example.invalid/%E2%80%AE?path=%2F";
     static final String DISPLAY="https://example.invalid/%E2%80%AE?path=/";
@@ -52,6 +57,9 @@ public class LinkHarness {
     static int dp(int n){return n;}
     static boolean checkInternalBotApp(String url){return true;}
     static class Context {}
+    static class Activity extends Context {Window getWindow(){return new Window();}}
+    static class WindowManager {static class LayoutParams {static int FLAG_SECURE=8192; int flags=secure?FLAG_SECURE:0;}}
+    static class Window {WindowManager.LayoutParams getAttributes(){return new WindowManager.LayoutParams();} void addFlags(int x){}}
     static class Uri {
         String raw; Uri(String r){raw=r;}
         static Uri parse(String r){return new Uri(r);}
@@ -71,6 +79,7 @@ public class LinkHarness {
     }
     static class AndroidUtilities {
         static boolean isContextSafe(Context c){return safeContext;}
+        static Activity findActivity(Context c){return new Activity();}
         static void addToClipboard(String s){copies++;copied=s;}
         static Size displaySize=new Size();
     }
@@ -105,7 +114,15 @@ public class LinkHarness {
         static void fillBackground(Object v,Object... args){}
         static Object multAlpha(int k,float a){return null;}
     }
-    static class View {static int TEXT_DIRECTION_LTR=1;}
+    static class View {static int TEXT_DIRECTION_LTR=1;static class Params {int width;}}
+    static class CheckBoxCell extends View {
+        boolean checked; TextView tv=new TextView(new Context());
+        CheckBoxCell(Context c,int type,Theme.ResourcesProvider p){checkbox=this;}
+        void setMultiline(boolean value){} TextView getTextView(){return tv;}
+        void setText(String title,String value,boolean checked,boolean divider){this.checked=checked;}
+        void setOnClickListener(java.util.function.Consumer<View> click){}
+        void setChecked(boolean value,boolean animate){checked=value;} boolean isChecked(){return checked;}
+    }
     static class TextView extends View {
         TextView(Context c){}
         void setText(CharSequence s){display=s==null?null:s.toString();}
@@ -117,13 +134,14 @@ public class LinkHarness {
         void setBackground(Object o){}
         void setTextSize(int i,int n){}
         void setMaxLines(int n){}
+        void setSingleLine(boolean value){} Params getLayoutParams(){return new Params();}
         void setEllipsize(Object o){}
     }
     static class LinearLayout {
         static int VERTICAL=1;
         LinearLayout(Context c){}
         void setOrientation(int i){}
-        void addView(Object v,Object p){}
+        void addView(Object v,Object p){if(v instanceof CheckBoxCell)presentedCheckbox=true;}
     }
     static class LayoutHelper {
         static int MATCH_PARENT=-1,WRAP_CONTENT=-2;
@@ -140,8 +158,9 @@ public class LinkHarness {
         void setWebPage(TLRPC.WebPage p){shownPreview=p.id;}
     }
     static class LocaleController {static String getString(int n){return ""+n;}}
-    static class R {static class string {static int OpenUrlTitle=1,Open=2,Cancel=3,Copy=4;}}
+    static class R {static class string {static int OpenUrlTitle=1,Open=2,Cancel=3,Copy=4,BrowserAlwaysOpenExternal=5,BrowserAlwaysOpenInApp=6;}}
     static class AlertDialog {
+        void dismiss(){}
         interface Listener {void click(Object d,int w);}
         static class Builder {
             Builder(Context c,Theme.ResourcesProvider p){}
@@ -174,12 +193,16 @@ public class LinkHarness {
                     void addContentView(Object v){}
                     void addCenteredChoice(String label, boolean primary,boolean textOnly,Runnable r){copyAction=r;}
                     void addConfirmationButtons(String cancel,String confirm,boolean destructive,Runnable r){cancelAction=()->{};openAction=r;}
+                    void addConfirmationButtons(String cancel,String confirm,boolean destructive,Runnable negative,Runnable positive){cancelAction=negative;openAction=positive;}
+                    void addConfirmationOptions(LinearLayout options){}
+                    void prioritizeContentScrolling(){}
+                    Window getWindow(){return new Window();}
                     void show(){sheets++;}
                 }
             }
         }
     }
-''' + method + r'''
+''' + method + external + r'''
     static void expect(boolean v){if(!v)throw new AssertionError();}
     static void reset(){
         expressive=true;internal=false;skip=false;confirmAll=false;safeContext=true;
@@ -187,8 +210,15 @@ public class LinkHarness {
         UserConfig.selectedAccount=0;
         opened=copied=display=shownPreview=null;opens=copies=bulletins=classic=sheets=formats=0;
         openAction=copyAction=cancelAction=null;
+        externalConfirms=externalCancels=0;externalChecked=presentedCheckbox=secure=false;checkbox=null;
     }
     static void invoke(boolean ask){showOpenUrlAlert(new Context(),RAW,true,true,ask,true,0,null,new TLRPC.WebPage(),null);}
+    static void invokeExternal(boolean inApp,boolean showCheckbox){
+        showOpenExternalBrowserAlert(new Context(),null,RAW,inApp,showCheckbox,(confirmed,checked)->{
+            if(confirmed)externalConfirms++;else externalCancels++;
+            externalChecked=checked;
+        });
+    }
     public static void main(String[] args) {
         reset();invoke(true);
         expect(sheets==1&&classic==0&&opens==0&&copies==0&&formats==1);
@@ -208,6 +238,14 @@ public class LinkHarness {
         reset();skip=true;invoke(true);expect(opens==1&&sheets==0);
         reset();internal=true;confirmAll=true;invoke(true);expect(opens==0&&sheets==1);
         reset();safeContext=false;invoke(true);expect(opens==0&&sheets==0);
+        reset();invokeExternal(false,true);expect(sheets==1&&classic==0&&RAW.equals(display)&&presentedCheckbox);
+        expect(!checkbox.isChecked()&&externalConfirms==0);checkbox.setChecked(true,true);cancelAction.run();expect(externalCancels==1&&externalConfirms==0&&externalChecked);
+        reset();invokeExternal(true,true);checkbox.setChecked(true,true);openAction.run();expect(externalConfirms==1&&externalChecked);
+        reset();invokeExternal(false,false);expect(!presentedCheckbox);openAction.run();expect(externalConfirms==1&&!externalChecked);
+        reset();invokeExternal(false,true);UserConfig.selectedAccount=1;openAction.run();expect(externalConfirms==0);
+        reset();invokeExternal(true,true);SharedConfig.appLocked=true;openAction.run();expect(externalConfirms==0);
+        reset();expressive=false;invokeExternal(true,true);expect(classic==1&&sheets==0);checkbox.setChecked(true,true);openAction.run();expect(externalConfirms==1&&externalChecked);
+        reset();safeContext=false;invokeExternal(true,true);expect(classic==0&&sheets==0);
     }
 }
 '''

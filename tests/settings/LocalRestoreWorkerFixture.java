@@ -310,7 +310,7 @@ class CloudPayloadWorker extends FakeWorker {CloudPayloadWorker(){}CloudPayloadW
 class FileLog {static void e(Throwable t){}}
 class JSONException extends Exception {JSONException(String s){super(s);}}
 class JsonParseException extends RuntimeException {JsonParseException(String s){super(s);}}
-class JsonObject {final String payload;JsonObject(String s){payload=s;}}
+class JsonObject {final String payload;JsonObject(String s){payload=s;} JsonObject deepCopy(){return new JsonObject(payload);}}
 /** Synthetic reader may wait indefinitely unless explicitly released; no disk files read. */
 class FakeReader {
     static volatile boolean block,invalid,fail,ioFailure,parseFailure;

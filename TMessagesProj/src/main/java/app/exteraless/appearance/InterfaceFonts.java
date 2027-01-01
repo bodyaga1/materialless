@@ -34,6 +34,7 @@ public final class InterfaceFonts {
     public static final int MAX_BYTES = 16 * 1024 * 1024;
     private static final String FAMILY = "family", FILE = "local_face", WEIGHT = "weight_";
     public static final int REGULAR = 0, SEMIBOLD = 1, BOLD = 2;
+    private static final String OPTIONS = "options_", NAME = "font_name_";
     private static volatile int current = -1;
     private static volatile boolean selectionRecheckPending;
     private static volatile boolean recoveredTypefaceClearPending;
@@ -211,6 +212,7 @@ public final class InterfaceFonts {
         public final Typeface face;
         private final byte[] contentDigest;
         private int submittedSlot = -1;
+        String name = "", options = "";
 
         private Preview(File file, Typeface face, byte[] contentDigest) {
             this.file = file;
@@ -363,18 +365,103 @@ public final class InterfaceFonts {
         if (!isLocalFamily(family)) return false;
         File file = stored(family);
         if (file == null) return false;
-        boolean active = savedSelection() == family;
-        SharedPreferences.Editor edit = prefs().edit().remove(key(family)).remove(WEIGHT + family);
+        int selectedFamily = savedSelection();
+        boolean active = selectedFamily == family;
+        boolean affectsFallback = fallbackFamily(selectedFamily, null) == family;
+        SharedPreferences.Editor edit = prefs().edit().remove(key(family)).remove(WEIGHT + family)
+                .remove(OPTIONS + file.getName()).remove(NAME + file.getName());
         if (active) edit.putInt(FAMILY, DEFAULT);
         if (!edit.commit()) return false;
         file.delete();
         if (active) {
             imported = null;
             current = DEFAULT;
+        }
+        if (active || affectsFallback) {
             AndroidUtilities.clearTypefaceCache();
             Theme.refreshInterfaceFonts();
         }
         return true;
+    }
+
+    public static String localName(int family, Preview preview) {
+        File file = preview == null ? stored(family) : preview.file;
+        return preview != null ? preview.name : file == null ? "" : prefs().getString(NAME + file.getName(), "");
+    }
+
+    private static String localOptions(int family, Preview preview) {
+        File file = preview == null ? stored(family) : preview.file;
+        return preview != null ? preview.options : file == null ? "" : prefs().getString(OPTIONS + file.getName(), "");
+    }
+
+    public static java.util.List<InterfaceFontVariants.Axis> editableAxes(int family, Preview preview) {
+        return Build.VERSION.SDK_INT < 26 ? java.util.Collections.emptyList()
+                : InterfaceFontVariants.axes(preview == null ? stored(family) : preview.file);
+    }
+
+    public static java.util.Map<String, Float> axisValues(int family, Preview preview) {
+        return InterfaceFontVariants.readValues(localOptions(family, preview).split("\\|", -1)[0]);
+    }
+
+    private static File fallbackFile(int family, Preview preview) {
+        String[] parts = localOptions(family, preview).split("\\|", -1);
+        if (parts.length != 2 || !parts[1].matches("face-\\d+\\.font")) return null;
+        for (int i = CUSTOM; i <= LAST_CUSTOM; i++) if (i != family) {
+            File candidate = stored(i);
+            if (candidate != null && candidate.getName().equals(parts[1]) && candidate.isFile()) return candidate;
+        }
+        return null;
+    }
+
+    public static int fallbackFamily(int family, Preview preview) {
+        File fallback = fallbackFile(family, preview);
+        if (fallback == null) return -1;
+        for (int i = CUSTOM; i <= LAST_CUSTOM; i++) if (fallback.equals(stored(i))) return i;
+        return -1;
+    }
+
+    public static synchronized boolean saveVariants(int family, Preview preview, java.util.Map<String, Float> axes, int fallback) {
+        if (!isLocalFamily(family) || Build.VERSION.SDK_INT < 26 || fallback == family) return false;
+        File file = preview == null ? stored(family) : preview.file;
+        if (file == null || !file.isFile()) return false;
+        File spare = Build.VERSION.SDK_INT >= 29 ? stored(fallback) : null;
+        if (fallback >= CUSTOM && (spare == null || !spare.isFile() || spare.equals(file))) return false;
+        String config = InterfaceFontVariants.encode(axes) + "|" + (spare == null ? "" : spare.getName());
+        if (preview != null) {
+            // Updating an imported preview never changes globally rendered text.
+            if (preview.submittedSlot >= 0) return false;
+            preview.options = config;
+            return true;
+        }
+        try {
+            SharedPreferences p = prefs();
+            String key = OPTIONS + file.getName();
+            boolean committed = p.edit().putString(key, config).commit();
+            if (savedSelection() == family) {
+                AndroidUtilities.clearTypefaceCache();
+                Theme.refreshInterfaceFonts();
+            }
+            return committed && config.equals(p.getString(key, ""));
+        } catch (RuntimeException error) {
+            FileLog.e(error);
+            return false;
+        }
+    }
+
+    public static Typeface variantSample(int family, Preview preview, java.util.Map<String, Float> axes, int fallback) {
+        File file = preview == null ? stored(family) : preview.file;
+        File spare = fallback >= CUSTOM && fallback != family ? stored(fallback) : null;
+        Typeface result = InterfaceFontVariants.face(file, spare, InterfaceFontVariants.encode(axes), 400, false);
+        return result != null ? result : face(family, AndroidUtilities.TYPEFACE_ROBOTO_REGULAR, REGULAR, preview == null ? null : preview.face);
+    }
+
+    private static Typeface variantFace(int family, String path, int weight, Preview preview) {
+        if (!isLocalFamily(family)) return null;
+        File file = preview == null ? stored(family) : preview.file;
+        int role = styleWeight(path, weight);
+        int actualWeight = role == BOLD ? 800 : role == SEMIBOLD ? 650 : 400;
+        return InterfaceFontVariants.face(file, fallbackFile(family, preview), localOptions(family, preview).split("\\|", -1)[0],
+                actualWeight, isItalic(path));
     }
 
     public static Typeface resolve(String path) {
@@ -385,7 +472,10 @@ public final class InterfaceFonts {
         return switch (path) {
             case AndroidUtilities.TYPEFACE_ROBOTO_REGULAR, AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM,
                  AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD, AndroidUtilities.TYPEFACE_RITALIC,
-                 AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC -> face(family, path, weight, null);
+                 AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM_ITALIC -> {
+                Typeface variant = variantFace(family, path, weight, null);
+                yield variant == null ? face(family, path, weight, null) : variant;
+            }
             default -> null;
         };
     }
@@ -396,7 +486,8 @@ public final class InterfaceFonts {
 
     public static Typeface sample(int family, int weight, boolean bold, Preview preview) {
         String path = bold ? AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM : AndroidUtilities.TYPEFACE_ROBOTO_REGULAR;
-        return face(family, path, weight, preview != null ? preview.face : null);
+        Typeface variant = variantFace(family, path, weight, preview);
+        return variant != null ? variant : face(family, path, weight, preview != null ? preview.face : null);
     }
 
     private static Typeface face(int family, String path, int weight, Typeface preview) {
@@ -507,7 +598,9 @@ public final class InterfaceFonts {
         boolean committed = false;
         try {
             SharedPreferences.Editor edit = preferences.edit().putInt(FAMILY, family).putInt(WEIGHT + family, weight);
-            if (preview != null) edit.putString(key(family), preview.file.getName());
+            if (preview != null) edit.putString(key(family), preview.file.getName())
+                    .putString(OPTIONS + preview.file.getName(), preview.options)
+                    .putString(NAME + preview.file.getName(), preview.name);
             if (expected != null && (!expected.matches(expected.file)
                     || preview == null && !expected.file.equals(stored(preferences, family)))) return ApplyResult.REJECTED;
             if (preview != null) {
@@ -594,7 +687,9 @@ public final class InterfaceFonts {
         }
         try {
             return committed && observed == family && exactBacking
-                    && preferences.getInt(WEIGHT + family, Integer.MIN_VALUE) == weight;
+                    && preferences.getInt(WEIGHT + family, Integer.MIN_VALUE) == weight
+                    && (preview == null || preview.options.equals(preferences.getString(OPTIONS + preview.file.getName(), ""))
+                    && preview.name.equals(preferences.getString(NAME + preview.file.getName(), "")));
         } catch (RuntimeException error) {
             FileLog.e(error);
             return false;

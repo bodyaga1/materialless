@@ -39,6 +39,7 @@ import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.CaptchaController;
 import org.telegram.messenger.EmuDetector;
+import org.telegram.messenger.FeedReports;
 import org.telegram.messenger.FileLoadOperation;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
@@ -54,6 +55,8 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.utils.proxy.WebProxyConnectionTester;
 import org.telegram.utils.proxy.WebProxyTransport;
+import app.exteraless.proxy.WsProxyTransport;
+import app.exteraless.proxy.WsProxyAutoController;
 import org.telegram.utils.proxy.ProxySettings;
 import org.telegram.ui.Components.VideoPlayer;
 import org.telegram.ui.LoginActivity;
@@ -494,6 +497,7 @@ public class ConnectionsManager extends BaseController {
         AyuGhostUtils.InterceptResult interceptResult = AyuGhostUtils.interceptRequest(currentAccount, object, onCompleteOrig);
         if (interceptResult.blockRequest()) {
             FileLog.d("GhostMode: Request " + object.getClass().getSimpleName() + " blocked by handler.");
+            object.freeResources();
             if (onDefinitelyUnsent != null) onDefinitelyUnsent.run();
             return;
         }
@@ -507,6 +511,7 @@ public class ConnectionsManager extends BaseController {
                     .executePreRequestHook(currentAccount, app.exteraless.plugins.PluginsController.hookName(object), object);
             if (preHook.isCancel()) {
                 FileLog.d("Plugins: request " + object.getClass().getSimpleName() + " cancelled by plugin");
+                object.freeResources();
                 if (onDefinitelyUnsent != null) onDefinitelyUnsent.run();
                 return;
             }
@@ -520,15 +525,20 @@ public class ConnectionsManager extends BaseController {
         // A pre-request hook can take time; recheck after it, before serialization/handoff.
         if (accountSession != null && (!getUserConfig().matchesAccountSession(accountSession)
                 || !checkRequestPredicate(stillAllowed))) {
+            object.freeResources();
+            if (pluginRequest != object) pluginRequest.freeResources();
             onDefinitelyUnsent.run();
             return;
         }
         boolean handingOff = false;
+        NativeByteBuffer buffer = null;
+        TLObject normalizedRef = null;
+        boolean listening = false;
         try {
             final TLObject normalizedObject = FeedRequestNormalizer.normalize(currentAccount, pluginRequest);
-            NativeByteBuffer buffer = new NativeByteBuffer(normalizedObject.getObjectSize());
+            normalizedRef = normalizedObject;
+            buffer = new NativeByteBuffer(normalizedObject.getObjectSize());
             normalizedObject.serializeToStream(buffer);
-            normalizedObject.freeResources();
 
             long startRequestTime = 0;
             if (BuildVars.DEBUG_PRIVATE_VERSION && BuildVars.LOGS_ENABLED || (connectionType & ConnectionTypeDownload) != 0) {
@@ -637,6 +647,7 @@ public class ConnectionsManager extends BaseController {
                     FileLog.e(e);
                 }
             }, onQuickAck, onWriteToSocket, accountSession, stillAllowed, onDefinitelyUnsent);
+            listening = true;
             int downloadSize = 0;
             // Only FileLoadOperation opts in. Live call segments retain their existing scheduling.
             if ((flags & RequestFlagDownloadByteBudget) != 0 && (connectionType & 0xffff) == ConnectionTypeDownload) {
@@ -648,18 +659,31 @@ public class ConnectionsManager extends BaseController {
                     downloadSize = ((TLRPC.TL_upload_getCdnFile) object).limit;
                 }
             }
+            final long bufferAddress = buffer.address;
+            buffer = null;
             handingOff = true;
             if (accountSession == null) {
-                native_sendRequest(currentAccount, buffer.address, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
+                native_sendRequest(currentAccount, bufferAddress, flags, datacenterId, connectionType, immediate, requestToken, downloadSize);
             } else {
-                native_sendRequestForAccountSession(currentAccount, buffer.address, flags, datacenterId, connectionType,
+                native_sendRequestForAccountSession(currentAccount, bufferAddress, flags, datacenterId, connectionType,
                         immediate, requestToken, downloadSize, accountSession.userId);
             }
         } catch (Exception e) {
             FileLog.e(e);
-            if (!handingOff && onDefinitelyUnsent != null) {
-                requestCallbacks.remove(requestToken);
-                onDefinitelyUnsent.run();
+            if (!handingOff) {
+                if (listening) requestCallbacks.remove(requestToken);
+                if (onDefinitelyUnsent != null) onDefinitelyUnsent.run();
+            }
+        } finally {
+            if (buffer != null) {
+                buffer.reuse();
+            }
+            object.freeResources();
+            if (pluginRequest != object) {
+                pluginRequest.freeResources();
+            }
+            if (normalizedRef != null && normalizedRef != object && normalizedRef != pluginRequest) {
+                normalizedRef.freeResources();
             }
         }
     }
@@ -669,7 +693,7 @@ public class ConnectionsManager extends BaseController {
         public RequestDelegateInternal onComplete;
         public QuickAckDelegate onQuickAck;
         public WriteToSocketDelegate onWriteToSocket;
-        public Runnable onCancelled;
+        public volatile Runnable onCancelled;
         final UserConfig.AccountSession accountSession;
         final BooleanSupplier stillAllowed;
         final Runnable onDefinitelyUnsent;
@@ -717,19 +741,17 @@ public class ConnectionsManager extends BaseController {
     public static void onRequestClear(int currentAccount, int requestToken, boolean cancelled) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
+        RequestCallbacks callbacks = connectionsManager.requestCallbacks.remove(requestToken);
         if (cancelled) {
             if (callbacks != null) {
                 if (callbacks.onCancelled != null) {
                     callbacks.onCancelled.run();
                 }
-                connectionsManager.requestCallbacks.remove(requestToken);
 //                FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): request to cancel is found " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
             } else {
 //                FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): request to cancel is not found " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
             }
         } else if (callbacks != null) {
-            connectionsManager.requestCallbacks.remove(requestToken);
 //            FileLog.d("{rc} onRequestClear(" + currentAccount + ", " + requestToken + ", " + cancelled + "): " + connectionsManager.requestCallbacks.size() + " requests' callbacks");
         }
     }
@@ -737,8 +759,7 @@ public class ConnectionsManager extends BaseController {
     public static void onRequestComplete(int currentAccount, int requestToken, long response, int errorCode, String errorText, int networkType, long timestamp, long requestMsgId, int dcId) {
         ConnectionsManager connectionsManager = getInstance(currentAccount);
         if (connectionsManager == null) return;
-        RequestCallbacks callbacks = connectionsManager.requestCallbacks.get(requestToken);
-        connectionsManager.requestCallbacks.remove(requestToken);
+        RequestCallbacks callbacks = connectionsManager.requestCallbacks.remove(requestToken);
         if (callbacks != null) {
             if (callbacks.onComplete != null) {
                 callbacks.onComplete.run(response, errorCode, errorText, networkType, timestamp, requestMsgId, dcId);
@@ -853,6 +874,8 @@ public class ConnectionsManager extends BaseController {
         native_setPushConnectionEnabled(currentAccount, value);
     }
 
+    private static volatile String cachedInstaller;
+
     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
@@ -865,26 +888,34 @@ public class ConnectionsManager extends BaseController {
                 native_setProxySettings(currentAccount, proxySettings.getAddress(), proxySettings.getPort(),
                         proxySettings.getUser(), proxySettings.getPassword(), proxySettings.getSecret());
             }
+        } else if (WsProxyTransport.shouldUse()) {
+            WsProxyTransport.LocalEndpoint endpoint = WsProxyTransport.startEndpoint();
+            native_setProxySettings(currentAccount, "127.0.0.1",
+                    endpoint != null ? endpoint.port : 9, "", "", endpoint != null ? endpoint.secretHex : "");
         }
-        String installer = "";
-        try {
-            Context context = ApplicationLoader.applicationContext;
-            if (Build.VERSION.SDK_INT >= 30) {
-                InstallSourceInfo installSourceInfo = context.getPackageManager().getInstallSourceInfo(context.getPackageName());
-                if (installSourceInfo != null) {
-                    installer = installSourceInfo.getInitiatingPackageName();
-                    if (installer == null) {
-                        installer = installSourceInfo.getInstallingPackageName();
-                    }
-                }
-            } else {
-                installer = context.getPackageManager().getInstallerPackageName(context.getPackageName());
-            }
-        } catch (Throwable ignore) {
-
-        }
+        String installer = cachedInstaller;
         if (installer == null) {
             installer = "";
+            try {
+                Context context = ApplicationLoader.applicationContext;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    InstallSourceInfo installSourceInfo = context.getPackageManager().getInstallSourceInfo(context.getPackageName());
+                    if (installSourceInfo != null) {
+                        installer = installSourceInfo.getInitiatingPackageName();
+                        if (installer == null) {
+                            installer = installSourceInfo.getInstallingPackageName();
+                        }
+                    }
+                } else {
+                    installer = context.getPackageManager().getInstallerPackageName(context.getPackageName());
+                }
+            } catch (Throwable ignore) {
+
+            }
+            if (installer == null) {
+                installer = "";
+            }
+            cachedInstaller = installer;
         }
         String packageId = "";
         try {
@@ -897,8 +928,17 @@ public class ConnectionsManager extends BaseController {
         }
 
         pushConnectionEnabled = enablePushConnection;
-        native_init(currentAccount, version, layer, apiId, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, logPath, regId, cFingerprint, installer, packageId, timezoneOffset, userId, userPremium, enablePushConnection, ApplicationLoader.isNetworkOnline(), ApplicationLoader.getCurrentNetworkType(), SharedConfig.measureDevicePerformanceClass());
+        // Server config: the account's sessions run on the Rust MTProto engine (jni/tgnet/EngineHost.h).
+        // Read at each account's first init, so a change takes effect after a restart.
+        native_setRustEngine(currentAccount, isMtprotoEngineEnabled(currentAccount));
+        native_init(currentAccount, version, layer, apiId, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, logPath, regId, cFingerprint, installer, packageId, timezoneOffset, userId, userPremium, enablePushConnection, ApplicationLoader.isNetworkOnline(), ApplicationLoader.getCurrentNetworkType(), SharedConfig.getMeasuredDevicePerformanceClass());
         checkConnection();
+    }
+
+    private static boolean isMtprotoEngineEnabled(int account) {
+        // Materialless consent/account-session guards are not yet enforced by the Rust retry engine.
+        // Keep the existing guarded transport until that contract is supported end-to-end.
+        return false;
     }
 
     public static void setLangCode(String langCode) {
@@ -1052,6 +1092,7 @@ public class ConnectionsManager extends BaseController {
     public static void onConnectionStateChanged(final int state, final int currentAccount) {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
+            FeedReports.connectionChanged(currentAccount, state); // reads in flight at a drop (O7)
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }
@@ -1197,14 +1238,27 @@ public class ConnectionsManager extends BaseController {
         setProxySettings(enabled, buildProxySettings(address, port, username, password, secret));
     }
 
-    public static void setProxySettings(boolean enabled, ProxySettings settings) {
+    /** Reapply only the explicitly enabled WS fallback, never overwrite a stored ordinary proxy. */
+    public static synchronized void refreshWsProxySettings() {
+        if (WsProxyTransport.isCustomProxyEnabled()) {
+            WsProxyTransport.stop();
+            return;
+        }
+        setProxySettings(false, null);
+    }
+
+    public static synchronized void setProxySettings(boolean enabled, ProxySettings settings) {
         String address = "";
         int port = 0;
         String username = "";
         String password = "";
         String secret = "";
 
-        if (enabled && settings != null && settings.isValid()) {
+        final boolean regularProxy = enabled && settings != null && settings.isValid();
+        boolean wsProxy = false;
+        if (regularProxy) {
+            WsProxyTransport.stop();
+            WsProxyAutoController.onCustomProxyEnabled();
             address = settings.getAddress();
             port = settings.getPort();
             username = settings.getUser();
@@ -1222,10 +1276,19 @@ public class ConnectionsManager extends BaseController {
             }
         } else {
             WebProxyTransport.stop();
+            wsProxy = WsProxyTransport.shouldUse();
+            if (wsProxy) {
+                WsProxyTransport.LocalEndpoint endpoint = WsProxyTransport.startEndpoint();
+                address = "127.0.0.1";
+                port = endpoint != null ? endpoint.port : 9;
+                secret = endpoint != null ? endpoint.secretHex : "";
+            } else {
+                WsProxyTransport.stop();
+            }
         }
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (enabled && settings != null && settings.isValid()) {
+            if (regularProxy || wsProxy) {
                 native_setProxySettings(a, address, port, username, password, secret);
             } else {
                 native_setProxySettings(a, "", 1080, "", "", "");
@@ -1267,6 +1330,7 @@ public class ConnectionsManager extends BaseController {
     public static native void native_setRegId(int currentAccount, String regId);
     public static native void native_setSystemLangCode(int currentAccount, String langCode);
     public static native void native_setJava(boolean useJavaByteBuffers);
+    public static native void native_setRustEngine(int currentAccount, boolean value);
     public static native void native_setPushConnectionEnabled(int currentAccount, boolean value);
     public static native void native_applyDnsConfig(int currentAccount, long address, String phone, int date);
     public static native long native_checkProxy(int currentAccount, String address, int port, String username, String password, String secret, RequestTimeDelegate requestTimeDelegate);

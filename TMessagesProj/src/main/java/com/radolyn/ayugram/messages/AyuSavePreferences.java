@@ -10,6 +10,8 @@
 package com.radolyn.ayugram.messages;
 
 
+import android.os.Looper;
+
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -23,6 +25,7 @@ import tw.nekomimi.nekogram.NekoConfig;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import xyz.nextalone.nagram.NaConfig;
 
@@ -34,7 +37,7 @@ public class AyuSavePreferences {
     public static boolean isSaveExclusionsLoaded = false;
     private final TLRPC.Message message;
     private final int accountId;
-    private final long userId;
+    private final UserConfig.AccountSession ownerSession;
     private long dialogId = -1;
     private long topicId = -1;
     private int messageId = -1;
@@ -43,7 +46,7 @@ public class AyuSavePreferences {
     public AyuSavePreferences(TLRPC.Message msg, int accountId, long dialogId, long topicId, int messageId, int requestCatchTime) {
         this.message = msg;
         this.accountId = accountId;
-        this.userId = UserConfig.getInstance(accountId).getClientUserId();
+        this.ownerSession = UserConfig.getInstance(accountId).getAccountSession();
 
         if (msg == null) {
             return;
@@ -58,7 +61,7 @@ public class AyuSavePreferences {
     public AyuSavePreferences(TLRPC.Message msg, int accountId) {
         this.message = msg;
         this.accountId = accountId;
-        this.userId = UserConfig.getInstance(accountId).getClientUserId();
+        this.ownerSession = UserConfig.getInstance(accountId).getAccountSession();
 
         if (msg == null) {
             return;
@@ -96,22 +99,26 @@ public class AyuSavePreferences {
                 return !fromUser.bot || NaConfig.INSTANCE.getSaveDeletedMessageForBotUser().Bool();
             } else {
                 final MessagesStorage messagesStorage = MessagesStorage.getInstance(accountId);
-                final TLRPC.User[] user = {null};
+                TLRPC.User storedUser = null;
                 if (Thread.currentThread() == messagesStorage.getStorageQueue()) {
-                    user[0] = messagesStorage.getUser(userId);
-                } else {
+                    storedUser = messagesStorage.getUser(userId);
+                } else if (Looper.myLooper() != Looper.getMainLooper()) {
                     final CountDownLatch countDownLatch = new CountDownLatch(1);
+                    final TLRPC.User[] user = {null};
                     messagesStorage.getStorageQueue().postRunnable(() -> {
                         user[0] = messagesStorage.getUser(userId);
                         countDownLatch.countDown();
                     });
                     try {
-                        countDownLatch.await();
-                    } catch (Exception ignored) {
+                        if (countDownLatch.await(2, TimeUnit.SECONDS)) {
+                            storedUser = user[0];
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
                     }
                 }
-                if (user[0] != null) {
-                    return !user[0].bot || NaConfig.INSTANCE.getSaveDeletedMessageForBotUser().Bool();
+                if (storedUser != null) {
+                    return !storedUser.bot || NaConfig.INSTANCE.getSaveDeletedMessageForBotUser().Bool();
                 }
             }
         }
@@ -220,7 +227,12 @@ public class AyuSavePreferences {
     }
 
     public long getUserId() {
-        return userId;
+        return ownerSession.userId;
+    }
+
+    /** The queued disk job belongs to this login, not merely this reusable account slot. */
+    public boolean isCurrentOwner() {
+        return UserConfig.getInstance(accountId).matchesAccountSession(ownerSession);
     }
 
     public long getDialogId() {

@@ -192,7 +192,7 @@ class EtgBackup {
 class JsonParseException extends RuntimeException{JsonParseException(String message){super(message);}}
 class FileLog {static void e(Throwable t){}}
 class JSONException extends Exception { JSONException(String s){super(s);} }
-class JsonObject {}
+class JsonObject { JsonObject deepCopy(){return new JsonObject();} }
 class GsonUtil {static JsonObject toJsonObject(String s){return LocalRestoreUiFixture.invalidFile?null:new JsonObject();}}
 class FileUtil {static String readUtf8String(File f){return "synthetic";}}
 class AppRestartHelper {static void triggerRebirth(Context ctx,Intent i){LocalRestoreUiFixture.restarts++;}}

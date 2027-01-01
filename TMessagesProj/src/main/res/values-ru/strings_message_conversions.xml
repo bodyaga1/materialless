@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="OEMessageHighlights">Конвертация в сообщениях</string>
+    <string name="OEMessageHighlightsInfo">Нажмите на выделенную цену, единицу измерения или время для конвертации. В сообщениях курсы обновляются только при нажатии на цену. Текст сообщения остаётся на устройстве.</string>
+    <string name="OEMessageConversionRatesLoading">Обновляем курсы…</string>
+    <string name="OEMessageConversionUnavailable">Конвертация недоступна</string>
+</resources>

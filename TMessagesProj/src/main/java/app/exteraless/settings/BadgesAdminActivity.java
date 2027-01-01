@@ -964,12 +964,61 @@ public class BadgesAdminActivity extends BaseFragment {
         if (isFinished || getParentActivity() == null) return;
         SupporterBadge tree = BadgesRepository.INSTANCE.adminCampaignTree(id);
         if (tree == null) { update(); return; }
-        AlertDialog.Builder info = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
-                .setTitle(SupporterSheet.kindName(tree.kind) + " " + tree.label())
-                .setMessage(tr("Получено в новогодней акции. Подтверждено подписью акции; печать не редактируется и не отзывается из каталога бейджей.",
-                        "Claimed in the New Year event. Verified by the event signature; this seal cannot be edited or revoked from the badge catalogue."))
-                .setPositiveButton(tr("Закрыть", "Close"), null);
-        if (canAdd && BadgesConfig.hasOfficialSigningKey()) info.setNeutralButton(tr("Добавить бейдж", "Add a badge"), (d, w) -> addBadgeTo(id));
+        Context context = getParentActivity();
+        String title = SupporterSheet.kindName(tree.kind) + " " + tree.label();
+        String message = tr("Получено в новогодней акции. Подтверждено подписью акции; печать не редактируется и не отзывается из каталога бейджей.",
+                "Claimed in the New Year event. Verified by the event signature; this seal cannot be edited or revoked from the badge catalogue.");
+        String close = tr("Закрыть", "Close");
+        String add = tr("Добавить бейдж", "Add a badge");
+        boolean allowAdd = canAdd && BadgesConfig.hasOfficialSigningKey();
+        if (materialDashboard) {
+            ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, getResourceProvider(), null);
+            ExpressiveStyle colors = new ExpressiveStyle(getResourceProvider());
+            LinearLayout header = new LinearLayout(context);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            header.setPaddingRelative(dp(12), dp(12), dp(16), dp(12));
+            header.setBackground(ExpressiveStyle.shape(ExpressiveStyle.mix(colors.surface, colors.primary, .09f), 24, 24));
+            ImageView art = new ImageView(context);
+            art.setImageResource(R.drawable.materialless_badge_tree);
+            art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(dp(72), dp(72));
+            artParams.setMarginEnd(dp(12));
+            header.addView(art, artParams);
+            TextView heading = ExpressiveStyle.label(context, title, 22, colors.text, true);
+            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1f));
+            sheet.addContentView(header);
+            TextView body = ExpressiveStyle.label(context, message, 16, colors.text, false);
+            body.setPaddingRelative(dp(4), dp(8), dp(4), dp(12));
+            sheet.addContentView(body);
+            sheet.prioritizeContentScrolling();
+
+            if (!allowAdd) {
+                sheet.addCenteredChoice(close, true, false, null);
+                showDialog(sheet);
+                return;
+            }
+            int account = currentAccount;
+            long operator = getUserConfig().getClientUserId();
+            boolean[] selected = {false};
+            sheet.addConfirmationButtons(close, add, false, () -> selected[0] = true);
+            // The new badge picker belongs to the same recipient and operator, after this sheet closes.
+            showDialog(sheet, d -> {
+                if (!selected[0]) return;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (context == getParentActivity() && account == currentAccount
+                            && operator == getUserConfig().getClientUserId() && ready()
+                            && tree.equals(BadgesRepository.INSTANCE.adminCampaignTree(id))) addBadgeTo(id);
+                });
+            });
+            return;
+        }
+        AlertDialog.Builder info = new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton(close, null);
+        if (allowAdd) info.setNeutralButton(add, (d, w) -> addBadgeTo(id));
         showDialog(info.create());
     }
 

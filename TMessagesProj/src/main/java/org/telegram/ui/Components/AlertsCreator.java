@@ -104,7 +104,6 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.utils.pip.PipEnvironment;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -178,7 +177,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static tw.nekomimi.nekogram.settings.NekoChatSettingsActivity.getDeleteMenuChecks;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import tw.nekomimi.nekogram.helpers.ScheduleTimeHelper;
 import tw.nekomimi.nekogram.NekoConfig;
@@ -668,7 +666,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
             }
-        } else if (request instanceof TL_account.updateUsername) {
+        } else if (request instanceof TL_account.updateUsername || request instanceof TLRPC.TL_channels_updateUsername) {
             switch (error.text) {
                 case "USERNAME_INVALID":
                     showSimpleAlert(fragment, LocaleController.getString(R.string.UsernameInvalid));
@@ -937,6 +935,8 @@ public class AlertsCreator {
     }
 
     public static void createSimpleTextInputAlert(Context context, BaseFragment fragment, final String title, final String info, final String hint, final String name, int maxLength, String positiveButton, Theme.ResourcesProvider resourcesProvider, MessagesStorage.StringCallback whenDone) {
+        // the field is in the dialog, not over the content the provider may colour
+        resourcesProvider = Theme.getWindowsProvider(resourcesProvider);
         final Activity activity = AndroidUtilities.findActivity(context);
         final View currentFocus = activity != null ? activity.getCurrentFocus() : null;
 
@@ -1259,6 +1259,33 @@ public class AlertsCreator {
         });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         return builder.create();
+    }
+
+    /** Locked recording cancellation: dismissing the sheet means keep recording, never discard. */
+    public static Dialog createDiscardRecordingDialog(Context context, Theme.ResourcesProvider provider,
+                                                       boolean video, Runnable discard) {
+        if (context == null) return null;
+        String title = getString(video ? R.string.DiscardVideoMessageTitle : R.string.DiscardVoiceMessageTitle);
+        String message = getString(video ? R.string.DiscardVideoMessageDescription : R.string.DiscardVoiceMessageDescription);
+        String continueLabel = getString(R.string.Continue);
+        String discardLabel = getString(R.string.DiscardVoiceMessageAction);
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                    app.exteraless.settingslist.ExpressiveActionSheet.createIconConfirmation(context, provider,
+                            title, R.drawable.msg_delete, message, continueLabel, discardLabel, true, discard);
+            sheet.prioritizeContentScrolling();
+            // Preserve a secure chat's window restrictions on the modal as well.
+            Activity activity = AndroidUtilities.findActivity(context);
+            if (activity != null && activity.getWindow() != null && sheet.getWindow() != null
+                    && (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+                sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            return sheet;
+        }
+        return new AlertDialog.Builder(context, provider)
+                .setTitle(title).setMessage(message)
+                .setPositiveButton(discardLabel, (dialog, which) -> discard.run())
+                .setNegativeButton(continueLabel, null).create();
     }
 
     public static AlertDialog showSimpleConfirmAlert(Context context, Theme.ResourcesProvider resourcesProvider, final String title, final CharSequence text, final String confirm, final boolean confirmIsRed, final Runnable onConfirm) {
@@ -1944,6 +1971,58 @@ public class AlertsCreator {
     ) {
         if (!AndroidUtilities.isContextSafe(context)) return;
 
+        final CheckBoxCell cell = new CheckBoxCell(context, 1, resourcesProvider);
+        cell.setMultiline(true);
+        cell.getTextView().getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        cell.getTextView().setSingleLine(false);
+        cell.getTextView().setMaxLines(3);
+        cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        cell.setText(getString(currentDefaultIsInApp ? R.string.BrowserAlwaysOpenExternal : R.string.BrowserAlwaysOpenInApp), "", false, false);
+        cell.setOnClickListener(v -> cell.setChecked(!cell.isChecked(), true));
+
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
+            final int account = UserConfig.selectedAccount;
+            final UserConfig.AccountSession session = UserConfig.getInstance(account).getAccountSession();
+            final java.util.function.BooleanSupplier valid = () -> AndroidUtilities.isContextSafe(context)
+                    && account == UserConfig.selectedAccount
+                    && (session.userId > 0 ? UserConfig.getInstance(account).matchesAccountSession(session)
+                        : UserConfig.getInstance(account).getAccountSession() == session
+                            && !UserConfig.getInstance(account).isClientActivated())
+                    && !SharedConfig.appLocked && !SharedConfig.isWaitingForPasscodeEnter;
+            app.exteraless.settingslist.ExpressiveStyle colors = new app.exteraless.settingslist.ExpressiveStyle(resourcesProvider);
+            app.exteraless.settingslist.ExpressiveActionSheet sheet = new app.exteraless.settingslist.ExpressiveActionSheet(
+                    context, resourcesProvider, getString(R.string.OpenUrlTitle));
+            TextView address = app.exteraless.settingslist.ExpressiveStyle.label(context, url, 16,
+                    app.exteraless.settingslist.ExpressiveStyle.ink(colors.hero), false);
+            address.setTextDirection(View.TEXT_DIRECTION_LTR);
+            address.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+            address.setHorizontallyScrolling(false);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) address.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+            address.setPadding(dp(16), dp(14), dp(16), dp(14));
+            address.setBackground(app.exteraless.settingslist.ExpressiveStyle.shape(colors.hero, 20, 20));
+            sheet.addContentView(address);
+            if (showCheckbox) {
+                LinearLayout options = new LinearLayout(context);
+                options.setOrientation(LinearLayout.VERTICAL);
+                options.addView(cell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+                sheet.addConfirmationOptions(options);
+                cell.getTextView().setMaxLines(Integer.MAX_VALUE);
+            }
+            // Exactly the native two choices. An unconfirmed dismissal never opens
+            // the browser or persists an exception for the website.
+            sheet.addConfirmationButtons(getString(R.string.Cancel), getString(R.string.Open), false,
+                    () -> whenDone.run(false, showCheckbox && cell.isChecked()),
+                    () -> { if (valid.getAsBoolean()) whenDone.run(true, showCheckbox && cell.isChecked()); });
+            sheet.prioritizeContentScrolling();
+            Activity activity = AndroidUtilities.findActivity(context);
+            if (activity != null && activity.getWindow() != null && sheet.getWindow() != null
+                    && (activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+                sheet.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            }
+            sheet.show();
+            return;
+        }
+
         final AlertDialog[] dialog = new AlertDialog[1];
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -1959,15 +2038,6 @@ public class AlertsCreator {
         urlView.setPadding(dp(14), dp(12), dp(14), dp(12));
 
         ThemeBind.fillBackground(urlView, Theme.createRoundRectDrawable(dp(22), Theme.multAlpha(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), 0.06f)), ThemeBind.multAlpha(Theme.key_dialogTextBlack, 0.06f), resourcesProvider);
-
-        final CheckBoxCell cell = new CheckBoxCell(context, 1, resourcesProvider);
-        cell.setMultiline(true);
-        cell.getTextView().getLayoutParams().width = LayoutHelper.MATCH_PARENT;
-        cell.getTextView().setSingleLine(false);
-        cell.getTextView().setMaxLines(3);
-        cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-        cell.setText(getString(currentDefaultIsInApp ? R.string.BrowserAlwaysOpenExternal : R.string.BrowserAlwaysOpenInApp), "", false, false);
-        cell.setOnClickListener(v -> cell.setChecked(!cell.isChecked(), true));
 
         final LinearLayout container = new LinearLayout(context);
         container.setOrientation(LinearLayout.VERTICAL);
@@ -3046,8 +3116,8 @@ public class AlertsCreator {
                         progress = dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE);
                     }
                     progress.init();
-                    final TLRPC.TL_messages_getFutureChatCreatorAfterLeave req = new TLRPC.TL_messages_getFutureChatCreatorAfterLeave();
-                    req.peer = MessagesController.getInputPeer(chat);
+                    final TLRPC.TL_channels_getFutureCreatorAfterLeave req = new TLRPC.TL_channels_getFutureCreatorAfterLeave();
+                    req.channel = MessagesController.getInputChannel(chat);
                     ConnectionsManager.getInstance(account).sendRequestTyped(req, AndroidUtilities::runOnUIThread, (futureCreatorAfterLeave, err) -> {
                         // Cancel or account changes during an expressive owner lookup
                         // must not turn a closed confirmation into an unexpected leave.
@@ -7508,60 +7578,6 @@ public class AlertsCreator {
         return builder;
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel) {
-        return createDrawOverlayPermissionDialog(activity, onCancel, false);
-    }
-
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel, boolean allowPictureInPicture) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        String svg = AndroidUtilities.readRes(R.raw.pip_video_request);
-
-        FrameLayout frameLayout = new FrameLayout(activity);
-        frameLayout.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{0xFF22364F, 0xFF22526A}));
-        frameLayout.setClipToOutline(true);
-        frameLayout.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + dp(6), AndroidUtilities.dpf2(6));
-            }
-        });
-
-        float aspectRatio = 472f / 936f;
-        View background = new View(activity);
-        background.setBackground(new BitmapDrawable(SvgHelper.getBitmap(svg, dp(320), dp(320 * aspectRatio), false)));
-        frameLayout.addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, -1, -1, -1, -1));
-
-        builder.setTopView(frameLayout);
-        builder.setTitle(LocaleController.getString(R.string.PermissionDrawAboveOtherAppsTitle));
-        builder.setMessage(LocaleController.getString(R.string.PermissionDrawAboveOtherApps));
-        builder.setPositiveButton(LocaleController.getString(R.string.Enable), (dialogInterface, i) -> {
-            if (activity != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    // no overlay and system PiP denied: the PiP settings are the closer fix
-                    if (allowPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !PipEnvironment.canDrawOverlays(activity) && !PipEnvironment.canUseSystemPip(activity)) {
-                        try {
-                            activity.startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:" + activity.getPackageName())));
-                            return;
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    try {
-                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                }
-            }
-        });
-        builder.notDrawBackgroundOnTopView(true);
-        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), onCancel);
-        builder.setTopViewAspectRatio(aspectRatio);
-        return builder;
-    }
-
     public static AlertDialog.Builder createDrawOverlayGroupCallPermissionDialog(Context context) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         String svg = AndroidUtilities.readRes(R.raw.pip_voice_request);
@@ -8141,7 +8157,12 @@ public class AlertsCreator {
             }
         }
 
-        final boolean[] checks = getDeleteMenuChecks();
+        final boolean[] checks = new boolean[]{
+                NaConfig.INSTANCE.getDefaultDeleteMenuBanUsers().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenReportSpam().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenuDeleteAll().Bool(),
+                NaConfig.INSTANCE.getDefaultDeleteMenuDoActionsInCommonGroups().Bool(),
+        };
         final boolean[] deleteForAll = new boolean[1];
         boolean canRevokeInbox = user != null && MessagesController.getInstance(currentAccount).canRevokePmInbox;
         int revokeTimeLimit;

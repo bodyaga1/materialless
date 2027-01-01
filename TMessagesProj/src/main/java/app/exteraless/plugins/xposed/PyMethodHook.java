@@ -99,7 +99,7 @@ public class PyMethodHook extends XC_MethodHook {
         if (afterCall != null) rememberAfterAdmission(param, epoch);
         if (afterCall != null && param.thisObject instanceof ActionBar.UnreadImageView
                 && param.method != null && "onDraw".equals(param.method.getName())
-                && HookFilter.evaluateAll(afterFilters, param, false)
+                && HookFilter.evaluateAll(pluginId, afterFilters, param, false)
                 && XposedHooks.canDispatch(pluginId, epoch) && ownsUnreadBadge(param.thisObject)) {
             ActionBar.UnreadImageView view = (ActionBar.UnreadImageView) param.thisObject;
             java.util.IdentityHashMap<MethodHookParam, ActionBar.UnreadImageView> draws = badgeDraws.get();
@@ -110,7 +110,7 @@ public class PyMethodHook extends XC_MethodHook {
             draws.put(param, view);
             view.beginPluginUnreadBadge();
         }
-        if (beforeCall != null && HookFilter.evaluateAll(beforeFilters, param, false)) {
+        if (beforeCall != null && HookFilter.evaluateAll(pluginId, beforeFilters, param, false)) {
             XposedHooks.PyResult result = XposedHooks.callPython(pluginId, beforeCall, param, beforeStats, epoch);
             // Coercion is cleanup for an entered hook that may already have
             // mutated the param, not work for a denied/no-op callback.
@@ -122,7 +122,7 @@ public class PyMethodHook extends XC_MethodHook {
     protected void afterHookedMethod(MethodHookParam param) {
         try {
             final Long epoch = takeAfterAdmission(param);
-            if (epoch != null && XposedHooks.canDispatch(pluginId, epoch) && afterCall != null && HookFilter.evaluateAll(afterFilters, param, true)) {
+            if (epoch != null && XposedHooks.canDispatch(pluginId, epoch) && afterCall != null && HookFilter.evaluateAll(pluginId, afterFilters, param, true)) {
                 XposedHooks.PyResult result = XposedHooks.callPython(pluginId, afterCall, param, afterStats, epoch);
                 if (result.invoked) HookNumbers.coerce(param);
             }

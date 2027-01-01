@@ -1683,6 +1683,13 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         };
     }
 
+    private CharSequence[] hideKeyboardOnScrollOptions() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return new CharSequence[]{
+                getString(R.string.LocalKeyboardDismissOff), getString(R.string.LocalKeyboardDismissNormal)};
+        return new CharSequence[]{getString(R.string.LocalKeyboardDismissOff),
+                getString(R.string.LocalKeyboardDismissNormal), getString(R.string.LocalKeyboardDismissInteractive)};
+    }
+
     private interface OnIndexSelected {
         void run(int index);
     }
@@ -1982,7 +1989,13 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
 
         // Строки с выбором из списка
-        if (position == doubleTapIncomingRow) {
+        if (position == hideKeyboardOnScrollRow) {
+            showOptions(view, hideKeyboardOnScrollOptions(), index -> {
+                app.exteraless.utils.KeyboardDismissConfig.setHideKeyboardOnScrollMode(index);
+                listAdapter.notifyItemChanged(position);
+            });
+            return;
+        } else if (position == doubleTapIncomingRow) {
             showDoubleTapOptions(position, false);
             return;
         } else if (position == doubleTapOutgoingRow) {
@@ -2304,7 +2317,6 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         if (position == hideReactionsPrivateRow) return ChatsConfig.hideReactionsInPrivate;
         if (position == unlimitedGifsRow) return NaConfig.INSTANCE.getUnlimitedSavedGifs();
         if (position == disableGreetingRow) return NekoConfig.dontSendGreetingSticker;
-        if (position == hideKeyboardOnScrollRow) return NekoConfig.hideKeyboardOnChatScroll;
         if (position == disableGlobalSearchRow) return NaConfig.INSTANCE.getDisableGlobalSearch();
         if (position == addCommaRow) return OpenExteraConfig.addCommaAfterMention;
         if (position == inlineMathRow) return ChatsConfig.inlineMathResult;
@@ -3057,8 +3069,6 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
                 cell.setTextAndCheck(getString(R.string.OEChatsAdminShortcuts), isQuickAdminShortcuts(), false);
             } else if (position == disableGreetingRow) {
                 cell.setTextAndCheck(getString(R.string.OEChatsDisableGreetingSticker), NekoConfig.dontSendGreetingSticker.Bool(), false);
-            } else if (position == hideKeyboardOnScrollRow) {
-                cell.setTextAndCheck(getString(R.string.HideKeyboardOnChatScroll), NekoConfig.hideKeyboardOnChatScroll.Bool(), false);
             } else if (position == disableGlobalSearchRow) {
                 cell.setTextAndCheck(getString(R.string.OEChatsDisableGlobalSearch), NaConfig.INSTANCE.getDisableGlobalSearch().Bool(), true);
             } else if (position == addCommaRow) {
@@ -3219,7 +3229,10 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
 
         private void bindSettings(TextSettingsCell cell, int position) {
-            if (position == textStyleRow) {
+            if (position == hideKeyboardOnScrollRow) {
+                cell.setTextAndValue(getString(R.string.HideKeyboardOnChatScroll),
+                        hideKeyboardOnScrollOptions()[app.exteraless.utils.KeyboardDismissConfig.hideKeyboardOnScrollMode()], false);
+            } else if (position == textStyleRow) {
                 cell.setText(getString(R.string.TextStyle), true);
             } else if (position == trackingFilterRow) {
                 String updated = LinkCleaner.lastUpdated();
@@ -3380,7 +3393,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
 
         private boolean isSettings(int position) {
-            return position == doubleTapIncomingRow || position == doubleTapOutgoingRow
+            return position == hideKeyboardOnScrollRow || position == doubleTapIncomingRow || position == doubleTapOutgoingRow
                     || position == bottomButtonRow || position == cameraTypeRow || position == stickerTimeRow
                     || position == videoMessagesCameraRow || position == doubleTapSeekDurationRow
                     || position == videoPlayerDecoderRow

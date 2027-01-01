@@ -54,7 +54,8 @@ def real_etg_ui(tmp_path_factory):
     combined='import app.exteraless.backup.EtgBackup;\nimport com.google.gson.*;\n'+combined
     # Replace the test-only JsonObject stand-in with Gson; keep the unrelated
     # JSON restore seam compilable (these tests invoke the actual ETG path).
-    combined=combined.replace('class JsonObject {final String payload;JsonObject(String s){payload=s;}}','')
+    combined, removed = re.subn(r'^class JsonObject \{[^\n]*\}$', '', combined, flags=re.MULTILINE)
+    assert removed == 1, 'replace the synthetic stand-in with actual Gson'
     combined=combined.replace('class JsonParseException extends RuntimeException {JsonParseException(String s){super(s);}}','')
     combined=combined.replace('json.payload','json.toString()').replace('new JsonObject(s)','JsonParser.parseString(s).getAsJsonObject()').replace('new JsonObject(value)','JsonParser.parseString(value).getAsJsonObject()')
     combined=combined.replace('class Uri {','class Uri extends android.net.Uri {')
@@ -80,7 +81,7 @@ def real_etg_ui(tmp_path_factory):
     subprocess.run([javac,'-encoding','UTF-8','-cp',str(gson),'-d',str(out),*map(str,[path,path_ui,path_suite,*real,*stubs])],check=True,timeout=30)
     return java,os.pathsep.join(map(str,(out,gson)))
 
-@pytest.mark.parametrize('scenario',[f'{kind}-{name}-{index}' for kind in ('unsupported','mixed','legacy','legacymixed','file','filemixed') for name in ('inner','outer') for index in (3,4)]+['both','same'])
+@pytest.mark.parametrize('scenario',[f'{kind}-{name}-{index}' for kind in ('unsupported','mixed','legacy','legacymixed','file','filemixed','json','jsonmixed') for name in ('inner','outer') for index in (3,4)]+['both','same'])
 def test_etg_remap_ui(real_etg_ui,tmp_path,scenario):
     java,classpath=real_etg_ui
     subprocess.run([java,'-ea','-cp',classpath,'EtgRemapUiFixture',scenario,str(tmp_path)],cwd=tmp_path,check=True,timeout=15)

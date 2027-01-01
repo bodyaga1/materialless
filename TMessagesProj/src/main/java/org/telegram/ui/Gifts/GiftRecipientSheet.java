@@ -90,6 +90,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import tw.nekomimi.nekogram.NekoConfig;
 
 /**
  * Who to send a gift to: Premium and gifts, or Stars. One tap opens the gift for that user.
@@ -628,6 +629,12 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
             return (int) Math.ceil(textPaint.measureText(text, start, end)) + dp(8 + 3);
         }
 
+        private static final float[] FADE_POSITIONS = new float[] { .17f, .41f, .59f, .87f };
+        private LinearGradient fadeGradient;
+        private float fadeGradientLeft;
+        private float fadeGradientWidth;
+        private int fadeGradientColor;
+
         @Override
         public void draw(@NonNull Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, @NonNull Paint paint) {
             final float textWidth = textPaint.measureText(text, start, end);
@@ -635,9 +642,16 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
             rect.set(x, cy - dp(9.5f), x + textWidth + dp(8), cy + dp(9.5f));
             canvas.drawRoundRect(rect, dp(6), dp(6), backgroundPaint);
             if (fade) {
-                final int color = textPaint.getColor(), clear = Theme.multAlpha(color, 0);
+                final int color = textPaint.getColor();
                 final float l = x + dp(4);
-                textPaint.setShader(new LinearGradient(l, 0, l + textWidth, 0, new int[] { color, clear, clear, color }, new float[] { .17f, .41f, .59f, .87f }, Shader.TileMode.CLAMP));
+                if (fadeGradient == null || fadeGradientLeft != l || fadeGradientWidth != textWidth || fadeGradientColor != color) {
+                    final int clear = Theme.multAlpha(color, 0);
+                    fadeGradient = new LinearGradient(l, 0, l + textWidth, 0, new int[] { color, clear, clear, color }, FADE_POSITIONS, Shader.TileMode.CLAMP);
+                    fadeGradientLeft = l;
+                    fadeGradientWidth = textWidth;
+                    fadeGradientColor = color;
+                }
+                textPaint.setShader(fadeGradient);
             }
             final Paint.FontMetrics fm = textPaint.getFontMetrics();
             canvas.drawText(text, start, end, x + dp(4), cy - (fm.ascent + fm.descent) / 2f, textPaint);
@@ -791,9 +805,11 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
                 BulletinFactory.of(container, resourcesProvider)
                     .createSimpleBulletin(R.raw.chats_infotip, LocaleController.formatPluralString("BotMultiContactsSelectorLimit", multiSelect.maxCount))
                     .show(true);
-                try {
-                    container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-                } catch (Exception ignore) {}
+                if (!NekoConfig.disableVibration.Bool()) {
+                    try {
+                        container.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    } catch (Exception ignore) {}
+                }
                 return;
             }
             selected.put(user.id, user);
@@ -841,6 +857,7 @@ public class GiftRecipientSheet extends BottomSheetWithRecyclerListView implemen
         return view -> ItemOptions.makeOptions(container, resourcesProvider, (View) view.getParent())
             .add(R.drawable.profile_discuss, getString(R.string.SendMessage), () -> openFragment(new ChatActivity(userArgs(user))))
             .add(R.drawable.msg_openprofile, getString(R.string.OpenProfile), () -> openFragment(new ProfileActivity(userArgs(user))))
+            .setScrimViewBackground(recyclerListView.getClipBackground((View) view.getParent()))
             .show();
     }
 

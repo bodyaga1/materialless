@@ -100,12 +100,12 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.WalletActivity;
-import org.telegram.utils.settings.SharedSettings;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -128,7 +128,6 @@ import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
 import org.telegram.ui.Components.HintsController;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
-import org.telegram.ui.Components.InstantCameraView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
@@ -177,7 +176,6 @@ import tw.nekomimi.nekogram.helpers.MainTabsHelper;
 import tw.nekomimi.nekogram.helpers.MonetHelper;
 import tw.nekomimi.nekogram.helpers.PasscodeHelper;
 import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
-import tw.nekomimi.nekogram.settings.NekoSettingsActivity;
 import tw.nekomimi.nekogram.ui.BottomBuilder;
 import tw.nekomimi.nekogram.utils.AndroidUtil;
 import xyz.nextalone.nagram.NaConfig;
@@ -317,7 +315,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
-        observersGroup = NotificationCenter.getGlobalInstance()
+        observersGroup = getNotificationCenter()
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
@@ -429,13 +427,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 if (id == -1) {
                     if (hasMainTabs) {
                         // no back on the main tab: the left button opens the QR code (with the search open, the action bar closes it instead)
-                        final Bundle args = new Bundle();
-                        args.putLong("user_id", getUserConfig().getClientUserId());
-                        args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
-                        presentFragment(new QrShareActivity(args));
+                        openOwnQrCode();
                     } else {
                         finishFragment();
                     }
+                } else if (id == 3) {
+                    openOwnQrCode();
                 } else if (id == 2) {
                     presentSettingFragment(new LogoutActivity());
                 }
@@ -483,6 +480,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         otherItem = menu.addItem(1, R.drawable.ic_ab_other);
         otherItem.setContentDescription(getString(R.string.AccDescrMoreOptions));
+        if (!hasMainTabs) {
+            otherItem.addSubItem(3, R.drawable.msg_qrcode, getString(R.string.QrCode));
+        }
         otherItem.addSubItem(2, R.drawable.msg_leave, getString(R.string.LogOut));
 
         search = new ProfileActivity.SearchAdapter(this, context) {
@@ -1109,7 +1109,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     /** The list does not stop with the avatar half hidden: it scrolls on to the shown or the hidden avatar. */
     private void snapAvatarHide() {
-        if (avatarGooey == null || searchItem != null && searchItem.isSearchFieldVisible2() || avatarHideShown <= 0 || avatarHideShown >= 1) {
+        if (avatarGooey == null || searchItem != null && searchItem.isSearchFieldVisible2() || avatarHideShown <= 0 || avatarHideShown >= 1 || !listView.canScrollVertically(1)) {
             return;
         }
         if (avatarHideShown >= 0.5f) {
@@ -1259,7 +1259,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 getString(R.string.GraceSuggestionMessage),
                 null, null,
                 getString(R.string.GraceSuggestionButton), v -> {
-                    Browser.openUrl(getContext(), getMessagesController().premiumManageSubscriptionUrl);
+                    Browser.openUrl(getContext(), getMessagesController().config.premiumManageSubscriptionUrl.get());
                     getMessagesController().removeSuggestion(0, "PREMIUM_GRACE");
                 }
             ));
@@ -1358,11 +1358,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 long balance = c.getBalance().amount;
                 items.add(SettingCell.Factory.of(12, 0xFFEFA612, 0xFFE77512, R.drawable.settings_stars, getString(R.string.TelegramStars), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
             }
-            StarsController.getInstance(currentAccount, true).getBalance();
-            if (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive()))) {
-                final StarsController c = StarsController.getTonInstance(currentAccount);
-                final long balance = c.getBalance().amount;
-                items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
+            final StarsController tonEarnings = StarsController.getTonInstance(currentAccount);
+            final TL_stars.StarsAmount tonBalance = tonEarnings.getBalance();
+            if (tonEarnings.balanceAvailable() && tonBalance.positive()) {
+                items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
             }
 
 
@@ -1529,12 +1528,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 break;
             }
-            case 101: {
-                presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null));
+            case 100: {
+                if (app.exteraless.general.GeneralConfig.showNagramSettings()) {
+                    presentFragment(new tw.nekomimi.nekogram.settings.NekoSettingsActivity());
+                }
                 break;
             }
-            case 100: {
-                presentFragment(new NekoSettingsActivity());
+            case 101: {
+                presentFragment(new StickersActivity(MediaDataController.TYPE_IMAGE, null));
                 break;
             }
             case -1: {
@@ -1559,14 +1560,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case -2: {
                 // «Настройки exteraless»: родные разделы exteraless
                 presentFragment(new OpenExteraSettingsActivity());
-                break;
-            }
-            case 26: {
-                presentFragment(new AudioRecorderSettingsActivity());
-                break;
-            }
-            case 27: {
-                presentFragment(new HeaderSettingsActivity());
                 break;
             }
         }
@@ -2781,6 +2774,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private boolean leftButtonIsBack = true;
+
+    private void openOwnQrCode() {
+        final Bundle args = new Bundle();
+        args.putLong("user_id", getUserConfig().getClientUserId());
+        args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
+        presentFragment(new QrShareActivity(args));
+    }
 
     private void checkUi_menuItems() {
         if (!hasMainTabs) {

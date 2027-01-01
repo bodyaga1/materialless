@@ -12,6 +12,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
+import android.content.res.ColorStateList;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.ListView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.view.ViewGroup;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -21,6 +33,7 @@ import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.DispatchQueue;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.ActionBar;
@@ -32,14 +45,21 @@ import org.telegram.ui.Components.SectionsScrollView;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.List;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Locale;
 
 import app.exteraless.appearance.InterfaceFonts;
+import app.exteraless.appearance.InterfaceFontVariants;
+import app.exteraless.appearance.GoogleInterfaceFonts;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.TapFeedback;
 import app.exteraless.settingslist.ExpressiveStyle;
 
 public final class MaterialFontsActivity extends BaseFragment {
     private static final int PICK_FONT = 7931;
+    private static final DispatchQueue googleQueue = new DispatchQueue("materialless-google-fonts");
     private static final int SYSTEM = 0, LIBRARY = 1, MY_FONTS = 2;
     private final TextView[] choices = new TextView[InterfaceFonts.LAST_FAMILY + 1];
     private final TextView[] specimens = new TextView[choices.length];
@@ -53,7 +73,7 @@ public final class MaterialFontsActivity extends BaseFragment {
     private ExpressiveStyle colors;
     private SectionsScrollView scroll;
     private LinearLayout screen, footer;
-    private TextView fontTitle, headline, sample, apply, pick;
+    private TextView fontTitle, headline, sample, apply, pick, googleFonts, variants;
     private int category = -1;
     private final int[] pendingWeights = new int[InterfaceFonts.LAST_FAMILY + 1];
     {
@@ -64,6 +84,14 @@ public final class MaterialFontsActivity extends BaseFragment {
     private boolean loading;
 
     @Override public boolean isSupportEdgeToEdge() { return true; }
+
+    // This screen owns its header and background; a navigation crossfade must
+    // not draw the preceding settings header (or its search button) above it.
+    @Override public boolean isActionBarCrossfadeEnabled() { return false; }
+
+    @Override public int getSwipeBackStatusBarColor() {
+        return colors != null ? colors.canvas | 0xff000000 : super.getSwipeBackStatusBarColor();
+    }
 
     @Override protected boolean drawSimpleGlassNavigationBar() { return false; }
 
@@ -77,7 +105,7 @@ public final class MaterialFontsActivity extends BaseFragment {
         });
         colors = new ExpressiveStyle(getResourceProvider());
         FrameLayout frame = new FrameLayout(context);
-        frame.setBackgroundColor(colors.canvas);
+        frame.setBackgroundColor(colors.canvas | 0xff000000);
         screen = new LinearLayout(context);
         screen.setOrientation(LinearLayout.VERTICAL);
         frame.addView(screen, MATCH_PARENT, MATCH_PARENT);
@@ -88,9 +116,15 @@ public final class MaterialFontsActivity extends BaseFragment {
         scroll.setDrawSectionSurfaces(false);
         scroll.setDrawSectionCorners(false);
         scroll.addView(column, MATCH_PARENT, WRAP_CONTENT);
-        // The separate native header owns its inset. A pinned preview must not
-        // live inside the scrolling glass list (which adds its own header inset).
+        // Keep the native pills, but put the bar inside our opaque root. When
+        // the bar is a separate navigation-container child, that container
+        // offsets the content below it and the transparent header exposes the
+        // previous screen. The layout now measures the bar above the pinned
+        // preview itself; the scrolling list must not request another inset.
         applyStandaloneSettingsHeader();
+        actionBar.setAddToContainer(false);
+        AndroidUtilities.removeFromParent(actionBar);
+        screen.addView(actionBar, MATCH_PARENT, WRAP_CONTENT);
         final android.content.res.Configuration config = context.getResources().getConfiguration();
         final float fontScale = Math.max(1f, config.fontScale);
         final boolean singleColumn = config.screenWidthDp / fontScale < 310;
@@ -182,13 +216,20 @@ public final class MaterialFontsActivity extends BaseFragment {
             addChoice(context, categories[LIBRARY], font.id(), font.label);
         }
         counts[LIBRARY].setText(String.valueOf(InterfaceFonts.BundledFont.values().length));
+        googleFonts = button(context, "Google Fonts", colors.surface);
+        googleFonts.setOnClickListener(v -> openGoogleFonts());
+        categories[LIBRARY].addView(googleFonts, row(MATCH_PARENT, WRAP_CONTENT, 0, 10));
         for (int family = InterfaceFonts.CUSTOM; family <= InterfaceFonts.LAST_CUSTOM; family++) {
-            String name = tr("Мой шрифт", "My font") + " " + (family - InterfaceFonts.CUSTOM + 1);
+            String name = customName(family, family == previewSlot ? preview : null);
             addChoice(context, categories[MY_FONTS], family, name);
         }
         pick = button(context, tr("Добавить шрифт · TTF / OTF", "Add font · TTF / OTF"), colors.surface);
         pick.setOnClickListener(v -> openFile());
         categories[MY_FONTS].addView(pick, row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
+        variants = button(context, tr("Оси и запасной шрифт", "Axes & fallback font"), colors.surface);
+        variants.setVisibility(Build.VERSION.SDK_INT >= 26 ? View.VISIBLE : View.GONE);
+        variants.setOnClickListener(v -> openVariants());
+        categories[MY_FONTS].addView(variants, row(MATCH_PARENT, WRAP_CONTENT, 0, 6));
 
         footer = new LinearLayout(context);
         footer.setOrientation(LinearLayout.VERTICAL);
@@ -363,7 +404,8 @@ public final class MaterialFontsActivity extends BaseFragment {
                 .setTitle(tr("Удалить шрифт?", "Delete this font?"))
                 .setNegativeButton(tr("Отмена", "Cancel"), null)
                 .setPositiveButton(tr("Удалить", "Delete"), (dialog, which) -> {
-                    boolean active = InterfaceFonts.selected() == family;
+                    int selectedFamily = InterfaceFonts.selected();
+                    boolean active = selectedFamily == family || InterfaceFonts.fallbackFamily(selectedFamily, null) == family;
                     if (!InterfaceFonts.delete(family)) return;
                     pendingWeights[family] = -1;
                     if (selection == family) selection = InterfaceFonts.selected();
@@ -385,6 +427,8 @@ public final class MaterialFontsActivity extends BaseFragment {
     private void setLoading(boolean value) {
         loading = value;
         pick.setEnabled(!value);
+        googleFonts.setEnabled(!value);
+        variants.setEnabled(!value);
         apply.setEnabled(!value);
         apply.setAlpha(value ? .5f : 1f);
         pick.setText(value ? tr("Читаем шрифт…", "Loading font…") : tr("Добавить шрифт · TTF / OTF", "Add font · TTF / OTF"));
@@ -418,10 +462,240 @@ public final class MaterialFontsActivity extends BaseFragment {
                 preview = result;
                 previewSlot = slot;
                 pendingWeights[slot] = -1;
+                choices[slot].setText(customName(slot, preview));
                 select(slot, true);
                 showCategory(MY_FONTS, true);
             });
         });
+    }
+
+    private String customName(int family, InterfaceFonts.Preview imported) {
+        String name = InterfaceFonts.localName(family, imported);
+        return name.isEmpty() ? tr("Мой шрифт", "My font") + " " + (family - InterfaceFonts.CUSTOM + 1) : name;
+    }
+
+    private void openGoogleFonts() {
+        if (loading || getParentActivity() == null) return;
+        if (emptySlot() < 0) {
+            BulletinFactory.of(this).createErrorBulletin(tr("Удалите один из трёх сохранённых шрифтов", "Delete one of the three saved fonts first")).show();
+            return;
+        }
+        final int request = ++generation;
+        setLoading(true);
+        googleFonts.setText(tr("Загружаем каталог…", "Loading catalog…"));
+        googleQueue.postRunnable(() -> {
+            List<GoogleInterfaceFonts.Family> result;
+            try { result = GoogleInterfaceFonts.catalog(); }
+            catch (Exception error) { result = null; }
+            final List<GoogleInterfaceFonts.Family> families = result;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (request != generation || isFinished || isFinishing()) return;
+                setLoading(false);
+                googleFonts.setText("Google Fonts");
+                if (families == null) { googleError(); return; }
+                showGoogleCatalog(families);
+            });
+        });
+    }
+
+    private void showGoogleCatalog(List<GoogleInterfaceFonts.Family> families) {
+        Context context = getParentActivity();
+        if (context == null) return;
+        LinearLayout body = new LinearLayout(context);
+        body.setPadding(dp(16), 0, dp(16), 0);
+        body.setOrientation(LinearLayout.VERTICAL);
+        EditText search = new EditText(context);
+        search.setSingleLine(true);
+        search.setTextColor(colors.text);
+        search.setHintTextColor(colors.secondary);
+        search.setHint(tr("Поиск шрифтов", "Search fonts"));
+        search.setPadding(dp(16), dp(12), dp(16), dp(12));
+        search.setBackground(ExpressiveStyle.shape(colors.surface, 22, 22));
+        body.addView(search, MATCH_PARENT, WRAP_CONTENT);
+        TextView hint = label(context, tr("Загрузка выбранного шрифта из Google. Аа — есть кириллица.", "Downloads the selected font from Google. Аа — supports Cyrillic."), 13, colors.secondary, false);
+        body.addView(hint, row(MATCH_PARENT, WRAP_CONTENT, 0, 8));
+        ArrayList<GoogleInterfaceFonts.Family> shown = new ArrayList<>(families);
+        ListView list = new ListView(context);
+        list.setDivider(null);
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int position) { return shown.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convert, ViewGroup parent) {
+                TextView text = convert instanceof TextView ? (TextView) convert : label(context, "", 16, colors.text, false);
+                text.setText(shown.get(position).toString());
+                text.setPadding(dp(16), dp(13), dp(16), dp(13));
+                return text;
+            }
+        };
+        list.setAdapter(adapter);
+        int height = Math.min(320, Math.max(100, context.getResources().getConfiguration().screenHeightDp / 3));
+        body.addView(list, new LinearLayout.LayoutParams(MATCH_PARENT, dp(height)));
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence q, int start, int before, int count) {
+                String needle = q.toString().trim().toLowerCase(Locale.ROOT);
+                shown.clear();
+                for (GoogleInterfaceFonts.Family family : families)
+                    if (family.name.toLowerCase(Locale.ROOT).contains(needle)) shown.add(family);
+                adapter.notifyDataSetChanged();
+                list.setSelection(0);
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        AlertDialog dialog = new AlertDialog.Builder(context, getResourceProvider()).setTitle("Google Fonts")
+                .setView(body).setNegativeButton(tr("Закрыть", "Close"), null).create();
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= shown.size()) return;
+            GoogleInterfaceFonts.Family family = shown.get(position);
+            dialog.dismiss();
+            downloadGoogleFont(family);
+        });
+        showDialog(dialog);
+    }
+
+    private void downloadGoogleFont(GoogleInterfaceFonts.Family family) {
+        int slot = emptySlot();
+        if (loading || slot < 0) return;
+        final int request = ++generation;
+        setLoading(true);
+        googleFonts.setText(tr("Загружаем…", "Downloading…"));
+        googleQueue.postRunnable(() -> {
+            InterfaceFonts.Preview loaded;
+            try { loaded = GoogleInterfaceFonts.download(family); }
+            catch (Exception error) { loaded = null; }
+            final InterfaceFonts.Preview result = loaded;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (request != generation || isFinished || isFinishing()) {
+                    if (result != null) result.discard();
+                    return;
+                }
+                setLoading(false);
+                googleFonts.setText("Google Fonts");
+                if (result == null || InterfaceFonts.hasSavedFont(slot)) {
+                    if (result != null) result.discard();
+                    googleError();
+                    return;
+                }
+                if (preview != null) preview.discard();
+                preview = result;
+                previewSlot = slot;
+                pendingWeights[slot] = -1;
+                choices[slot].setText(customName(slot, preview));
+                select(slot, true);
+                showCategory(MY_FONTS, true);
+            });
+        });
+    }
+
+    private void googleError() {
+        if (!isFinished && getParentActivity() != null) BulletinFactory.of(this)
+                .createErrorBulletin(tr("Не удалось загрузить шрифт Google. Проверьте сеть и попробуйте снова.", "Could not download Google font. Check your connection and retry.")).show();
+    }
+
+    private void openVariants() {
+        final int family = selection;
+        if (loading || !InterfaceFonts.isLocalFamily(family) || getParentActivity() == null) {
+            if (!loading && getParentActivity() != null) BulletinFactory.of(this).createErrorBulletin(tr("Выберите локальный шрифт", "Select an imported font first")).show();
+            return;
+        }
+        final InterfaceFonts.Preview currentPreview = family == previewSlot ? preview : null;
+        final List<InterfaceFontVariants.Axis> axes = InterfaceFonts.editableAxes(family, currentPreview);
+        final Map<String, Float> values = InterfaceFonts.axisValues(family, currentPreview);
+        Context context = getParentActivity();
+        LinearLayout form = new LinearLayout(context);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), 0, dp(16), dp(12));
+        final int[] fallbackChoice = {Build.VERSION.SDK_INT >= 29 ? InterfaceFonts.fallbackFamily(family, currentPreview) : -1};
+        TextView example = label(context, "Hello, мир! · 012345", 24, colors.text, false);
+        example.setPadding(dp(16), dp(16), dp(16), dp(16));
+        example.setBackground(ExpressiveStyle.shape(colors.hero, 20, 20));
+        Runnable refreshExample = () -> example.setTypeface(InterfaceFonts.variantSample(family, currentPreview, values, fallbackChoice[0]));
+        refreshExample.run();
+        form.addView(example, MATCH_PARENT, WRAP_CONTENT);
+        if (axes.isEmpty()) form.addView(label(context, tr("У этого шрифта нет переменных осей", "This font has no variable axes"), 14, colors.secondary, false));
+        for (InterfaceFontVariants.Axis axis : axes) {
+            if ("ital".equals(axis.tag)) continue; // Italic is selected by the native text role.
+            String axisTitle = switch (axis.tag) {
+                case "wght" -> tr("Насыщенность", "Weight");
+                case "wdth" -> tr("Ширина", "Width");
+                case "opsz" -> tr("Оптический размер", "Optical size");
+                case "slnt" -> tr("Наклон", "Slant");
+                case "GRAD" -> tr("Толщина штриха", "Grade");
+                default -> axis.tag;
+            };
+            TextView value = label(context, "", 15, colors.text, true);
+            SeekBar slider = new SeekBar(context);
+            slider.setProgressTintList(ColorStateList.valueOf(colors.primary));
+            slider.setThumbTintList(ColorStateList.valueOf(colors.primary));
+            slider.setMax(1000);
+            float initial = Math.max(axis.min, Math.min(axis.max, values.getOrDefault(axis.tag, "wght".equals(axis.tag) ? 400f : axis.def)));
+            value.setText(axisTitle + " · " + String.format(Locale.ROOT, "%.1f", initial));
+            slider.setProgress(Math.round((initial - axis.min) / (axis.max - axis.min) * 1000));
+            slider.setContentDescription(axisTitle);
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {
+                    example.removeCallbacks(refreshExample);
+                    refreshExample.run();
+                }
+                @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    float selected = axis.min + (axis.max - axis.min) * progress / 1000f;
+                    values.put(axis.tag, selected);
+                    value.setText(axisTitle + " · " + String.format(Locale.ROOT, "%.1f", selected));
+                    example.removeCallbacks(refreshExample);
+                    example.postDelayed(refreshExample, 90);
+                }
+            });
+            form.addView(value, row(MATCH_PARENT, WRAP_CONTENT, 0, 10));
+            form.addView(slider, row(MATCH_PARENT, WRAP_CONTENT, 0, 0));
+        }
+        final RadioGroup fallback = new RadioGroup(context);
+        fallback.setOrientation(LinearLayout.VERTICAL);
+        final int originalFallback = fallbackChoice[0];
+        if (Build.VERSION.SDK_INT >= 29) {
+            form.addView(label(context, tr("Запасной шрифт для отсутствующих символов", "Fallback for missing characters"), 16, colors.primary, true), row(MATCH_PARENT, WRAP_CONTENT, 0, 12));
+            for (int candidate = -1; candidate <= InterfaceFonts.LAST_CUSTOM; candidate++) {
+                if (candidate != -1 && (!InterfaceFonts.isLocalFamily(candidate) || candidate == family || !InterfaceFonts.hasSavedFont(candidate))) continue;
+                RadioButton item = new RadioButton(context);
+                item.setId(100 + candidate);
+                item.setTextColor(colors.text);
+                item.setButtonTintList(ColorStateList.valueOf(colors.primary));
+                item.setText(candidate < 0 ? tr("Системный по умолчанию", "System default") : customName(candidate, null));
+                fallback.addView(item);
+                if (candidate == originalFallback) fallback.check(item.getId());
+            }
+            fallback.setOnCheckedChangeListener((group, id) -> {
+                fallbackChoice[0] = Math.max(-1, id - 100);
+                refreshExample.run();
+            });
+            form.addView(fallback, MATCH_PARENT, WRAP_CONTENT);
+        } else {
+            form.addView(label(context, tr("Запасные шрифты доступны с Android 10", "Custom fallback fonts require Android 10"), 13, colors.secondary, false));
+        }
+        ScrollView scrollForm = new ScrollView(context);
+        scrollForm.addView(form);
+        showDialog(new AlertDialog.Builder(context, getResourceProvider())
+                .setTitle(tr("Параметры шрифта", "Font options"))
+                .setView(scrollForm, Math.min(dp(420), context.getResources().getDisplayMetrics().heightPixels / 2))
+                .setNegativeButton(tr("Отмена", "Cancel"), null)
+                .setNeutralButton(tr("Сбросить", "Reset"), (dialog, which) -> applyVariants(family, currentPreview, new java.util.LinkedHashMap<>(), -1))
+                .setPositiveButton(tr("Сохранить параметры", "Save options"), (dialog, which) ->
+                        applyVariants(family, currentPreview, values, fallbackChoice[0]))
+                .create());
+    }
+
+    private void applyVariants(int family, InterfaceFonts.Preview currentPreview, Map<String, Float> axes, int fallback) {
+        if (isFinished || selection != family || (family == previewSlot ? preview : null) != currentPreview) return;
+        if (!InterfaceFonts.saveVariants(family, currentPreview, axes, fallback)) {
+            fontApplyError(true);
+            return;
+        }
+        select(family, true);
+        if (currentPreview == null && InterfaceFonts.selected() == family && getParentLayout() != null) {
+            getParentLayout().rebuildAllFragmentViews(false, false);
+        }
     }
 
     private void applySelectedFont() {

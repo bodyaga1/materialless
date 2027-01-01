@@ -49,7 +49,15 @@ public final class PredictiveBackAnimationHelper {
     private final RectF commitTargetEnteringRect = new RectF();
 
     /** Интерполятор самого жеста. */
-    private final Interpolator gestureInterpolator = new PathInterpolator(0.1f, 0.1f, 0.0f, 1.0f);
+    private static final Interpolator gestureInterpolator = new PathInterpolator(0.1f, 0.1f, 0.0f, 1.0f);
+
+    public static boolean isEnabled() {
+        return android.os.Build.VERSION.SDK_INT >= 34 && app.exteraless.appearance.MaterialMotion.enabled();
+    }
+
+    public static float getGestureProgress(float progress) {
+        return gestureInterpolator.getInterpolation(Math.max(0f, Math.min(1f, progress)));
+    }
     /** Докатывание после отпускания — M3 «emphasized». */
     private final Interpolator postCommitInterpolator = createEmphasizedInterpolator();
     private final Interpolator verticalMoveInterpolator = new DecelerateInterpolator();

@@ -162,6 +162,27 @@ public class EtgBackupCompatibilityFixture {
     static int applyPrepared(Object plan) throws Exception {
         return (Integer) EtgBackup.class.getMethod("applyPreparedImport", plan.getClass()).invoke(null, plan);
     }
+    static void feedSource() throws Exception {
+        Object validation = validationOnMain();
+        for (int mode : new int[]{0, 1, 2, -1, 3}) {
+            JsonObject entry = new JsonObject(), document = new JsonObject();
+            entry.addProperty("feedSource", mode); document.add("exteraconfig", entry);
+            int accepted = mode >= 0 && mode <= 2 ? 1 : 0;
+            equal(EtgBackup.countKnownKeys(document), accepted, "raw feed mode validation");
+            Object plan = prepareOnWorker(validation, document);
+            equal(preparedCount(plan), accepted, "prepared feed mode validation");
+            for (boolean prepared : new boolean[]{false, true}) {
+                AppearanceConfig.feedSource.setConfigInt(1);
+                ConfigItem.resetWrites();
+                equal(prepared ? applyPrepared(plan) : EtgBackup.applyBackup(document), accepted, "feed mode applied count");
+                equal(ConfigItem.totalWrites(), accepted, "only valid modes write one setting");
+                int expected = accepted == 1 ? mode : 1;
+                equal(AppearanceConfig.feedSource(), expected, "persisted feed mode");
+                JsonObject exported = JsonParser.parseString(EtgBackup.buildBackup(false)).getAsJsonObject();
+                equal(exported.getAsJsonObject("exteraconfig").get("feedSource").getAsInt(), expected, "export/import parity");
+            }
+        }
+    }
     static void preparedParity(File directory) throws Exception {
         JsonObject backup = legacy(write(directory, "prepared-mixed.extera", DOCUMENT));
         Object validation = validationOnMain();
@@ -604,6 +625,7 @@ public class EtgBackupCompatibilityFixture {
         switch (args[0]) {
             case "legacy-format": legacyFormat(directory); break;
             case "file-uri-format": importFormat(directory); break;
+            case "feed-source": feedSource(); break;
             case "known-apply": knownAndApply(directory); break;
             case "prepared-parity": preparedParity(directory); break;
             case "remap-import-policy": remapImportPolicy(directory); break;

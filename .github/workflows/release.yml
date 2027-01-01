@@ -43,8 +43,9 @@ jobs:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_HARDLINK: "true"
       CCACHE_NOHASHDIR: "true"
-      CCACHE_MAXSIZE: "2G"
-      NATIVE_TARGET: "universal"
+      # Fast builds are strictly manual, nonpublishing, and confined to the permanent test branch.
+      CCACHE_MAXSIZE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' && '4G' || '2G' }}
+      NATIVE_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == false && inputs.beta == true && github.ref == 'refs/heads/ci/exteragram-13.5.0-20261231' && 'arm64-v8a' || 'universal' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -77,6 +78,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2.23
         with:
           key: android-ndk
+          max-size: ${{ env.CCACHE_MAXSIZE }}
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
       - name: Set up Android SDK Tools

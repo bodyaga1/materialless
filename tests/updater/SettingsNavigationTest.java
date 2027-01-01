@@ -58,14 +58,14 @@ public class SettingsNavigationTest {
         static void setEnabled(boolean value) { enabled = value; }
     }
     static class AppearanceConfig {
-        static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag();
+        static Flag floatingDock=new Flag(),localPremiumFolderIcons=new Flag(),savedMessagesHeaderButton=new Flag(),pinInSelectionBar=new Flag();
         static boolean materialPlayer = true, exteraPlayer;
         static boolean md3Player() { return BuiltInFeatures.redesignsEnabled() && materialPlayer; }
         static boolean useExteraMusicPlayer() { return exteraPlayer; }
         static void setUseExteraMusicPlayer(boolean enabled) { exteraPlayer = enabled; }
     }
     static class ChatsConfig { static Flag textAnimation=new Flag(); }
-    static class NekoConfig { static Flag unlimitedFavedStickers=new Flag(),disableVibration=new Flag(),localPremium=new Flag(); }
+    static class NekoConfig { static Flag unlimitedFavedStickers=new Flag(),disableVibration=new Flag(),localPremium=new Flag(),saveCameraToGallery=new Flag(),dontScrollOnSend=new Flag(); }
     static class NewYearHat { static boolean value,tilt; static boolean enabled(){return value;} static void setEnabled(boolean v){value=v;} static boolean tilted(){return tilt;} static void setTilted(boolean v){tilt=v;} }
     static class MslConfig { static final String KEY_ENABLED="list"; static boolean value; static boolean enabled(){return value;} static void setBool(String k,boolean v){value=v;} }
     static class BuiltInFeatures {
@@ -103,6 +103,7 @@ public class SettingsNavigationTest {
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
         static boolean bool(String k){return values.getOrDefault(k,false);}
+        static boolean bool(String k,boolean fallback){return values.getOrDefault(k,fallback);}
         static final String LARGE_CARDS="large_cards", SCROLL_BLUR_STRENGTH="scroll_blur_strength", PLATE_STYLE="plate_style", SPLASH_SPEED="splash_speed";
         static void setBool(String k,boolean v){values.put(k,v);if(k.equals(LARGE_CARDS))large=v;}
         static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else throw new AssertionError(k);}
@@ -154,9 +155,10 @@ public class SettingsNavigationTest {
     static class MaterialAccentActivity extends Fragment {}
     static class FloatingDockSettingsActivity extends Fragment {}
     static class FloatingDockStudio {
-        static void open(Object activity, String page, String key, Runnable fallback) {
-            if (!"home".equals(page) || key != null) throw new AssertionError("Wrong Studio route");
-            fallback.run();
+        static class StudioActivity extends Fragment {
+            StudioActivity(String page, String key) {
+                if (!"home".equals(page) || key != null) throw new AssertionError("Wrong Studio route");
+            }
         }
     }
     static class MaterialSettingsListActivity extends Fragment {}
@@ -177,6 +179,8 @@ public class SettingsNavigationTest {
     }
     static class QuickStickersSettingsActivity extends Fragment {}
     static class InAppNotificationsSettingsActivity extends Fragment {}
+    static class LocalRoundVideoShape { static int selected(){return 0;} }
+    static class LiveUpdates { static final String PREF_KEY="live_updates"; static int changes; static void onPreferenceChanged(){changes++;} }
     static class OpenExteraGeneralActivity extends Fragment { String row;void scrollToRow(String k,Object o){row=k;} }
     static class OpenExteraGlyphActivity extends Fragment {}
     static class OpenExteraAyuMomentsActivity extends Fragment {}
@@ -233,6 +237,8 @@ public class SettingsNavigationTest {
         void choosePublicProfileDesign(){} String publicDesignSubtitle(){return "Off";}
         void chooseSplashStyle(){}
         void chooseLongRoundDuration(boolean minutes){}
+        int roundShapeChoiceOpened;
+        void chooseLocalRoundVideoShape(){roundShapeChoiceOpened++;}
         void showRestartHint(){}
         void toggleRedesigns(){BuiltInFeatures.setBool(BuiltInFeatures.MATERIALLESS_REDESIGNS,!BuiltInFeatures.redesignsEnabled());refreshDesign();}
         int avatarChoiceOpen;
@@ -383,6 +389,8 @@ public class SettingsNavigationTest {
         if (redesign) expected.put(offset++, "splashStyle");
         if (redesign) expected.put(offset++, "dialogsDockSearchOnly");
         if (redesign) expected.put(offset++, "settingsCardCollapse");
+        if (redesign) expected.put(offset++, "savedMessagesHeaderButton");
+        if (redesign) expected.put(offset++, "pinInSelectionBar");
         expect(screen.getSearchRows().equals(expected), "visual grouping changed legacy search GUID offsets");
         for (String key : expected.values()) {
             expect(key.equals(screen.rows.get(screen.rowMap.get(key)).key), "deep link no longer points to visible row: " + key);
@@ -478,7 +486,7 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("expressiveSettings", "appearance", "cardSize", "fontFamily"));
                                 if (sdk >= 31) expected.add("customAccents");
                                 if (expressive) expected.add("profileStudio");
-                                expected.add("profilePublicDesign");
+                                expected.addAll(List.of("profilePublicDesign", "savedMessagesHeaderButton", "pinInSelectionBar"));
                                 expected.addAll(List.of("@Navigation and settings", "floatingDock", "floatingDockSettings", "dialogsSearchLeft", "dialogsDockSearchOnly", "dialogsGhostButton",
                                         "materialSettingsListSwitch", "materialSettingsList"));
                                 if (expressive) expected.add("hideUnusedSettings");
@@ -520,7 +528,7 @@ public class SettingsNavigationTest {
                                 expect(screen.open("animationStudio") instanceof AnimationStudioActivity, "animation studio route");
                                 expect(screen.open("sectionAnimationEditor") instanceof SectionAnimationSettingsActivity, "screen transition route");
                                 expect(screen.open("scrollAnimationEditor") instanceof ScrollAnimationSettingsActivity, "list motion route");
-                                expect(screen.open("floatingDockSettings") instanceof FloatingDockSettingsActivity, "dock fallback route");
+                                expect(screen.open("floatingDockSettings") instanceof FloatingDockStudio.StudioActivity, "dock Studio route");
                                 expect(screen.open("materialSettingsList") instanceof MaterialSettingsListActivity, "settings layout route");
                             }
                         }
@@ -551,6 +559,12 @@ public class SettingsNavigationTest {
                 "setup wizard remains available from settings in manual mode");
         MateriallessSettingsActivity appearance=(MateriallessSettingsActivity)root.open("interface");appearance.updateRows();expandAllAppearance(appearance);appearance.verifyRows();
         MateriallessSettingsActivity chats=(MateriallessSettingsActivity)root.open("messages");chats.updateRows();chats.verifyRows();
+        for(String key:List.of("saveCameraToGallery","dontScrollOnSend")) {
+            int position=chats.rowMap.get(key);
+            expect(position>chats.rowMap.get("quickStickers"),"new chat preferences must not shift older search IDs");
+            chats.open(key);expect(chats.find(key).checked.getAsBoolean(),"enable "+key);
+            chats.open(key);expect(!chats.find(key).checked.getAsBoolean(),"disable "+key);
+        }
         expect(!chats.rowMap.containsKey("localPremiumReactions"), "reactions moved out of chat settings");
         MateriallessSettingsActivity premium = (MateriallessSettingsActivity) root.open("localPremiumMenu");
         premium.updateRows();
@@ -645,7 +659,7 @@ public class SettingsNavigationTest {
             expect(appearance.find("cardSize").subtitle.equals("Large"),"restored card size");
             BuiltInFeatures.style = (BuiltInFeatures.style + 1) % 3;
         }
-        for(String key:new String[]{"headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
+        for(String key:new String[]{"savedMessagesHeaderButton","pinInSelectionBar","headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
             appearance.open(key); appearance.updateRows();
             expect(appearance.find(key).checked.getAsBoolean(),key+" enabled");
             appearance.open(key); expect(!appearance.find(key).checked.getAsBoolean(),key+" disabled");
@@ -708,7 +722,7 @@ public class SettingsNavigationTest {
         appearance.open("materiallessRedesigns");
         expect(appearance.find("profileDropdownMotion").checked.getAsBoolean(), "restoring the redesign keeps the prior preferences");
         expect(!appearance.find("scrollBlur").checked.getAsBoolean(), "restoring the redesign keeps disabled preferences too");
-        expect(appearance.open("floatingDockSettings") instanceof FloatingDockSettingsActivity,"disabled dock can still be configured");
+        expect(appearance.open("floatingDockSettings") instanceof FloatingDockStudio.StudioActivity,"disabled dock can still be configured");
         expect(appearance.open("materialSettingsList") instanceof MaterialSettingsListActivity,"disabled list can still be configured");
         expect(chats.find("nextChatPreview").checked.getAsBoolean(), "next chat preview is on by default");
         chats.open("nextChatPreview");
@@ -719,6 +733,14 @@ public class SettingsNavigationTest {
         expect(chats.open("media").page==OpenExteraChatsActivity.SCREEN_MEDIA,"media route opens its own page");
         expect(chats.open("menus").page==OpenExteraChatsActivity.SCREEN_MENUS,"menu route opens its own page");
         expect(chats.open("hiding").page==OpenExteraChatsActivity.SCREEN_HIDING,"hidden elements open their own page");
+        expect(chats.find("localRoundVideoShape").subtitle.equals("Circle · Local only"),"round-video shape default and scope");
+        chats.open("localRoundVideoShape");
+        expect(chats.roundShapeChoiceOpened==1,"local video shapes open the picker");
+        expect(!notifications.find("liveUpdates").checked.getAsBoolean(),"Live Updates opt-in default off");
+        notifications.open("liveUpdates");
+        expect(notifications.find("liveUpdates").checked.getAsBoolean() && LiveUpdates.changes==1,"Live Updates switch applies and refreshes");
+        notifications.open("liveUpdates");
+        expect(!notifications.find("liveUpdates").checked.getAsBoolean() && LiveUpdates.changes==2,"Live Updates switch turns off");
         expect(notifications.open("pushServiceType") instanceof OpenExteraGeneralActivity,"push settings open general options");
         expect("pushServiceType".equals(((OpenExteraGeneralActivity)notifications.opened).row),"push settings highlight the right row");
         appearance.find("expressiveSettings").action.run();

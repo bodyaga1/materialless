@@ -262,25 +262,35 @@ public class EtgImportLifecycleFixture extends LocalRestoreWorkerFixture {
     static void legacyCompatibility() {
         EtgBackup.legacyFileValue=OLD;
         File backing=new File("synthetic.extera");
-        require(EtgBackupUi.confirmImport(fragment,backing),"public synchronous confirmImport true for known backup");
-        drain();require(AlertUtil.confirm!=null,"legacy boolean true retains confirmation before apply");noEtgApply("legacy preview");
-        AlertUtil.confirm=null;
+        require(EtgBackupUi.confirmImport(fragment,backing),"legacy File entry accepts work");
+        drain();noPreview("file not yet read");doRead();drain();assertPreview();noEtgApply("legacy preview");
+        Runnable stale=AlertUtil.confirm;AlertUtil.confirm=null;
+        UserConfig.relogin(0);stale.run();drain();noEtgApply("legacy consent from previous login");
         EtgBackup.legacyFileValue="invalid";
-        require(!EtgBackupUi.confirmImport(fragment,backing),"legacy confirmImport false if not our backup");
-        drain();require(AlertUtil.confirm==null,"invalid legacy file no confirmation");
+        require(EtgBackupUi.confirmImport(fragment,backing),"File contents unknown until worker returns");
+        drain();doRead();drain();noPreview("invalid legacy file");noEtgApply("invalid legacy file");
         EtgBackup.legacyFileValue=OLD;
-        require(!EtgBackupUi.handleFileTap(fragment,new File("synthetic.txt"),"synthetic.txt"),"legacy handleFileTap rejects unrelated suffix");
-        require(EtgBackupUi.handleFileTap(fragment,new File("SYNTHETIC.EXTERA"),null),"legacy handleFileTap accepts case-insensitive ETG suffix");
-        drain();require(AlertUtil.confirm!=null,"legacy handleFileTap retains consent");noEtgApply("legacy tap preview");
+        require(!EtgBackupUi.handleFileTap(fragment,new File("synthetic.txt"),"synthetic.txt"),"unrelated suffix");
+        require(EtgBackupUi.handleFileTap(fragment,new File("SYNTHETIC.EXTERA"),null),"case-insensitive ETG suffix");
+        drain();doRead();drain();assertPreview();noEtgApply("legacy tap preview");
         AlertUtil.confirm=null;
-        require(EtgBackupUi.handleFileTap(fragment,new File("opaque-filename"),"Backup.Extera"),"document filename suffix can classify local file");
-        drain();require(AlertUtil.confirm!=null,"legacy document-name fallback retains confirmation");noEtgApply("legacy tap document fallback");
+        require(EtgBackupUi.handleFileTap(fragment,new File("opaque-filename"),"Backup.Extera"),"document name fallback");
+        drain();doRead();drain();assertPreview();consent();applied(OLD);
+        require(EtgBackup.legacyReads==0,"legacy caller never uses synchronous parse");
+    }
+    static void legacyParsed(boolean stale) {
+        EtgBackup.legacyFileValue=OLD;
+        require(!EtgBackupUi.confirmImport(fragment,new JsonObject("{}")),"unknown object rejected");
+        require(EtgBackupUi.confirmImport(fragment,new JsonObject(OLD)),"known object accepted");
+        drain();doRead();drain();assertPreview();
+        if(stale){UserConfig.relogin(0);consent();noEtgApply("object consent belongs to prior login");}
+        else {consent();applied(OLD);}
     }
     public static void main(String[] args) throws Exception {
         String s=args[0];
         switch(s){
             case "valid":valid();break;case "decline":decline();break;case "legacy-compatibility":legacyCompatibility();break;
-            case "mixed-stage":mixedStage();break;case "async-file":asyncFileValid();break;case "file-other-account":asyncFileOtherAccount();break;case "file-relog":asyncFileStale("relog");break;case "file-hidden":asyncFileStale("hidden");break;case "file-superseded":asyncFileStale("superseded");break;case "capture-failure":captureFailure();break;case "apply-failure":applyFailure();break;case "direct-thread-guard":directThreadGuard();break;case "busy-positive":busyPositive();break;case "busy-read":busyRead();break;case "zero-applied":zeroApplied();break;case "fresh-restart":freshRestart();break;
+            case "mixed-stage":mixedStage();break;case "parsed-valid":legacyParsed(false);break;case "parsed-stale":legacyParsed(true);break;case "async-file":asyncFileValid();break;case "file-other-account":asyncFileOtherAccount();break;case "file-relog":asyncFileStale("relog");break;case "file-hidden":asyncFileStale("hidden");break;case "file-superseded":asyncFileStale("superseded");break;case "capture-failure":captureFailure();break;case "apply-failure":applyFailure();break;case "direct-thread-guard":directThreadGuard();break;case "busy-positive":busyPositive();break;case "busy-read":busyRead();break;case "zero-applied":zeroApplied();break;case "fresh-restart":freshRestart();break;
             case "cancel-decode":blockedDecode(false);break;case "timeout-decode":blockedDecode(true);break;case "saturated-after-timeout":saturatedAfterTimeout();break;
             case "cancel-open":cancelBlocked("block-open",false);break;case "cancel-read":cancelBlocked("block-read",false);break;
             case "timeout-open":cancelBlocked("block-open",true);break;case "timeout-read":cancelBlocked("block-read",true);break;
@@ -386,3 +396,8 @@ class BulletinFactory {
     void show(){EtgImportLifecycleFixture.mainOnly("show bulletin");}
 }
 class ShareUtil {static void shareFile(Activity activity,File file){throw new AssertionError("export not under test");}}
+
+/** Import paths must use the bounded restore worker, never the global export queue. */
+class Utilities { static final Queue globalQueue=new Queue(); static class Queue {
+    void postRunnable(Runnable r){throw new AssertionError("ETG imports must not use the unguarded export queue");}
+}}

@@ -121,7 +121,7 @@ public class VoiceTextPanel extends FrameLayout {
     }
 
     public void updateColors() {
-        final int accent = Theme.getColor(Theme.key_chat_messagePanelVoiceBackground, resourcesProvider);
+        final int accent = Theme.getColor((app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelVoiceBackground : Theme.key_chat_messagePanelSend), resourcesProvider);
         if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
             int surface = app.exteraless.appearance.ChatHeaderUiHelper.getButtonFillColor(resourcesProvider);
             editText.setBackground(Theme.createRoundRectDrawable(dp(16), surface));
@@ -233,7 +233,7 @@ public class VoiceTextPanel extends FrameLayout {
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
-        final int accent = Theme.getColor(Theme.key_chat_messagePanelVoiceBackground, resourcesProvider);
+        final int accent = Theme.getColor(Theme.key_chat_messagePanelSend, resourcesProvider); // [VOICE-ONE-ACCENT]
         final float r = readyT.set(ready);
         final float top = anchorOffset();
         final float press = tagPressT.set(tagPressed);

@@ -37,8 +37,20 @@ public class Typeface {public static final int NORMAL=0,BOLD=1,ITALIC=2;public s
  public static Typeface create(String name,int style){return new Typeface(name,style);}public static Typeface create(Typeface face,int style){return new Typeface(face.name,style);}
  public static Typeface create(Typeface face,int weight,boolean italic){return new Typeface(face.name,(italic?ITALIC:0)|(weight>400?BOLD:0));}
  public static Typeface createFromFile(File file){if(!file.isFile())throw new IllegalArgumentException("missing synthetic font");return new Typeface(file.getAbsolutePath(),NORMAL);}
- public static class Builder {final File file;public Builder(File f){file=f;}public Typeface build(){return createFromFile(file);}}
+ public static class Builder {final File file;public Builder(File f){file=f;}public Typeface build(){return createFromFile(file);}
+  public Builder setWeight(int w){return this;}public Builder setItalic(boolean i){return this;}public Builder setFontVariationSettings(String s){return this;}}
+ public static class CustomFallbackBuilder {
+  public CustomFallbackBuilder(android.graphics.fonts.FontFamily f){}
+  public CustomFallbackBuilder addCustomFallback(android.graphics.fonts.FontFamily f){return this;}
+  public CustomFallbackBuilder setStyle(android.graphics.fonts.FontStyle f){return this;}
+  public CustomFallbackBuilder setSystemFallback(String f){return this;}
+  public Typeface build(){return new Typeface("custom-fallback",NORMAL);}
+ }
 }''',
+ 'android/graphics/fonts/Font.java': """package android.graphics.fonts; import java.io.*;
+public class Font {public static class Builder {public Builder(File f){}public Builder setWeight(int w){return this;}public Builder setSlant(int s){return this;}public Builder setFontVariationSettings(String s){return this;}public Font build() throws IOException{return new Font();}}}""",
+ 'android/graphics/fonts/FontStyle.java': """package android.graphics.fonts;public class FontStyle {public static final int FONT_SLANT_ITALIC=1,FONT_SLANT_UPRIGHT=0;public FontStyle(int w,int s){}}""",
+ 'android/graphics/fonts/FontFamily.java': """package android.graphics.fonts;public class FontFamily {public static class Builder {public Builder(Font f){}public FontFamily build(){return new FontFamily();}}}""",
 'android/os/Build.java': '''package android.os; public class Build {public static class VERSION {public static int SDK_INT=30;}}''',
 'org/telegram/messenger/ApplicationLoader.java': '''package org.telegram.messenger; public class ApplicationLoader{public static android.content.Context applicationContext;}''',
 'org/telegram/messenger/AndroidUtilities.java': '''package org.telegram.messenger;public class AndroidUtilities {
@@ -59,7 +71,7 @@ def fonts_classes(tmp_path_factory):
     out=tmp_path_factory.mktemp('actual-interface-fonts-compat');src=out/'src';sources=[]
     for name,value in STUBS.items():
         path=src/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(value,encoding='utf-8');sources.append(path)
-    subprocess.run([javac,'-encoding','UTF-8','-d',out,FONT,FIX,*sources],check=True,timeout=30)
+    subprocess.run([javac,'-encoding','UTF-8','-d',out,FONT,FONT.with_name('InterfaceFontVariants.java'),FIX,*sources],check=True,timeout=30)
     return java,out
 
 @pytest.mark.parametrize('scenario',['builtins','local-preview','legacy-platform','classic','validation','cached-missing','preview-retry'])

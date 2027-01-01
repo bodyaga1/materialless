@@ -66,7 +66,7 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
             return;
         }
 
-        final int preferredRowSize = AndroidUtilities.dp(100);
+        final int preferredRowSize = getPreferredRowHeight();
         final int spanCount = getSpanCount();
 
         int spanLeft = spanCount;
@@ -89,7 +89,7 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
                 moveToNewRow = currentItemsInRow != 0;
                 requiredSpan = spanCount;
             } else {
-                requiredSpan = Math.min(spanCount, (int) Math.floor(spanCount * (size.width / size.height * preferredRowSize / viewPortAvailableSize)));
+                requiredSpan = Math.max(1, Math.min(spanCount, (int) Math.floor(spanCount * (size.width / size.height * preferredRowSize / viewPortAvailableSize))));
                 moveToNewRow = spanLeft < requiredSpan || requiredSpan > 33 && spanLeft < requiredSpan - 15;
                 if (size.full) {
                     itemSpans.put(a, spanLeft);
@@ -163,6 +163,15 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
 
     protected Size getSizeForItem(int i) {
         return new Size(100, 100);
+    }
+
+    protected int getPreferredRowHeight() {
+        return AndroidUtilities.dp(100);
+    }
+
+    public void invalidateFlowLayout() {
+        layoutDirty = true;
+        requestLayout();
     }
 
     private void checkLayout() {

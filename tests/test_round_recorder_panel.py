@@ -26,8 +26,8 @@ def test_explicit_opt_in_and_native_ui_fallback():
         assert "configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton" in source
         assert "recorderPanelPreviewSize(" in source
     sync = java_block(BASE, "private boolean syncRecorderPanel()")
-    assert sync.index("if (use != recorderPanelActive)") < sync.index("new RoundRecorderPanel")
-    assert "recorderPanelSession && getVisibility() == VISIBLE" in sync
+    assert sync.index("if (!recorderPanelActive)") < sync.index("new RoundRecorderPanel")
+    assert "recorderPanelSession && visible && fits && !recorderCameraClosing" in sync
     assert "recorderHost.canDisplayRoundRecorderPanel()" in sync
     assert "dp(320)" in sync and "dp(510)" in sync
     eligibility = java_block(HOST, "public boolean canDisplayRoundRecorderPanel()")
@@ -75,9 +75,10 @@ def test_same_native_camera_controls_are_restored_and_fade_is_lifecycle_safe():
     assert "zoom.setEmbeddedRecorderPanel(false)" in unbind
     assert "setClipChildren(recorderOldClipChildren)" in BASE
     sync = java_block(BASE, "private boolean syncRecorderPanel()")
-    assert "recorderPanelExit != exit || recorderPanelActive" in sync
+    assert "recorderPanelExit != exit || recorderCameraClosing" in sync
     assert "MaterialMotion.enabled()" in sync and "MaterialMotion.duration(160)" in sync
-    assert "cancelRecorderPanelExit()" in java_block(BASE, "protected void onDetachedFromWindow()")
+    assert "finishRecorderPanelPresentation()" in java_block(BASE, "protected void onDetachedFromWindow()")
+    assert "cancelRecorderPanelExit()" in java_block(BASE, "private void finishRecorderPanelPresentation()")
     # Retain exactly one anchored send slot through the full native lock morph.
     update = java_block(PANEL, "void update(float alpha)")
     assert "host.roundRecorderLockProgress()" in update
@@ -152,3 +153,105 @@ class RecorderPanelProbe {
 """)
     subprocess.run([javac, "-d", str(tmp_path), str(src)], check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path), "RecorderPanelProbe"], check=True, timeout=30)
+
+def test_visual_ownership_outlasts_native_stop_and_pause():
+    sync = java_block(BASE, "private boolean syncRecorderPanel()")
+    assert sync.index("recorderPanel.freezeInteractions()") < sync.index("if (recorderCameraClosing)")
+    assert "recorderPanel.setAlpha(recorderCameraButtons.getAlpha())" in sync
+    assert "recorderHost.isRoundRecorderPreviewReady()" in sync
+    assert "recorderPanelWaitingSince" in sync
+    assert sync.count("recorderPanelActive = false") == 0
+    assert "recorderCameraClosing = !open" in java_block(BASE, "protected final void dispatchAnimationState(")
+    assert "recorderPanelActive = false" in java_block(BASE, "private void finishRecorderPanelPresentation()")
+    ready = java_block(HOST, "public boolean isRoundRecorderPreviewReady()")
+    assert "videoToSendMessageObject != null" in ready and "videoTimelineView.getAlpha() >= .995f" in ready
+    assert "runningAnimationAudio == null || !runningAnimationAudio.isRunning()" in ready
+
+def test_root_routes_only_new_touches_to_visual_recorder():
+    chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
+    region = chat[chat.index("private InstantCameraViewBase recorderGestureTarget;"):]
+    dispatch = java_block(region, "public boolean dispatchTouchEvent(MotionEvent ev)")
+    assert dispatch.index("instantCameraView.dispatchRecorderPanelTouch(ev, true)") < dispatch.index("QuickStickers.onChatTouchEvent")
+    assert "recorderAction == MotionEvent.ACTION_DOWN" in dispatch
+    assert "else if (recorderGestureTarget != null)" in dispatch
+    assert "target.dispatchRecorderPanelTouch(ev, false)" in dispatch
+    assert "recorderAction == MotionEvent.ACTION_UP || recorderAction == MotionEvent.ACTION_CANCEL" in dispatch
+    assert "dp(HEIGHT + OVERHANG) + inset" in java_block(PANEL, "void updateInsets(")
+    assert "OVERHANG + 72" in PANEL and "OVERHANG + 12" in PANEL
+
+def test_touch_geometry_and_capture_probe(tmp_path):
+    javac, java = shutil.which("javac"), shutil.which("java")
+    if not javac or not java:
+        pytest.skip("JDK required")
+    route = java_block(BASE,"public final boolean dispatchRecorderPanelTouch(")
+    cancel = java_block(BASE,"private void cancelRecorderPanelTouch()").replace("android.os.SystemClock.uptimeMillis()", "0L")
+    accepts = java_block(BASE,"private boolean recorderPanelAcceptsTouch()")
+    hit = java_block(PANEL,"boolean hitRecorderControl(") + java_block(PANEL,"private static boolean hitVisibleControl(")
+    src = tmp_path / "RecorderTouchProbe.java"
+    src.write_text("""
+class RecorderTouchProbe {
+    static final int VISIBLE=0;
+    static int dp(int v){return v;}
+    static class MotionEvent {
+        static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_MOVE=2,ACTION_CANCEL=3;
+        float x,y; int a;
+        MotionEvent(int a,float x,float y){this.a=a;this.x=x;this.y=y;}
+        static MotionEvent obtain(MotionEvent e){return new MotionEvent(e.a,e.x,e.y);}
+        static MotionEvent obtain(long a,long b,int c,float x,float y,int d){return new MotionEvent(c,x,y);}
+        int getActionMasked(){return a;}
+        float getX(){return x;} float getY(){return y;}
+        void offsetLocation(float x,float y){this.x+=x;this.y+=y;}
+        void recycle(){}
+    }
+    static class View {
+        float x,y,alpha=1;
+        int w,h,vis=VISIBLE;
+        View(float x,float y,int w,int h){this.x=x;this.y=y;this.w=w;this.h=h;}
+        float getX(){return x;} float getY(){return y;} float getAlpha(){return alpha;}
+        int getWidth(){return w;} int getHeight(){return h;} int getVisibility(){return vis;}
+    }
+    static class Panel extends View {
+        static final int OVERHANG=76;
+        boolean bound=true;
+        View onceGlyph=new View(16,28,40,40), lockHint=new View(264,5,40,58);
+        int downs,ups,cancels,moves;
+        Panel(){super(0,480,320,216);}
+        boolean dispatchTouchEvent(MotionEvent ev){
+            switch(ev.a){case 0:downs++;break;case 1:ups++;break;case 2:moves++;break;case 3:cancels++;break;}
+            return true;
+        }
+""" + hit + """
+    }
+    static class Host { boolean enabled=true; boolean canDisplayRoundRecorderPanel(){return enabled;} }
+    Host recorderHost=new Host(); Panel recorderPanel=new Panel();
+    boolean recorderPanelActive=true, recorderPanelTouchActive, recorderCameraClosing;
+    Object recorderPanelExit;
+    int getVisibility(){return VISIBLE;}
+    float getX(){return 4;} float getY(){return 6;}
+""" + route + cancel + accepts + """
+    boolean event(int a,int x,int y,boolean fresh){return dispatchRecorderPanelTouch(new MotionEvent(a,x+4,y+486),fresh);}
+    static void require(boolean v){if(!v)throw new Error("touch routing");}
+    public static void main(String[] args){
+        RecorderTouchProbe r=new RecorderTouchProbe(); Panel p=r.recorderPanel;
+        require(!r.event(0,150,20,true)); // blank transparent overhang
+        require(r.event(0,25,40,true)); // view once, above original panel
+        require(r.event(1,25,40,false)); require(p.downs==1&&p.ups==1);
+        require(r.event(0,280,20,true)); // lock, above original panel
+        require(r.event(2,280,110,false)); require(p.moves==1);
+        r.recorderHost.enabled=false;
+        require(r.event(1,280,110,false)); require(p.cancels==1&&p.ups==1);
+        require(r.event(0,150,120,true)); require(r.event(1,150,120,false)); // outgoing blocked
+        require(p.downs==2&&p.ups==1);
+        r.recorderHost.enabled=true;
+        for(int i=0;i<1000;i++){
+            require(r.event(0,150,120,true)); require(r.event(1,150,120,false));
+        }
+        require(p.downs==1002&&p.ups==1001&&p.cancels==1);
+        r.recorderCameraClosing=true;
+        require(r.event(0,150,120,true)); require(r.event(1,150,120,false));
+        require(p.downs==1002&&p.ups==1001); // no phantom send
+    }
+}
+""")
+    subprocess.run([javac,"-d",str(tmp_path),str(src)],check=True,timeout=30)
+    subprocess.run([java,"-cp",str(tmp_path),"RecorderTouchProbe"],check=True,timeout=30)

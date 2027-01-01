@@ -115,9 +115,16 @@ public final class ExpressiveActionSheet extends BottomSheet {
     public static ExpressiveActionSheet createIconConfirmation(Context context, Theme.ResourcesProvider provider,
                                                                CharSequence title, int icon, CharSequence message,
                                                                CharSequence cancel, CharSequence confirm, Runnable action) {
+        return createIconConfirmation(context, provider, title, icon, message, cancel, confirm, false, action);
+    }
+
+    public static ExpressiveActionSheet createIconConfirmation(Context context, Theme.ResourcesProvider provider,
+                                                               CharSequence title, int icon, CharSequence message,
+                                                               CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
         ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, null);
         final ImageView badge = new ImageView(context);
-        final int fill = sheet.colors.primary;
+        final int fill = destructive ? ExpressiveStyle.mix(sheet.colors.surface,
+                sheet.getThemedColor(Theme.key_text_RedRegular), .48f) : sheet.colors.primary;
         badge.setBackground(ExpressiveStyle.settingsBadge(4, fill));
         badge.setImageDrawable(sheet.iconResources.getDrawable(icon).mutate());
         badge.setColorFilter(ExpressiveStyle.ink(fill));
@@ -141,7 +148,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
         TextView body = ExpressiveStyle.label(context, message, 16, sheet.colors.text, false);
         body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         sheet.addContentView(body);
-        sheet.addConfirmationButtons(cancel, confirm, false, action);
+        sheet.addConfirmationButtons(cancel, confirm, destructive, action);
         return sheet;
     }
 
@@ -223,9 +230,14 @@ public final class ExpressiveActionSheet extends BottomSheet {
     }
 
     public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable action) {
+        return addConfirmationButtons(cancel, confirm, destructive, null, action);
+    }
+
+    /** For native dialogs that must also receive an explicit negative-button callback. */
+    public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action) {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView cancelButton = confirmationButton(cancel, 0, null);
+        TextView cancelButton = confirmationButton(cancel, 0, cancelAction);
         TextView confirmButton = confirmationButton(confirm, destructive ? 2 : 1, action);
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -1, 1f);
         left.setMarginEnd(dp(8));

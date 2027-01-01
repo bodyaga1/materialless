@@ -122,3 +122,29 @@ def test_native_palette_uses_draft_without_mutating_live_config(studio, settings
     assert palette["bar"] == (41, 58, 75) and palette["unsel"] == (170, 187, 204)
     assert preview.search_palette(palette)[0] == (68, 85, 102)
     assert settings.current_config() == builtin
+
+
+def test_original_studio_fragment_mount_and_lifetime(studio, settings, monkeypatch):
+    events = []
+    class Root:
+        def setFitsSystemWindows(self, value): events.append(('fits', value))
+    class Host:
+        def closeStudio(self): events.append('close')
+    root, host = Root(), Host()
+    monkeypatch.setattr(studio.DockStudio, 'load_colors', lambda self: None)
+    monkeypatch.setattr(studio.DockStudio, 'build_ui', lambda self: root)
+    monkeypatch.setattr(studio.DockStudio, 'render', lambda self, **kwargs: events.append(self.page) or [])
+    monkeypatch.setattr(studio.DockStudio, 'hide_keyboard', lambda self: None)
+    monkeypatch.setattr(studio.DockStudio, 'on_dismiss', lambda self: events.append('dispose'))
+    editor = studio.DockStudio(settings)
+    assert editor.mount_fragment(host) is root
+    assert editor.dlg is host and not editor.has_inner_back()
+    editor.page = 'buttons'
+    assert editor.has_inner_back()
+    editor.back()
+    assert editor.page == 'home' and not editor.has_inner_back()
+    editor.dismiss()
+    assert events[-1] == 'close'
+    editor.unmount_fragment()
+    assert editor.dlg is None and editor.host is None and events[-1] == 'dispose'
+    assert ('fits', False) in events

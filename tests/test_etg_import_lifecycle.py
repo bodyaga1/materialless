@@ -52,7 +52,7 @@ def etg_classes(tmp_path_factory):
     return java,out
 
 @pytest.mark.parametrize('scenario',[
-    'valid','decline','legacy-compatibility','async-file','file-other-account','file-relog','file-hidden','file-superseded','mixed-stage','capture-failure','apply-failure','direct-thread-guard','busy-positive','busy-read','zero-applied','fresh-restart','restart-newer','restart-relog','restart-switch','restart-destroy','restart-guard','restart-paused','cancel-decode','timeout-decode','saturated-after-timeout','cancel-open','cancel-read','timeout-open','timeout-read','cancel-queued','cancel-receipt',
+    'valid','decline','legacy-compatibility','parsed-valid','parsed-stale','async-file','file-other-account','file-relog','file-hidden','file-superseded','mixed-stage','capture-failure','apply-failure','direct-thread-guard','busy-positive','busy-read','zero-applied','fresh-restart','restart-newer','restart-relog','restart-switch','restart-destroy','restart-guard','restart-paused','cancel-decode','timeout-decode','saturated-after-timeout','cancel-open','cancel-read','timeout-open','timeout-read','cancel-queued','cancel-receipt',
     'reject','null','denied','io','invalid','unknown','deadline-exact','deadline-before',
     'stale-progress-destroy','stale-receipt-destroy','stale-receipt-switch','stale-receipt-relog','stale-receipt-uid0','stale-receipt-mdc',
     'stale-receipt-hidden','stale-receipt-superseded','stale-display-destroy','stale-display-relog','stale-display-superseded',

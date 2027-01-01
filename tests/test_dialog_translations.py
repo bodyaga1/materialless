@@ -35,7 +35,7 @@ def translations(tmp_path_factory):
 
 @pytest.mark.parametrize("case", [
     "manual", "group", "toggle", "text", "poll", "rich", "transcript", "cancel", "cancel-sent",
-    "all", "retry-poll", "stale", "external", "external-poll", "switch", "alternative", "fallback",
+    "all", "retry-poll", "stale", "external", "external-poll", "switch", "account-routes", "alternative", "fallback",
     "batch", "batch-cancel", "short-text", "short-rich", "short-poll", "poll-language", "late-fallback",
     "summary-collision", "summary-cancel", "summary-all", "summary-retry", "summary-plain", "summary-telegram",
     "detect-collision", "detect-retry", "detect-failed", "change-twice", "change-off", "change-cancel", "change-other",

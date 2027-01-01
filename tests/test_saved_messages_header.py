@@ -22,7 +22,7 @@ def test_saved_header_uses_native_actions_and_paired_surface():
     assert "setAlignChatMenuToEdge(getDialogId() == getUserConfig().getClientUserId());" in CHAT
     assert "pillRight" in java_block(BAR, "protected void onLayout(boolean changed, int left, int top, int right, int bottom)")
     assert "chat_menu_topics_panel, R.drawable.menu_sidebar_right" in java_block(CHAT, "private void createTopicsPanelItem(")
-    assert "isTopicsSidebarEnabled() && !searchItemVisible" in java_block(CHAT, "private void updateTopicsPanelItem()")
+    assert "isTopicsSidebarEnabled() && !isTitleCentered() && !searchItemVisible" in java_block(CHAT, "private void updateTopicsPanelItem()")
     assert "updateHeaderItemCollapsed(visible);" in CHAT
     actions = java_block(CHAT, "public void onItemClick(final int id)", after="actionBar.setActionBarMenuOnItemClick")
     assert 'openSearchWithText(isSupportedTags() ? "" : null);' in actions
@@ -30,6 +30,7 @@ def test_saved_header_uses_native_actions_and_paired_surface():
     assert "id == view_as_topics" in actions and "setSavedViewAs(true)" in actions
     assert "avatarContainer.openProfile(false, true, true)" in actions
     assert "openTopicsPanel" not in java_block(CHAT, "private boolean useSavedHeaderActions()")
+    assert "if (parentFragment.useSavedHeaderActions())" in java_block(CHAT, "private boolean canShowCenteredTitle(")
 
 
 def test_saved_style_gate_real_entry_predicate(tmp_path):

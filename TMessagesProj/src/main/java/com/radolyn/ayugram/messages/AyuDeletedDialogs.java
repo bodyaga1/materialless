@@ -14,17 +14,23 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
-import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import xyz.nextalone.nagram.NaConfig;
 
 public final class AyuDeletedDialogs {
 
-    private static final long[] restoredOwners = new long[UserConfig.MAX_ACCOUNT_COUNT];
+    private static final class RestoreTicket {
+        final UserConfig.AccountSession owner;
+        RestoreTicket(UserConfig.AccountSession owner) { this.owner = owner; }
+    }
+
+    private static final RestoreTicket[] restoredOwners = new RestoreTicket[UserConfig.MAX_ACCOUNT_COUNT];
+    private static volatile long historyGeneration;
 
     private AyuDeletedDialogs() {
     }
@@ -49,11 +55,16 @@ public final class AyuDeletedDialogs {
         }
         final TLRPC.Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
         final int folderId = dialog != null ? dialog.folder_id : 0;
-        final long userId = UserConfig.getInstance(account).getClientUserId();
-        Utilities.globalQueue.postRunnable(() -> {
+        final UserConfig config = UserConfig.getInstance(account);
+        final UserConfig.AccountSession owner = config.getAccountSession();
+        final long userId = owner.userId;
+        final long generation = historyGeneration;
+        if (!config.matchesAccountSession(owner)) return;
+        AyuMessagesController.getIoQueue().postRunnable(() -> {
+            if (generation != historyGeneration || !config.matchesAccountSession(owner)) return;
             final TLRPC.Message message = loadLastMessage(account, userId, dialogId);
             final DeletedDialogDao dao = AyuData.getDeletedDialogDao();
-            if (message == null || dao == null) {
+            if (message == null || dao == null || generation != historyGeneration || !config.matchesAccountSession(owner)) {
                 return;
             }
             final DeletedDialog deletedDialog = new DeletedDialog();
@@ -70,7 +81,7 @@ public final class AyuDeletedDialogs {
                 return;
             }
             AndroidUtilities.runOnUIThread(() -> {
-                if (apply(account, deletedDialog, message)) {
+                if (generation == historyGeneration && config.matchesAccountSession(owner) && apply(account, deletedDialog, message)) {
                     MessagesController.getInstance(account).sortDialogs(null);
                     NotificationCenter.getInstance(account).postNotificationName(NotificationCenter.dialogsNeedReload);
                 }
@@ -82,8 +93,13 @@ public final class AyuDeletedDialogs {
         if (!DialogObject.isUserDialog(dialogId)) {
             return;
         }
-        final long userId = UserConfig.getInstance(account).getClientUserId();
-        Utilities.globalQueue.postRunnable(() -> {
+        final UserConfig config = UserConfig.getInstance(account);
+        final UserConfig.AccountSession owner = config.getAccountSession();
+        final long userId = owner.userId;
+        final long generation = historyGeneration;
+        if (!config.matchesAccountSession(owner)) return;
+        AyuMessagesController.getIoQueue().postRunnable(() -> {
+            if (generation != historyGeneration || !config.matchesAccountSession(owner)) return;
             final DeletedDialogDao dao = AyuData.getDeletedDialogDao();
             if (dao == null) {
                 return;
@@ -96,6 +112,13 @@ public final class AyuDeletedDialogs {
         });
     }
 
+    public static void resetRestored() {
+        synchronized (restoredOwners) {
+            historyGeneration++;
+            Arrays.fill(restoredOwners, null);
+        }
+    }
+
     public static void restore(int account) {
         if (account < 0 || account >= restoredOwners.length) {
             return;
@@ -103,19 +126,24 @@ public final class AyuDeletedDialogs {
         if (!NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool() || !NaConfig.INSTANCE.getSaveDeletedInPrivateChats().Bool()) {
             return;
         }
-        final long userId = UserConfig.getInstance(account).getClientUserId();
-        if (userId == 0 || restoredOwners[account] == userId) {
-            return;
+        final UserConfig config = UserConfig.getInstance(account);
+        final UserConfig.AccountSession owner = config.getAccountSession();
+        if (!config.matchesAccountSession(owner)) return;
+        final long userId = owner.userId;
+        final RestoreTicket ticket;
+        synchronized (restoredOwners) {
+            if (restoredOwners[account] != null && restoredOwners[account].owner == owner) return;
+            ticket = new RestoreTicket(owner);
+            restoredOwners[account] = ticket;
         }
-        restoredOwners[account] = userId;
-        Utilities.globalQueue.postRunnable(() -> {
-            if (UserConfig.getInstance(account).getClientUserId() != userId) {
-                retryRestore(account, userId);
+        AyuMessagesController.getIoQueue().postRunnable(() -> {
+            if (!isCurrentRestore(account, ticket)) {
+                retryRestore(account, ticket);
                 return;
             }
             final DeletedDialogDao dao = AyuData.getDeletedDialogDao();
             if (dao == null) {
-                retryRestore(account, userId);
+                retryRestore(account, ticket);
                 return;
             }
             final List<DeletedDialog> dialogs;
@@ -123,7 +151,7 @@ public final class AyuDeletedDialogs {
                 dialogs = dao.getAll(userId);
             } catch (Exception e) {
                 FileLog.e(e);
-                retryRestore(account, userId);
+                retryRestore(account, ticket);
                 return;
             }
             if (dialogs == null || dialogs.isEmpty()) {
@@ -133,6 +161,7 @@ public final class AyuDeletedDialogs {
             final ArrayList<TLRPC.Message> messages = new ArrayList<>();
             final ArrayList<Long> userIds = new ArrayList<>();
             for (DeletedDialog deletedDialog : dialogs) {
+                if (!isCurrentRestore(account, ticket)) return;
                 final TLRPC.Message message = loadLastMessage(account, userId, deletedDialog.dialogId);
                 if (message == null) {
                     continue;
@@ -146,6 +175,7 @@ public final class AyuDeletedDialogs {
             }
             final MessagesStorage storage = MessagesStorage.getInstance(account);
             storage.getStorageQueue().postRunnable(() -> {
+                if (!isCurrentRestore(account, ticket)) return;
                 final ArrayList<TLRPC.User> users = new ArrayList<>();
                 try {
                     storage.getUsersInternal(userIds, users);
@@ -153,10 +183,10 @@ public final class AyuDeletedDialogs {
                     FileLog.e(e);
                 }
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (UserConfig.getInstance(account).getClientUserId() != userId
+                    if (!isCurrentRestore(account, ticket)
                             || !NaConfig.INSTANCE.getEnableSaveDeletedMessages().Bool()
                             || !NaConfig.INSTANCE.getSaveDeletedInPrivateChats().Bool()) {
-                        retryRestore(account, userId);
+                        retryRestore(account, ticket);
                         return;
                     }
                     final MessagesController controller = MessagesController.getInstance(account);
@@ -176,12 +206,16 @@ public final class AyuDeletedDialogs {
         });
     }
 
-    private static void retryRestore(int account, long userId) {
-        AndroidUtilities.runOnUIThread(() -> {
-            if (restoredOwners[account] == userId) {
-                restoredOwners[account] = 0;
-            }
-        });
+    private static boolean isCurrentRestore(int account, RestoreTicket ticket) {
+        synchronized (restoredOwners) {
+            return restoredOwners[account] == ticket && UserConfig.getInstance(account).matchesAccountSession(ticket.owner);
+        }
+    }
+
+    private static void retryRestore(int account, RestoreTicket ticket) {
+        synchronized (restoredOwners) {
+            if (restoredOwners[account] == ticket) restoredOwners[account] = null;
+        }
     }
 
     private static TLRPC.Message loadLastMessage(int account, long userId, long dialogId) {

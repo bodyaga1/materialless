@@ -287,6 +287,13 @@ public final class PlayerActions {
     private static void saveToProfile(MessageObject messageObject, boolean save, ResultCallback callback, long owner, boolean triedFileRef) {
         final int account = messageObject.currentAccount;
         final TLRPC.Document document = messageObject.getDocument();
+        if (document == null) {
+            final TLRPC.TL_error error = new TLRPC.TL_error();
+            error.code = 400;
+            error.text = "MEDIA_EMPTY";
+            AndroidUtilities.runOnUIThread(() -> callback.onResult(error));
+            return;
+        }
         final long documentId = document.id;
         final TLRPC.TL_account_saveMusic req = new TLRPC.TL_account_saveMusic();
         req.unsave = !save;

@@ -76,7 +76,7 @@ public class OnboardingThemePersistenceFixture {
         else if(fault.equals("SWITCH_BUSY"))Theme.switchingNightTheme=true;
         else if(fault.equals("REFRESH_THROW"))Theme.throwRefresh=true;
         else if(fault.equals("CANCEL_THROW"))Theme.throwCancel=true;
-        else if(fault.equals("BLUR_THROW"))BlurSettingsBottomSheet.throwApply=true;
+        else if(fault.equals("CHAT_RENDER_THROW"))ChatThemeRenderer.throwApply=true;
         else if(!fault.equals("NONE")){int split=fault.lastIndexOf("_ON_");PREFS.failKey=fault.substring(split+4).equals("MODE")?MODE:KEY;PREFS.mode=FaultPrefs.Mode.valueOf(fault.substring(0,split));}
         ApplyHost h=apply(d);
         boolean ok=fault.equals("NONE");
@@ -114,10 +114,10 @@ public class OnboardingThemePersistenceFixture {
         d.theme=requested.isDark()?THEME_DARK:THEME_LIGHT;d.dock=true;
         Theme.ThemeInfo newer=new Theme.ThemeInfo("newer-in-process",false,false,false);
         Runnable newerApply=()->Theme.applyTheme(newer,false,false);
-        if(stage.endsWith("parse"))Theme.parseHook=newerApply;else if(stage.equals("cancel"))Theme.cancelHook=newerApply;else if(stage.equals("render"))Theme.refreshHook=newerApply;else if(stage.equals("blur"))BlurSettingsBottomSheet.hook=newerApply;else PREFS.commitHook=newerApply;
+        if(stage.endsWith("parse"))Theme.parseHook=newerApply;else if(stage.equals("cancel"))Theme.cancelHook=newerApply;else if(stage.equals("render"))Theme.refreshHook=newerApply;else if(stage.equals("chat-render"))ChatThemeRenderer.hook=newerApply;else PREFS.commitHook=newerApply;
         ApplyHost h=apply(d);
         require(h.appearanceCommitPartial&&h.personalization.didThemeApplyFail()&&!h.appearanceCommitRestart,"superseded checked selection is not a successful receipt");
-        equal(Theme.currentTheme,newer,"newer theme never overwritten by stale checked continuation");equal(Theme.colorRefreshes,stage.equals("render")||stage.equals("blur")?2:1,"no stale render after newer apply");
+        equal(Theme.currentTheme,newer,"newer theme never overwritten by stale checked continuation");equal(Theme.colorRefreshes,stage.equals("render")||stage.equals("chat-render")?2:1,"no stale render after newer apply");
         equal(MessagesController.saves,0,"superseded checked choice never triggers simulated saved theme sync");
         if(stage.endsWith("parse"))equal(PREFS.commits+PREFS.applies,0,"supersession during parse detected before preference commit");
         noReplay(h);
@@ -139,7 +139,7 @@ public class OnboardingThemePersistenceFixture {
         else if(stage.endsWith("cancel"))Theme.cancelHook=drift;
         else if(stage.equals("editor"))ThemeEditorView.current=new ThemeEditorView(drift);
         else if(stage.equals("render"))Theme.refreshHook=drift;
-        else if(stage.equals("blur"))BlurSettingsBottomSheet.hook=drift;
+        else if(stage.equals("chat-render"))ChatThemeRenderer.hook=drift;
         else if(stage.equals("server"))MessagesController.saveHook=drift;
         else throw new AssertionError(stage);
         ApplyHost h=apply(d);
@@ -238,12 +238,15 @@ class FaultPrefs implements SharedPreferences {
     }
 }
 class AndroidUtil{static boolean hasSameAssetContent(String asset,File path){return !Theme.assetMismatch;}}
+// The upstream wallpaper storage facade is outside this synthetic preference transaction.
+// Keep the original assertion: no file path may be resolved while testing these cases.
+class WallpaperFiles{static File themePicture(String link){throw new AssertionError("wallpaper file paths inaccessible in fixture");}}
 class ApplicationLoader{static File getFilesDirFixed(){throw new AssertionError("wallpaper file paths inaccessible in fixture");}}
 class FileLog{static int errors;static void e(Throwable error){errors++;}static void e(String error){errors++;}}
 class TextUtils{static boolean isEmpty(CharSequence c){return c==null||c.length()==0;}static boolean equals(CharSequence a,CharSequence b){return Objects.equals(a,b);}}
 class Utilities{static String MD5(String s){throw new AssertionError("not a wallpaper fixture");}static int parseInt(String s){return 0;}}
 class Uri{static Uri parse(String s){throw new AssertionError("not a wallpaper fixture");}String getQueryParameter(String k){return null;}}
-class SparseIntArray{final Map<Integer,Integer> values=new HashMap<>();int get(int k,int d){return values.getOrDefault(k,d);}void clear(){values.clear();}void put(int k,int v){values.put(k,v);}int size(){return values.size();}}
+class SparseIntArray{public SparseIntArray clone(){SparseIntArray c=new SparseIntArray();c.values.putAll(values);return c;}final Map<Integer,Integer> values=new HashMap<>();int get(int k,int d){return values.getOrDefault(k,d);}void clear(){values.clear();}void put(int k,int v){values.put(k,v);}int size(){return values.size();}}
 class Color{static int parseColor(String s){return Integer.parseInt(s.substring(1),16)|0xff000000;}}
 class Build{static class VERSION{static final int SDK_INT=28;}static class VERSION_CODES{static final int S=31;}}
 class ThemeColors{static int stringKeyToInt(String key){return key.equals("windowBackgroundWhite")?2:-1;}}
@@ -259,8 +262,15 @@ class FileInputStream{
 }
 class SystemClock{static long elapsedRealtime(){return 1234;}}
 class ThemeEditorView{static ThemeEditorView current;final Runnable hook;ThemeEditorView(Runnable hook){this.hook=hook;}static ThemeEditorView getInstance(){return current;}void destroy(){current=null;hook.run();}}
-class AndroidUtilities{static void clearTypefaceCache(){}static boolean isValidWallChar(char c){return true;}static void runOnUIThread(Runnable r,long delay){/* deferred system callback, no execution */}}
-class BlurSettingsBottomSheet{static boolean throwApply;static Runnable hook;static void onThemeApplyed(){if(hook!=null){Runnable h=hook;hook=null;h.run();}if(throwApply)throw new IllegalStateException("synthetic blur refresh");}}
+class ChatActivity {}
+class LaunchActivity { static Object getLastFragment(){return null;} }
+class NotificationCenter {
+    static final int didSetNewTheme=1;
+    static NotificationCenter getGlobalInstance(){return new NotificationCenter();}
+    void postNotificationName(int code,Object... args){}
+}
+class AndroidUtilities{static void runOnUIThread(Runnable r){/* native async notification delivery is outside this transaction */}static void clearTypefaceCache(){}static boolean isValidWallChar(char c){return true;}static void runOnUIThread(Runnable r,long delay){/* deferred system callback, no execution */}}
+class ChatThemeRenderer{static boolean throwApply;static Runnable hook;static void apply(){if(hook!=null){Runnable h=hook;hook=null;h.run();}if(throwApply)throw new IllegalStateException("synthetic blur refresh");}}
 class MessagesController{
     static int saves;static boolean lastNight;static Runnable saveHook;static void reset(){saves=0;lastNight=false;saveHook=null;}
     static SharedPreferences getGlobalMainSettings(){return OnboardingThemePersistenceFixture.PREFS;}
@@ -282,17 +292,25 @@ class Theme{
         selectedAutoNightType=AUTO_NIGHT_TYPE_AUTOMATIC;autoNightDayStartTime=120;autoNightDayEndTime=60;autoNightCityName="not-stored-city";autoNightScheduleByLocation=false;
         currentColorsNoAccent=new SparseIntArray();currentTheme=currentDayTheme=defaultTheme=new ThemeInfo("Blue",false,false,false);
         currentNightTheme=new ThemeInfo("Night",true,true,false);themesDict.clear();themesDict.put("Blue",defaultTheme);themesDict.put("Night",currentNightTheme);
-        previousTheme=null;switchingNightTheme=throwCheck=throwCancel=throwParse=throwRead=throwClose=throwRefresh=changingWallpaper=emptyAsset=assetMismatch=BlurSettingsBottomSheet.throwApply=false;parseHook=cancelHook=refreshHook=checkHook=BlurSettingsBottomSheet.hook=null;ThemeEditorView.current=null;
+        previousTheme=null;switchingNightTheme=throwCheck=throwCancel=throwParse=throwRead=throwClose=throwRefresh=changingWallpaper=emptyAsset=assetMismatch=ChatThemeRenderer.throwApply=false;parseHook=cancelHook=refreshHook=checkHook=ChatThemeRenderer.hook=null;ThemeEditorView.current=null;
         checks=cancels=colorRefreshes=parses=applyThemeGeneration=0;wallpaper=themedWallpaper=null;themedWallpaperLink=null;
     }
     static class ThemeInfo{
         final String name;String keyOverride;final boolean dark;String pathToFile,assetName,pathToWallpaper,slug;int account,patternBgGradientRotation,patternBgColor,patternBgGradientColor1,patternBgGradientColor2,patternBgGradientColor3;boolean isBlured,isMotion;
         ThemeInfo(String name,boolean dark,boolean asset,boolean file){this.name=name;this.dark=dark;assetName=asset?"synthetic.attheme":null;pathToFile=file?"synthetic-not-opened.attheme":null;}
-        boolean isDark(){return dark;}String getKey(){return keyOverride==null?name:keyOverride;}Object getAccent(boolean next){return null;}
+        boolean isDark(){return dark;}String getKey(){return keyOverride==null?name:keyOverride;}ThemeAccent getAccent(boolean next){return null;}
     }
     static File getAssetFile(String asset){return new File("synthetic-not-opened.asset");}
     //PRODUCTION_PARSER
-    static void refreshThemeColors(){colorRefreshes++;if(refreshHook!=null){Runnable hook=refreshHook;refreshHook=null;hook.run();}if(throwRefresh)throw new IllegalStateException("synthetic live refresh");}
+    static SparseIntArray currentColors;static boolean hasPreviousTheme,shouldDrawGradientIcons;
+    static class ThemeAccent {boolean fillAccentColors(SparseIntArray source,SparseIntArray target){return true;}}
+    static void applyCalculatedTableColors(SparseIntArray source,SparseIntArray target,boolean dark){}
+    static void applyCalculatedArticleCodeColors(SparseIntArray source,SparseIntArray target,boolean dark){}
+    static void reloadWallpaper(boolean async){}
+    static void applyDialogsTheme(){}
+    static void applyProfileTheme(){}
+    static void applyChatTheme(boolean messages,boolean bg){ChatThemeRenderer.apply();}
+    static void applyCommonTheme(){colorRefreshes++;if(refreshHook!=null){Runnable hook=refreshHook;refreshHook=null;hook.run();}if(throwRefresh)throw new IllegalStateException("synthetic live refresh");}
     static void refreshInterfaceFonts(){}
     static void checkAutoNightThemeConditions(){checkAutoNightThemeConditions(false);}
     static void checkAutoNightThemeConditions(boolean force){checks++;if(checkHook!=null){Runnable hook=checkHook;checkHook=null;hook.run();}if(throwCheck)throw new IllegalStateException("synthetic auto-night failure");}

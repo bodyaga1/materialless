@@ -103,7 +103,7 @@ public class ClientCancellationTest {
                 if(read==0)return false;
                 client.cancel("read-cancel");throw new java.io.IOException("canceled while reading");
             }
-            public String readUtf8LineStrict(){read++;return "data: {\"choices\":[{\"delta\":{\"content\":\"part\"}}]}";}
+            public String readUtf8LineStrict(long limit){read++;return "data: {\"choices\":[{\"delta\":{\"content\":\"part\"}}]}";}
         };
         FakeNetwork.deliver(FakeNetwork.awaitCall(),new Response(200,new ResponseBody(source)));
         AndroidUtilities.drainUI();

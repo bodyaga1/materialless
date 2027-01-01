@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="LocalWsProxyTitle">WebSocket-прокси</string>
+    <string name="LocalWsProxyOff">Выключен</string>
+    <string name="LocalWsProxyAuto">Автоматически</string>
+    <string name="LocalWsProxyAlways">Всегда</string>
+    <string name="LocalWsProxyCustom">Свой ретранслятор</string>
+    <string name="LocalWsProxyRelayInfo">Укажите адрес доверенного WSS-ретранслятора. После включения трафик Telegram может проходить через этот сервер.</string>
+</resources>

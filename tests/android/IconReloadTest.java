@@ -64,7 +64,9 @@ public class IconReloadTest {
         ensureInitialized();
         switch(scenario){
             case "prewarm" -> {
-                duringDecode=()->switchPack("second");Utilities.globalQueue.drain();
+                duringDecode=()->switchPack("second");
+                assert Utilities.globalQueue.isEmpty():"prewarm must not occupy the global queue";
+                getPrewarmQueue().drain();
                 assert resolvedCache.size()==1&&resolve().name.equals("second"):"old prewarm replaced the selected pack";
             }
             case "miss", "decode" -> {
@@ -74,21 +76,21 @@ public class IconReloadTest {
                 Drawable current=resolve();assert current!=null&&current.name.equals("second"):"obsolete miss masked new icon";
             }
             case "disable" -> {
-                duringDecode=()->switchPack(null);Utilities.globalQueue.drain();
+                duringDecode=()->switchPack(null);getPrewarmQueue().drain();
                 assert resolvedCache.isEmpty()&&resolve()==null:"cache repopulated after disable";
             }
             case "settings" -> {
                 assert resolve().name.equals("first");
                 IconPacksConfig.current=null;reload();
                 assert resolve()==null:"still active until queue drained";
-                Utilities.globalQueue.drain();assert resolvedCache.isEmpty()&&resolve()==null;
+                Utilities.globalQueue.drain();getPrewarmQueue().drain();assert resolvedCache.isEmpty()&&resolve()==null;
             }
             case "metadata" -> {
                 IconPackStorage.duringLookup=()->switchPack("latest");switchPack("intermediate");
-                Utilities.globalQueue.drain();assert resolve().name.equals("latest"):"late metadata took priority";
+                Utilities.globalQueue.drain();getPrewarmQueue().drain();assert resolve().name.equals("latest"):"late metadata took priority";
             }
             case "repeated" -> {
-                for(int i=0;i<10;i++)launchPrewarm();Utilities.globalQueue.drain();
+                for(int i=0;i<10;i++)launchPrewarm();getPrewarmQueue().drain();
                 assert decodes==1&&resolve().name.equals("first")&&decodes==1;
                 invalidateIconCaches(7);resolve();assert decodes==2;
             }

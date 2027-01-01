@@ -37,7 +37,7 @@ def test_single_channel_leave_reuses_creator_checkbox_and_warns_dynamically():
 def test_owner_lookup_keeps_native_confirmation_and_ignores_cancelled_or_stale_response():
     method = java_block(ALERTS, "public static void createClearOrDeleteDialogAlert(\n")
     lookup = java_block(method, "if (ChatObject.isChannel(chat) && chat.creator && !deleteForAll[0])")
-    assert "TL_messages_getFutureChatCreatorAfterLeave" in lookup
+    assert "TL_channels_getFutureCreatorAfterLeave" in lookup
     assert "button.setEnabled(false)" in lookup
     assert "cell[0].setEnabled(false)" in lookup
     assert "dialog.makeButtonLoading(AlertDialog.BUTTON_POSITIVE)" in lookup
