@@ -72,6 +72,13 @@ class LocaleController {
         };
     }
 }
+class RecyclerListView extends FrameLayout {
+    private final boolean materialSettings;
+    RecyclerListView(Context context, boolean materialSettings) {
+        super(context); this.materialSettings=materialSettings;
+    }
+    // MATERIAL_SETTINGS_ROW
+}
 class ContextCompat {
     static int loads;
     static Drawable getDrawable(Context c,int id) { loads++; return c.getDrawable(id); }
@@ -239,6 +246,36 @@ public class PreviewTest extends Instrumentation {
             if(!MaterialMotion.motion) check(child.getStateListAnimator()==null,"press motion "+name);
         }
     }
+    private void materialFabRow() {
+        Theme.dark=false; LocaleController.isRTL=false;
+        FabShapeCell row=new FabShapeCell(host);
+        RecyclerListView standard=new RecyclerListView(host,false);
+        RecyclerListView material=new RecyclerListView(host,true);
+        FrameLayout wrapper=new FrameLayout(host);
+        check(!RecyclerListView.isMaterialSettingsRow(row),"detached FAB row");
+        standard.addView(row);
+        check(!RecyclerListView.isMaterialSettingsRow(row),"ordinary FAB row");
+        standard.removeView(row);
+        material.addView(wrapper); wrapper.addView(row);
+        check(!RecyclerListView.isMaterialSettingsRow(row),"nested FAB row");
+        wrapper.removeView(row); material.removeView(wrapper);
+        material.addView(row);
+        check(RecyclerListView.isMaterialSettingsRow(row),"direct material FAB row");
+
+        int custom=0xffc7d8e9, normal=Theme.getColor(Theme.key_windowBackgroundWhite);
+        row.setBackgroundColor(custom); row.invalidate(); layout(row,292);
+        int x=row.getWidth()/2, y=row.getHeight()-1;
+        check(((ColorDrawable)row.getBackground()).getColor()==custom,"material FAB row loses background");
+        check(image(row).getPixel(x,y)==custom,"material FAB row draws its own divider");
+        material.removeView(row); standard.addView(row);
+        row.invalidate(); layout(row,292);
+        check(((ColorDrawable)row.getBackground()).getColor()==normal,"ordinary FAB background not restored");
+        check(image(row).getPixel(x,y)!=normal,"ordinary FAB divider missing");
+        row.setNeedDivider(false);
+        check(image(row).getPixel(x,y)==normal,"disabled ordinary FAB divider");
+        standard.removeView(row);
+    }
+
     private void screen(int width,float scale,boolean rtl,boolean dark,boolean expressive) {
         Theme.dark=dark; LocaleController.isRTL=rtl; BuiltInFeatures.expressive=expressive;
         var end=LayoutHelper.createLinearRelatively(-1,17,Gravity.END,0,4,18,0);
@@ -286,7 +323,7 @@ public class PreviewTest extends Instrumentation {
         AndroidUtilities.density=host.getResources().getDisplayMetrics().density;
         root=new FrameLayout(host); host.setContentView(root);
         MaterialMotion.motion=false;
-        resize(); widget(); NekoConfig.stickerSize.size=18;
+        resize(); widget(); materialFabRow(); NekoConfig.stickerSize.size=18;
         screen(292,1f,false,false,false); screen(292,2f,false,true,true);
         screen(330,1.5f,true,true,true); screen(390,1f,false,false,true);
         screen(600,1f,false,true,false);

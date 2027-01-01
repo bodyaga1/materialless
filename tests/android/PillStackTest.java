@@ -14,7 +14,8 @@ class CubicBezierInterpolator {
 class MaterialMotion { static boolean animated = true; static boolean enabled() { return animated; } }
 class PillStackConfig {
     static int saved;
-    static boolean infiniteScrolling() { return false; }
+    static boolean loop;
+    static boolean infiniteScrolling() { return loop; }
     static void saveLastActivePillId(int id) { saved = id; }
 }
 class BasePill extends View {
@@ -48,6 +49,53 @@ public class PillStackTest extends Instrumentation {
         touch(stack, MotionEvent.ACTION_MOVE, -25);
         touch(stack, finish, -25);
     }
+    private void lateReverse(PillStackView stack) {
+        touch(stack, MotionEvent.ACTION_DOWN, 90);
+        touch(stack, MotionEvent.ACTION_MOVE, 40);
+        touch(stack, MotionEvent.ACTION_MOVE, -40);
+        touch(stack, MotionEvent.ACTION_UP, 100); // no MOVE in the final, opposite direction
+    }
+
+    private void driveFinalCoordinates(Context context) {
+        PillStackView stack = new PillStackView(context);
+        BasePill first = new BasePill(context, 11), middle = new BasePill(context, 12), last = new BasePill(context, 13);
+        stack.addPill(first);
+        stack.addPill(middle);
+        stack.addPill(last);
+        int spec = View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY);
+        stack.measure(spec, spec);
+        stack.layout(0, 0, 120, 120);
+        MaterialMotion.animated = false; // commit/cancel synchronously, with real touch dispatch
+        PillStackConfig.loop = false;
+        PillStackConfig.saved = 0;
+        lateReverse(stack);
+        check(PillStackConfig.saved == 0 && first.active && !middle.active && !last.active,
+                "blocked final direction must cancel without saving");
+
+        touch(stack, MotionEvent.ACTION_DOWN, 90);
+        touch(stack, MotionEvent.ACTION_MOVE, 40);
+        touch(stack, MotionEvent.ACTION_MOVE, -40);
+        check(first.getScaleX() < 1f, "valid swipe should preview the next pill");
+        touch(stack, MotionEvent.ACTION_MOVE, 100);
+        check(first.getScaleX() == 1f && first.getScaleY() == 1f && first.getAlpha() == 1f
+                        && middle.getVisibility() == View.GONE,
+                "blocked reversal retained the previous swipe transform");
+        touch(stack, MotionEvent.ACTION_CANCEL, 100);
+        check(PillStackConfig.saved == 0 && first.active && !middle.active, "cancel changed selection");
+
+        stack.setCurrentIndex(1);
+        lateReverse(stack);
+        check(PillStackConfig.saved == 11 && first.active && !middle.active && !last.active,
+                "final UP must choose previous rather than the last MOVE direction");
+
+        PillStackConfig.loop = true;
+        lateReverse(stack);
+        check(PillStackConfig.saved == 13 && last.active && !first.active && !middle.active,
+                "final reversed swipe did not wrap");
+        stack.clearPills();
+        PillStackConfig.loop = false;
+    }
+
     private void drive() {
         Context c = getTargetContext();
         PillStackView stack = new PillStackView(c);
@@ -75,6 +123,7 @@ public class PillStackTest extends Instrumentation {
         stack.onVisibilityAggregated(false);
         check(!((BasePill)stack.getChildAt(1)).active, "hidden timer");
         stack.clearPills();
+        driveFinalCoordinates(c);
     }
     @Override public void onCreate(Bundle args) { start(); }
     @Override public void onStart() {
