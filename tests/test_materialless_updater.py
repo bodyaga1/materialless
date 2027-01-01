@@ -212,11 +212,12 @@ public class ProfileGiftOrbitTest {
                       .replace("// PRODUCTION_CLOSE", close).replace("// PRODUCTION_TOUCH", touch))
 
     def test_settings_order_cancel_preserves_the_saved_order(self):
+        from java_source import java_block
         source = (JAVA / "app/exteraless/settings/MaterialSettingsListActivity.java").read_text(encoding="utf-8")
-        start = source.index("handle.setOnTouchListener((v, ev) -> {") + len("handle.setOnTouchListener((v, ev) -> {")
-        touch = source[start:source.index("                    });", start)]
-        start = source.index("        private int slotTop(")
-        drag = source[start:source.index("\n    }\n", start)]
+        touch = java_block(source, "new View.OnTouchListener() {", after="handle.setOnTouchListener(")
+        drag = "\n".join(java_block(source, signature) for signature in (
+            "private boolean commitMove(", "private int slotTop(", "private void dragStart(",
+            "private void dragMove(", "private void dragEnd("))
         harness = (ROOT / "tests/updater/SettingsOrderGestureTest.java").read_text(encoding="utf-8")
         self.run_java("SettingsOrderGestureTest", harness.replace("// PRODUCTION_TOUCH", touch).replace("// PRODUCTION_DRAG", drag))
 

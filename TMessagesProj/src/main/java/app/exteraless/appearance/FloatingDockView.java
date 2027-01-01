@@ -2497,21 +2497,30 @@ public class FloatingDockView extends LinearLayout {
         scroll.setBackground(background);
         scroll.setClipToOutline(true);
         scroll.addView(card);
-        int[] position = new int[2];
+        int[] position = new int[2], windowPosition = new int[2];
         anchor.getLocationOnScreen(position);
+        anchor.getLocationInWindow(windowPosition);
         Rect bounds = new Rect();
         anchor.getWindowVisibleDisplayFrame(bounds);
-        int width = Math.min(dp(FloatingDockConfig.num("menu_width")), bounds.width() - dp(24));
-        int above = position[1] - bounds.top - dp(16);
-        int below = bounds.bottom - position[1] - anchor.getHeight() - dp(16);
+        int sideMargin = dp(12), verticalMargin = dp(8);
+        int width = Math.min(dp(FloatingDockConfig.num("menu_width")), bounds.width() - 2 * sideMargin);
+        int availableHeight = bounds.height() - 2 * verticalMargin;
+        if (width < dp(48) || availableHeight < dp(48)) return false;
+        // During rotation or IME transitions the anchor can be partly outside the visible frame.
+        int anchorTop = Math.max(bounds.top, Math.min(bounds.bottom, position[1]));
+        int anchorBottom = Math.max(bounds.top, Math.min(bounds.bottom, position[1] + anchor.getHeight()));
+        int above = anchorTop - bounds.top - 2 * verticalMargin;
+        int below = bounds.bottom - anchorBottom - 2 * verticalMargin;
         boolean down = below > above && above < dp(220);
-        int heightLimit = Math.max(dp(48), down ? below : above);
+        int heightLimit = Math.min(availableHeight, Math.max(dp(48), down ? below : above));
         scroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(heightLimit, View.MeasureSpec.AT_MOST));
         int height = Math.min(heightLimit, scroll.getMeasuredHeight());
-        int x = Math.max(bounds.left + dp(12), Math.min(position[0] + anchor.getWidth() / 2 - width / 2,
-                bounds.right - width - dp(12)));
-        int y = down ? position[1] + anchor.getHeight() + dp(8) : Math.max(bounds.top + dp(8), position[1] - height - dp(8));
+        if (height <= 0) return false;
+        int x = Math.max(bounds.left + sideMargin, Math.min(position[0] + anchor.getWidth() / 2 - width / 2,
+                bounds.right - width - sideMargin));
+        int y = Math.max(bounds.top + verticalMargin, Math.min(bounds.bottom - height - verticalMargin,
+                down ? anchorBottom + verticalMargin : anchorTop - height - verticalMargin));
         window.setContentView(scroll);
         window.setWidth(width);
         window.setHeight(height);
@@ -2534,7 +2543,9 @@ public class FloatingDockView extends LinearLayout {
         });
         popup = window;
         try {
-            window.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT, x, y);
+            // Popup offsets are relative to the app window, not the physical screen.
+            window.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT,
+                    x - position[0] + windowPosition[0], y - position[1] + windowPosition[1]);
             if (gesture != null) {
                 menuGesture = gesture;
                 ViewParent parent = anchor.getParent();

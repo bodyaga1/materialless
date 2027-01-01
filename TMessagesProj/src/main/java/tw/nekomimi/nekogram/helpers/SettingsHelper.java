@@ -565,6 +565,46 @@ public class SettingsHelper {
         void presentFragment(BaseFragment fragment);
     }
 
+    private static final int SEARCH_GUID_UNMAPPED = Integer.MIN_VALUE;
+    // Reserved signed v1 namespaces for these two screens' formerly positional IDs.
+    private static final int PILL_STACK_HISTORY_V1 = 0x8D110000;
+    private static final int GLYPH_HISTORY_V1 = 0x8D120000;
+
+    private static int stableSettingsSearchGuid(BaseNekoSettingsActivity fragment, int legacyGuid, String key) {
+        if (fragment instanceof PillStackSettingsActivity) {
+            return switch (key) {
+                case "infiniteScrolling" -> 25000;
+                case "activePills" -> PILL_STACK_HISTORY_V1 | 1;
+                case "hiddenPills" -> PILL_STACK_HISTORY_V1 | 2;
+                case "addRate" -> PILL_STACK_HISTORY_V1 | 3;
+                case "weather" -> PILL_STACK_HISTORY_V1 | 4;
+                case "reset" -> PILL_STACK_HISTORY_V1 | 5;
+                default -> SEARCH_GUID_UNMAPPED;
+            };
+        }
+        if (fragment instanceof OpenExteraGlyphActivity) {
+            return switch (key) {
+                case "OEGlyphEnabled" -> 25001;
+                case "OEGlyphNewMessage" -> GLYPH_HISTORY_V1 | 1;
+                case "OEGlyphCalls" -> 25003;
+                case "OEGlyphRecording" -> 25004;
+                case "OEGlyphScreenOff" -> GLYPH_HISTORY_V1 | 2;
+                case "glyphPreview" -> GLYPH_HISTORY_V1 | 3;
+                default -> SEARCH_GUID_UNMAPPED;
+            };
+        }
+        return legacyGuid;
+    }
+
+    public static boolean isAmbiguousLegacySearchGuid(int guid) {
+        // Native search rows sharing IDs moved to the reserved 0x8D13 namespace.
+        if (guid == 121 || guid == 122 || guid == 326) return true;
+        // Both screens used 25000 + row position. Only these four positions
+        // had a single meaning for every Pill Stack layout.
+        return guid >= 25000 && guid < 26000
+                && guid != 25000 && guid != 25001 && guid != 25003 && guid != 25004;
+    }
+
     public static ArrayList<SettingsSearchResult> onCreateSearchArray(Callback callback) {
         ArrayList<SettingsSearchResult> items = new ArrayList<>();
         ArrayList<Supplier<? extends BaseNekoXSettingsActivity>> fragments = new ArrayList<>();
@@ -616,13 +656,15 @@ public class SettingsHelper {
                 if (title == null || title.isEmpty()) {
                     continue;
                 }
+                int guid = stableSettingsSearchGuid(fragment, uid + entry.getKey(), key);
+                if (guid == SEARCH_GUID_UNMAPPED) continue;
                 Runnable open = () -> {
                     BaseNekoSettingsActivity target = factory.get();
                     callback.presentFragment(target);
                     AndroidUtilities.runOnUIThread(() -> target.scrollToRow(key, null));
                 };
                 items.add(new SettingsSearchResult(
-                        uid + entry.getKey(), title, section, f_title, drawable, open));
+                        guid, title, section, f_title, drawable, open));
             }
         }
 

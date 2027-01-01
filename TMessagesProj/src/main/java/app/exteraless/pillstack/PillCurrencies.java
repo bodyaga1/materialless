@@ -120,7 +120,8 @@ public class PillCurrencies {
         try {
             int exp = getCurrencyExp(code);
             BigDecimal scaled = value.setScale(exp, RoundingMode.HALF_UP);
-            NumberFormat format = NumberFormat.getNumberInstance(Locale.US);
+            Locale locale = LocaleController.getInstance().getCurrentLocale();
+            NumberFormat format = NumberFormat.getNumberInstance(locale != null ? locale : Locale.US);
             format.setGroupingUsed(true);
             format.setMinimumFractionDigits(exp);
             format.setMaximumFractionDigits(exp);

@@ -14,12 +14,15 @@ public class SettingsOrderGestureTest {
         void requestDisallowInterceptTouchEvent(boolean value) { intercepted = value; }
     }
     static class View {
+        interface OnTouchListener { boolean onTouch(View v, MotionEvent ev); }
         final Parent parent = new Parent();
         final int top;
         float translation;
+        int clicks;
         View(int top) { this.top = top; }
         Parent getParent() { return parent; }
         int getTop() { return top; }
+        boolean performClick() { clicks++; return true; }
         void setBackground(Object value) {}
         void setTranslationZ(float value) {}
         void setTranslationY(float value) { translation = value; }
@@ -31,6 +34,7 @@ public class SettingsOrderGestureTest {
         MotionEvent(int action, float rawY) { this.action = action; this.rawY = rawY; }
         int getActionMasked() { return action; }
         float getRawY() { return rawY; }
+        float getRawX() { return 0; }
     }
     final ArrayList<Integer> knownIds = new ArrayList<>(Arrays.asList(10, 20, 30));
     final ArrayList<String> knownTitles = new ArrayList<>(Arrays.asList("A", "B", "C"));
@@ -43,30 +47,31 @@ public class SettingsOrderGestureTest {
     void saveOrder() { saved++; }
     void post(Runnable task) { task.run(); }
     void bindItems() { rebound++; for (View row : rowViews) row.setTranslationY(0); }
-    boolean touch(View v, MotionEvent ev, int index) {
-        // PRODUCTION_TOUCH
+    View.OnTouchListener touchListener(final int index) {
+        final int slop = 8;
+        return // PRODUCTION_TOUCH
+        ;
     }
     // PRODUCTION_DRAG
 
     static void check(boolean value, String message) { if (!value) throw new AssertionError(message); }
     void gesture(int end, float to) {
         View handle = new View(0);
-        touch(handle, new MotionEvent(MotionEvent.ACTION_DOWN, 100), 0);
+        View.OnTouchListener listener = touchListener(0);
+        check(listener.onTouch(handle, new MotionEvent(MotionEvent.ACTION_DOWN, 100)), "Handle did not consume down");
         check(handle.parent.intercepted, "Drag did not capture touch");
-        touch(handle, new MotionEvent(MotionEvent.ACTION_MOVE, to), 0);
-        touch(handle, new MotionEvent(end, to), 0);
+        listener.onTouch(handle, new MotionEvent(MotionEvent.ACTION_MOVE, to));
+        listener.onTouch(handle, new MotionEvent(end, to));
         check(!handle.parent.intercepted, "Finished drag kept parent scrolling disabled");
         check(drag == -1 && rebound == 1, "Finished drag did not reset its presentation");
+        check(handle.clicks == 0, "Drag triggered the move-options menu");
     }
     public static void main(String[] args) {
         SettingsOrderGestureTest canceled = new SettingsOrderGestureTest();
-        View handle = new View(0);
-        canceled.touch(handle, new MotionEvent(MotionEvent.ACTION_DOWN, 100), 0);
-        canceled.touch(handle, new MotionEvent(MotionEvent.ACTION_MOVE, 222), 0);
-        canceled.touch(handle, new MotionEvent(MotionEvent.ACTION_CANCEL, 222), 0);
+        canceled.gesture(MotionEvent.ACTION_CANCEL, 222);
         check(canceled.knownIds.equals(Arrays.asList(10, 20, 30)) && canceled.saved == 0,
                 "Canceled drag persisted a new settings order");
-        check(!handle.parent.intercepted, "Canceled drag kept parent scrolling disabled");
+        check(canceled.knownTitles.equals(Arrays.asList("A", "B", "C")), "Canceled drag changed title order");
         check(MslConfig.moves == 0, "Canceled drag changed the section");
         SettingsOrderGestureTest committed = new SettingsOrderGestureTest();
         committed.gesture(MotionEvent.ACTION_UP, 1000);
@@ -74,9 +79,23 @@ public class SettingsOrderGestureTest {
                 "Released drag did not persist the clamped target");
         check(committed.knownTitles.equals(Arrays.asList("B", "C", "A")), "Titles no longer match IDs");
         check(MslConfig.moves == 1 && MslConfig.lastId == 10 && MslConfig.lastGroup == 3, "Released drag must move the card to the target section");
+
         SettingsOrderGestureTest unchanged = new SettingsOrderGestureTest();
-        unchanged.gesture(MotionEvent.ACTION_UP, 100);
-        check(unchanged.saved == 0, "Stationary drag wrote an unchanged order");
+        unchanged.gesture(MotionEvent.ACTION_UP, 110);
+        check(unchanged.saved == 0 && MslConfig.moves == 1, "Drag staying in its initial slot wrote an unchanged order");
+        check(unchanged.knownIds.equals(Arrays.asList(10, 20, 30)) && unchanged.knownTitles.equals(Arrays.asList("A", "B", "C")),
+                "Drag staying in its initial slot changed card identity");
+
+        SettingsOrderGestureTest stationary = new SettingsOrderGestureTest();
+        View handle = new View(0);
+        View.OnTouchListener listener = stationary.touchListener(0);
+        listener.onTouch(handle, new MotionEvent(MotionEvent.ACTION_DOWN, 100));
+        check(handle.parent.intercepted, "Tap did not capture touch");
+        listener.onTouch(handle, new MotionEvent(MotionEvent.ACTION_MOVE, 100));
+        listener.onTouch(handle, new MotionEvent(MotionEvent.ACTION_UP, 100));
+        check(handle.clicks == 1 && !handle.parent.intercepted, "Stationary tap must click once and release parent scrolling");
+        check(stationary.saved == 0 && stationary.rebound == 0 && stationary.drag == -1 && MslConfig.moves == 1,
+                "Stationary tap unexpectedly started a drag or persisted order");
         System.out.println("Settings order gestures: all checks passed");
     }
 }

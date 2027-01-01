@@ -18,9 +18,9 @@ def test_search_opens_a_new_screen_with_current_preferences(tmp_path):
     result = result_source[result_source.index('public class SettingsSearchResult'):].replace(
         'public class SettingsSearchResult', 'static class SettingsSearchResult', 1)
     screen_names = ('OpenExteraGeneralActivity OpenExteraAppearanceActivity OpenExteraOtherActivity '
-                    'OpenExteraAyuMomentsActivity PillStackSettingsActivity AiSettingsActivity '
+                    'OpenExteraAyuMomentsActivity AiSettingsActivity '
                     'MessageMotionSettingsActivity QuickStickersSettingsActivity InAppNotificationsSettingsActivity '
-                    'OpenExteraCloudActivity OpenExteraGlyphActivity NekoEmojiSettingsActivity').split()
+                    'OpenExteraCloudActivity NekoEmojiSettingsActivity').split()
     stubs = '\n'.join('static class ' + name + ' extends BaseNekoSettingsActivity {}' for name in screen_names)
     harness = r'''
 import java.util.*;
@@ -63,6 +63,12 @@ class SettingsSearchFreshProbe {
         MateriallessSettingsActivity(int page){this.page=page;}
         @Override String getSearchTitle(){return "Materialless"+page;}
     }
+    static class PillStackSettingsActivity extends BaseNekoSettingsActivity {
+        @Override HashMap<Integer,String> getSearchRows(){return new HashMap<>(Map.of(0,"infiniteScrolling",2,"activePills",4+provider,"hiddenPills"));}
+    }
+    static class OpenExteraGlyphActivity extends BaseNekoSettingsActivity {
+        @Override HashMap<Integer,String> getSearchRows(){return new HashMap<>(Map.of(1,"OEGlyphEnabled",2,"OEGlyphNewMessage",3,"OEGlyphCalls"));}
+    }
     static class NekoTranslatorSettingsActivity extends BaseNekoXSettingsActivity {}
     static class MateriallessUpdateActivity extends BaseFragment {}
     static class MateriallessAboutActivity extends BaseFragment {}
@@ -99,6 +105,9 @@ class SettingsSearchFreshProbe {
     static SettingsSearchResult find(ArrayList<SettingsSearchResult> results,String path){
         return results.stream().filter(r->path.equals(r.path2)).findFirst().orElseThrow();
     }
+    static SettingsSearchResult findRow(ArrayList<SettingsSearchResult> results,String path,String key){
+        return results.stream().filter(r->path.equals(r.path2)&&key.equals(r.searchTitle)).findFirst().orElseThrow();
+    }
     static void verify(SettingsSearchResult result,Class<?> expectedType){
         provider=2;
         var first=open(result);
@@ -116,6 +125,14 @@ class SettingsSearchFreshProbe {
     public static void main(String[] args){
         provider=1;
         var results=onCreateSearchArray(fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
+        var pill=findRow(results,"PillStackSettingsActivity","activePills");
+        var glyph=findRow(results,"OpenExteraGlyphActivity","OEGlyphNewMessage");
+        expect(pill.guid!=glyph.guid,"real factory kept the previous overlapping position IDs");
+        var hidden=findRow(results,"PillStackSettingsActivity","hiddenPills");
+        provider=2;
+        var reindexed=onCreateSearchArray(fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
+        expect(hidden.guid==findRow(reindexed,"PillStackSettingsActivity","hiddenPills").guid,"real factory changed history identity after a row position moved");
+        expect("activePills".equals(open(pill).scrolled)&&"OEGlyphNewMessage".equals(open(glyph).scrolled),"stable IDs changed search destination");
         verify(find(results,"Translator"),NekoTranslatorSettingsActivity.class);
         verify(find(results,"OpenExteraAppearanceActivity"),OpenExteraAppearanceActivity.class);
         var menus=(OpenExteraChatsActivity)open(find(results,"Chats1"));

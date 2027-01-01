@@ -8,6 +8,8 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -101,8 +103,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
 
         add(T_HEADER, null, tr("Порядок кнопок", "Items order"), null);
         add(T_ORDER, null, null, null);
-        add(T_INFO, null, tr("Зажми ручку справа и перетащи карточку. Нажми на карточку, чтобы сменить раздел или скрыть её.",
-                "Drag the handle to move a card. Tap a card to change its section or hide it."), null);
+        add(T_INFO, null, tr("Перетащи карточку за ручку или нажми на ручку, чтобы переместить её вверх или вниз. Нажми на карточку, чтобы сменить раздел или скрыть её.",
+                "Drag the handle or tap it to move a card up or down. Tap a card to change its section or hide it."), null);
 
         add(T_HEADER, null, tr("Скрыть отдельные пункты", "Hide settings items"), null);
         add(T_SWITCH, MslConfig.DEBLOAT_PREMIUM, LocaleController.getString(R.string.TelegramPremium), null);
@@ -517,7 +519,16 @@ public class MaterialSettingsListActivity extends BaseFragment {
                     note.setTextColor(grayColor);
                     row.addView(note, new LinearLayout.LayoutParams(-2, -2));
                 } else {
+                    final int itemId = knownIds.get(index);
+                    final String itemTitle = knownTitles.get(index);
                     FrameLayout handle = new FrameLayout(getContext());
+                    handle.setTag(itemId);
+                    handle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+                    handle.setContentDescription(tr("Переместить: ", "Move: ") + itemTitle);
+                    handle.setFocusable(true);
+                    handle.setMinimumHeight(dp(48));
+                    handle.setBackground(Theme.createSelectorDrawable(Theme.getColor(Theme.key_listSelector), Theme.RIPPLE_MASK_ALL));
+                    handle.setOnClickListener(v -> showMoveOptions(itemId, itemTitle, v));
                     LinearLayout bars = new LinearLayout(getContext());
                     bars.setOrientation(LinearLayout.VERTICAL);
                     for (int b = 0; b < 4; b++) {
@@ -529,26 +540,46 @@ public class MaterialSettingsListActivity extends BaseFragment {
                     }
                     handle.addView(bars, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
                     row.addView(handle, new LinearLayout.LayoutParams(dp(64), -1));
-                    handle.setOnTouchListener((v, ev) -> {
-                        switch (ev.getActionMasked()) {
-                            case MotionEvent.ACTION_DOWN:
-                                if (v.getParent() != null) {
-                                    v.getParent().requestDisallowInterceptTouchEvent(true);
-                                }
-                                dragStart(index, ev.getRawY());
-                                break;
-                            case MotionEvent.ACTION_MOVE:
-                                dragMove(ev.getRawY());
-                                break;
-                            case MotionEvent.ACTION_UP:
-                            case MotionEvent.ACTION_CANCEL:
-                                if (v.getParent() != null) {
-                                    v.getParent().requestDisallowInterceptTouchEvent(false);
-                                }
-                                dragEnd(ev.getActionMasked() == MotionEvent.ACTION_UP);
-                                break;
+                    final int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                    handle.setOnTouchListener(new View.OnTouchListener() {
+                        float downX, downY;
+                        boolean dragStarted, tap;
+
+                        @Override public boolean onTouch(View v, MotionEvent ev) {
+                            switch (ev.getActionMasked()) {
+                                case MotionEvent.ACTION_DOWN:
+                                    if (v.getParent() != null) {
+                                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                                    }
+                                    downX = ev.getRawX();
+                                    downY = ev.getRawY();
+                                    dragStarted = false;
+                                    tap = true;
+                                    break;
+                                case MotionEvent.ACTION_MOVE:
+                                    if (Math.abs(ev.getRawX() - downX) > slop || Math.abs(ev.getRawY() - downY) > slop) tap = false;
+                                    if (!dragStarted && Math.abs(ev.getRawY() - downY) > slop) {
+                                        dragStart(index, downY);
+                                        dragStarted = drag == index;
+                                    }
+                                    if (dragStarted) dragMove(ev.getRawY());
+                                    break;
+                                case MotionEvent.ACTION_UP:
+                                case MotionEvent.ACTION_CANCEL:
+                                    if (v.getParent() != null) {
+                                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                                    }
+                                    if (dragStarted) {
+                                        dragEnd(ev.getActionMasked() == MotionEvent.ACTION_UP);
+                                    } else if (tap && ev.getActionMasked() == MotionEvent.ACTION_UP
+                                            && Math.abs(ev.getRawX() - downX) <= slop
+                                            && Math.abs(ev.getRawY() - downY) <= slop) {
+                                        v.performClick();
+                                    }
+                                    break;
+                            }
+                            return true;
                         }
-                        return true;
                     });
                 }
 
@@ -579,6 +610,79 @@ public class MaterialSettingsListActivity extends BaseFragment {
             });
             builder.setNegativeButton(tr("Закрыть", "Close"), null);
             showDialog(builder.create());
+        }
+
+        private void showMoveOptions(int itemId, String title, View source) {
+            if (!isAttachedToWindow() || getParentActivity() == null || drag >= 0) return;
+            int index = knownIds.indexOf(itemId);
+            if (index < 0 || knownIds.size() < 2) return;
+            ArrayList<String> options = new ArrayList<>();
+            ArrayList<Integer> directions = new ArrayList<>();
+            if (index > 0) {
+                options.add(tr("Переместить выше", "Move up"));
+                directions.add(-1);
+            }
+            if (index < knownIds.size() - 1) {
+                options.add(tr("Переместить ниже", "Move down"));
+                directions.add(1);
+            }
+
+            boolean keyboardFocused = source.isFocused();
+            AccessibilityNodeInfo node = source.createAccessibilityNodeInfo();
+            boolean accessibilityFocused = node != null && node.isAccessibilityFocused();
+            if (node != null) node.recycle();
+            Context context = getParentActivity();
+            Theme.ResourcesProvider resourcesProvider = getResourceProvider();
+            AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
+            builder.setTitle(tr("Переместить: ", "Move: ") + title);
+            LinearLayout choices = new LinearLayout(context);
+            choices.setOrientation(LinearLayout.VERTICAL);
+            builder.setView(choices);
+            builder.setNegativeButton(tr("Закрыть", "Close"), null);
+            AlertDialog dialog = builder.create();
+            for (int i = 0; i < options.size(); i++) {
+                final int which = i;
+                AlertDialog.AlertDialogCell option = new AlertDialog.AlertDialogCell(context, resourcesProvider);
+                option.setTextAndIcon(options.get(i), 0);
+                option.setContentDescription(options.get(i));
+                option.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+                option.setFocusable(true);
+                option.setOnClickListener(v -> {
+                    if (dialog.isDismissed()) return;
+                    dialog.dismiss();
+                    if (!isAttachedToWindow() || drag >= 0 || !moveById(itemId, directions.get(which))) return;
+                    bindItems();
+                    View next = list.findViewWithTag(itemId);
+                    if (next != null && (keyboardFocused || accessibilityFocused)) {
+                        next.post(() -> {
+                            if (!next.isAttachedToWindow()) return;
+                            if (keyboardFocused) next.requestFocus();
+                            if (accessibilityFocused) next.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+                        });
+                    }
+                });
+                choices.addView(option, new LinearLayout.LayoutParams(-1, dp(48)));
+            }
+            showDialog(dialog);
+        }
+
+        private boolean moveById(int itemId, int direction) {
+            if (direction != -1 && direction != 1) return false;
+            int from = knownIds.indexOf(itemId);
+            return commitMove(from, from + direction);
+        }
+
+        private boolean commitMove(int from, int to) {
+            if (from < 0 || to < 0 || from == to || from >= knownIds.size() || to >= knownIds.size()) return false;
+            if (BuiltInFeatures.expressiveSettings()) {
+                MslConfig.setItemGroup(knownIds.get(from), SettingsListTweaks.groupOf(knownIds.get(to)));
+            }
+            Integer id = knownIds.remove(from);
+            String title = knownTitles.remove(from);
+            knownIds.add(to, id);
+            knownTitles.add(to, title);
+            saveOrder();
+            return true;
         }
 
         /** Верх строки пункта с номером i (без учёта сдвигов), с учётом промежутков между разделами. */
@@ -629,16 +733,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
             if (drag < 0) return;
             final int from = drag, to = target;
             drag = -1;
-            if (commit && from != to) {
-                if (BuiltInFeatures.expressiveSettings()) {
-                    MslConfig.setItemGroup(knownIds.get(from), SettingsListTweaks.groupOf(knownIds.get(to)));
-                }
-                Integer id = knownIds.remove(from);
-                String title = knownTitles.remove(from);
-                knownIds.add(to, id);
-                knownTitles.add(to, title);
-                saveOrder();
-            }
+            if (commit) commitMove(from, to);
             // пересобираем, чтобы углы разделов встали по новым местам
             post(this::bindItems);
         }

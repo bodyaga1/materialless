@@ -18,6 +18,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.google.zxing.EncodeHintType;
@@ -69,6 +70,7 @@ public class QRCodeSheet extends BottomSheet {
     private final BaseFragment fragment;
     private final String content;
     private final int type;
+    private final ScrollView scroll;
 
     private String ssid;
     private String password;
@@ -172,7 +174,17 @@ public class QRCodeSheet extends BottomSheet {
         copyCell.setOnClickListener(v -> copy(this.content, getString(R.string.TextCopied)));
         root.addView(copyCell, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 50));
 
-        setCustomView(root);
+        scroll = new ScrollView(context);
+        scroll.setNestedScrollingEnabled(true);
+        scroll.addView(root);
+        setCustomView(scroll);
+    }
+
+    @Override
+    protected boolean canDismissWithSwipe() {
+        // Prefer content scrolling over the sheet drag whenever any content is clipped.
+        return super.canDismissWithSwipe()
+                && (scroll == null || !scroll.canScrollVertically(-1) && !scroll.canScrollVertically(1));
     }
 
     // ---------- содержимое ----------

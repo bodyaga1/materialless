@@ -125,6 +125,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private final CoverScrim coverScrim;
     private final boolean previewMode;
     private FrameLayout editorPanel;
+    private ScrollView editorScroll;
     private PlayerStyleEditor styleEditor;
     private final GradientDrawable editorBackground = new GradientDrawable();
     private final GradientDrawable editorDoneBackground = new GradientDrawable();
@@ -137,6 +138,11 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private float editorFraction;
     private float editScale = 1f;
     private float editTop;
+    private boolean editorMeasurePosted;
+    private int editorMeasuredWidth = -1;
+    private int editorMeasuredHeight = -1;
+    private int editorMeasuredTopInset = -1;
+    private int editorMeasuredBottomInset = -1;
     private ValueAnimator editorAnimator;
     private int coverStyle = PlayerStyle.COVER_CARD;
     private int[] blockOrder = PlayerStyle.order();
@@ -307,13 +313,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             @Override
             protected void onSizeChanged(int w, int h, int oldw, int oldh) {
                 super.onSizeChanged(w, h, oldw, oldh);
-                if (editorPanel != null) {
-                    post(() -> {
-                        if (detached || !editing) return;
-                        measureEditor();
-                        setEditorFraction(editorFraction);
-                    });
-                }
+                scheduleEditorMeasure();
             }
 
             @Override
@@ -640,6 +640,17 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     protected void onInsetsChanged() {
         insetsReady = true;
         padEditorPanel();
+    }
+
+    @Override
+    protected void onContainerLayout(int l, int t, int r, int b) {
+        super.onContainerLayout(l, t, r, b);
+        // Insets have been resolved by BottomSheet's measurement, even when
+        // the full-window root keeps the same width and height.
+        if (editing && (editorMeasuredTopInset != getStatusBarHeight()
+                || editorMeasuredBottomInset != editorBottomInset())) {
+            scheduleEditorMeasure();
+        }
     }
 
     private void padEditorPanel() {
@@ -2039,6 +2050,26 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         editorAnimator.start();
     }
 
+    private void scheduleEditorMeasure() {
+        if (!editing || detached || editorMeasurePosted) return;
+        editorMeasurePosted = true;
+        root.post(() -> {
+            editorMeasurePosted = false;
+            if (!editing || detached) return;
+            if (editorMeasuredWidth == root.getWidth() && editorMeasuredHeight == root.getHeight()
+                    && editorMeasuredTopInset == getStatusBarHeight()
+                    && editorMeasuredBottomInset == editorBottomInset()) {
+                return;
+            }
+            measureEditor();
+            setEditorFraction(editorFraction);
+        });
+    }
+
+    private int editorBottomInset() {
+        return Math.max(0, getBottomInset());
+    }
+
     private void measureEditor() {
         if (editorPanel == null) {
             return;
@@ -2049,15 +2080,27 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         int top = getStatusBarHeight();
-        int panelHeight = Math.max(dp(320), Math.min(height - dp(240), Math.round(height * 0.5f)));
+        int bottom = editorBottomInset();
+        editorMeasuredWidth = width;
+        editorMeasuredHeight = height;
+        editorMeasuredTopInset = top;
+        editorMeasuredBottomInset = bottom;
+        if (editorScroll != null && editorScroll.getPaddingBottom() != bottom) {
+            editorScroll.setPadding(0, 0, 0, bottom);
+        }
+        int safeHeight = Math.max(0, height - top);
+        int desiredHeight = Math.max(dp(320), Math.min(height - dp(240), Math.round(height * 0.5f)));
+        int minPanelHeight = Math.min(safeHeight, dp(68) + dp(48) + bottom);
+        int maxWithPreview = safeHeight - dp(20) - Math.round(height * 0.2f);
+        int panelHeight = Math.max(minPanelHeight, Math.min(desiredHeight, maxWithPreview));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) editorPanel.getLayoutParams();
         if (lp.height != panelHeight) {
             lp.height = panelHeight;
             editorPanel.setLayoutParams(lp);
         }
         float previewHeight = height - panelHeight - top - dp(20);
-        editScale = Math.max(0.2f, Math.min(previewHeight / height, (width - dp(32)) / (float) width));
-        editTop = top + dp(8);
+        editScale = Math.max(0f, Math.min(previewHeight / height, (width - dp(32)) / (float) width));
+        editTop = Math.min(top + dp(8), height - panelHeight);
     }
 
     private void setEditorFraction(float f) {
@@ -2120,7 +2163,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         bar.addView(editorReset, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, 112, 0));
         editorPanel.addView(bar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 64, Gravity.TOP, 0, 4, 0, 0));
 
-        ScrollView scroll = new ScrollView(context) {
+        editorScroll = new ScrollView(context) {
             @Override
             public boolean dispatchTouchEvent(MotionEvent ev) {
                 if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
@@ -2129,13 +2172,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 return super.dispatchTouchEvent(ev);
             }
         };
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        editorScroll.setVerticalScrollBarEnabled(false);
+        editorScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         styleEditor = new PlayerStyleEditor(context, colors, () -> applyStyle(true));
-        scroll.addView(styleEditor, new ScrollView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-        scroll.setClipToPadding(false);
-        scroll.setPadding(0, 0, 0, getBottomInset());
-        editorPanel.addView(scroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 68, 0, 0));
+        editorScroll.addView(styleEditor, new ScrollView.LayoutParams(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+        editorScroll.setClipToPadding(false);
+        editorScroll.setPadding(0, 0, 0, editorBottomInset());
+        editorPanel.addView(editorScroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP, 0, 68, 0, 0));
 
         root.addView(editorPanel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 320, Gravity.BOTTOM));
         padEditorPanel();
