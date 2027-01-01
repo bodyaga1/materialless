@@ -95,6 +95,7 @@ public final class ScrollAnimationSettingsActivity extends BaseFragment {
         TextView reset = ExpressiveStyle.label(context, tr("Сбросить параметры анимации", "Reset animation controls"),
                 16, ExpressiveStyle.ink(colors.primary), true);
         reset.setGravity(Gravity.CENTER);
+        reset.setMinHeight(dp(52));
         reset.setBackground(ExpressiveStyle.button(colors.primary, 28, 0));
         reset.setOnClickListener(v -> {
             BuiltInFeatures.setInt(BuiltInFeatures.SCROLL_APPEAR_SPEED, 100);
@@ -104,7 +105,7 @@ public final class ScrollAnimationSettingsActivity extends BaseFragment {
             BuiltInFeatures.setInt(BuiltInFeatures.SCROLL_BLUR_STRENGTH, 1);
             for (AnimationSlider slider : refreshControls) slider.refresh();
         });
-        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-1, dp(52));
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-1, -2);
         resetParams.topMargin = dp(12);
         content.addView(reset, resetParams);
         return fragmentView = root;

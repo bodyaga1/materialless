@@ -36,31 +36,43 @@ final class CharAnimator {
         this.spawner = particleSpawner;
     }
 
-    void shiftExistingAnimations(AnimationState animationState, int i, int i2, int i3, int i4, int i5) {
+    void shiftExistingAnimations(AnimationState animationState, String text, int oldLength, int prefix, int suffix, int delta) {
+        this.clusters.setText(text);
         Iterator<Map.Entry<Integer, CharAnimData>> it = animationState.charStartTimes.entrySet().iterator();
-        HashMap map = null;
+        HashMap<Integer, CharAnimData> shifted = null;
         while (it.hasNext()) {
-            Map.Entry<Integer, CharAnimData> next = it.next();
-            int iIntValue = next.getKey().intValue();
-            if (iIntValue >= i3) {
-                if (iIntValue >= i2 - i4) {
-                    if (i5 != 0) {
-                        int i6 = iIntValue + i5;
-                        it.remove();
-                        if (i6 >= 0 && i6 < i) {
-                            if (map == null) {
-                                map = new HashMap();
-                            }
-                            map.put(Integer.valueOf(i6), next.getValue());
-                        }
-                    }
-                } else {
-                    it.remove();
+            Map.Entry<Integer, CharAnimData> entry = it.next();
+            int start = entry.getKey();
+            CharAnimData value = entry.getValue();
+            int mapped = start;
+            if (start < 0 || value.length <= 0 || start > oldLength - value.length) {
+                it.remove();
+                continue;
+            }
+            if (start >= oldLength - suffix) {
+                mapped += delta;
+            } else if (start + value.length > prefix) {
+                it.remove();
+                continue;
+            }
+            if (mapped < 0 || mapped > text.length() - value.length
+                    || value.text.length() != value.length
+                    || !text.regionMatches(mapped, value.text, 0, value.length)
+                    || this.clusters.floor(text, mapped) != mapped
+                    || this.clusters.next(mapped, text.length()) != mapped + value.length) {
+                it.remove();
+                continue;
+            }
+            if (mapped != start) {
+                it.remove();
+                if (shifted == null) {
+                    shifted = new HashMap<>();
                 }
+                shifted.put(mapped, value);
             }
         }
-        if (map != null) {
-            animationState.charStartTimes.putAll(map);
+        if (shifted != null) {
+            animationState.charStartTimes.putAll(shifted);
         }
     }
 

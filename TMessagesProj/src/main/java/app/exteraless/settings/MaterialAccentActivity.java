@@ -98,7 +98,9 @@ final class MaterialAccentActivity extends BaseFragment {
         expand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         expand.setContentDescription(tr("Открыть предпросмотр темы", "Open theme preview"));
         expand.setOnClickListener(v -> {
-            if (previewColors != null) {
+            AndroidUtilities.cancelRunOnUIThread(updatePreview);
+            refreshPreview();
+            if (expand.isEnabled() && previewColors != null) {
                 presentFragment(new ExpandedPreview(currentAccount, previewColors.clone()));
             }
         });
@@ -332,6 +334,8 @@ final class MaterialAccentActivity extends BaseFragment {
         if (value.equals(previewSeeds) && previewColors != null) return;
         SparseIntArray next = Theme.getMonetPreviewColors(value);
         if (next == null) {
+            expand.setEnabled(false);
+            expand.setAlpha(.45f);
             previewStatus.setText(tr("Предпросмотр недоступен", "Preview unavailable"));
             previewStatus.setVisibility(View.VISIBLE);
             return;

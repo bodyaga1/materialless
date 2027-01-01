@@ -298,7 +298,7 @@ public final class TextAnimationCore {
                 }
             }
             if (changed && !state.charStartTimes.isEmpty()) {
-                chars.shiftExistingAnimations(state, length, state.prevLen, prefix, suffix, inserted - removed);
+                chars.shiftExistingAnimations(state, string, state.prevLen, prefix, suffix, inserted - removed);
             }
             if (!settings.animateAllLines && !state.charStartTimes.isEmpty()) {
                 Iterator<Integer> it = state.charStartTimes.keySet().iterator();
