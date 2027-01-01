@@ -167,4 +167,9 @@
     <string name="OEClearIncompleteDownloads">清除未完成的下载</string>
     <string name="OEClearIncompleteDownloadsTitle">清除未完成的下载？</string>
     <string name="OEClearIncompleteDownloadsMessage">正在进行和已暂停的下载将被取消，其未完成的文件将被删除。</string>
+
+    <string name="OEGeneralNetworkSpeedHeader">网络与下载</string>
+    <string name="OEGeneralShowIdAndDcInfo">在资料页显示用户或对话的 ID 以及数据中心编号。</string>
+    <string name="OEGeneralDisableUnarchiveSwipeInfo">左滑将不会把对话移出归档。</string>
+    <string name="OEGeneralUseOsmMapInfo">位置选择器和实时位置改用 OpenStreetMap 瓦片，而不是谷歌地图。消息中的位置预览仍由 Telegram 服务器生成。</string>
 </resources>

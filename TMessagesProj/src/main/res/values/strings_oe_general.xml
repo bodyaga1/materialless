@@ -204,4 +204,9 @@
     <string name="OEGeneralTelegramAccountHeader">Telegram account</string>
     <string name="OEGeneralTelegramAccountInfo">Deleting your Telegram account is permanent. This is not a reset of local client settings.</string>
     <string name="OEGeneralDiagnosticsHeader">Diagnostics and system features</string>
+
+    <string name="OEGeneralNetworkSpeedHeader">Network and downloads</string>
+    <string name="OEGeneralShowIdAndDcInfo">Shows the user or chat ID and the data center number on the profile page.</string>
+    <string name="OEGeneralDisableUnarchiveSwipeInfo">Swiping left will not remove a chat from the archive.</string>
+    <string name="OEGeneralUseOsmMapInfo">Draws the location picker and live locations with OpenStreetMap tiles instead of Google Maps. Location previews inside messages still come from Telegram servers.</string>
 </resources>

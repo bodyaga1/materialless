@@ -201,4 +201,9 @@
     <string name="OEGeneralTelegramAccountHeader">Аккаунт Telegram</string>
     <string name="OEGeneralTelegramAccountInfo">Удаление аккаунта Telegram необратимо. Это не сброс локальных настроек клиента.</string>
     <string name="OEGeneralDiagnosticsHeader">Диагностика и системные функции</string>
+
+    <string name="OEGeneralNetworkSpeedHeader">Сеть и загрузка</string>
+    <string name="OEGeneralShowIdAndDcInfo">Показывает ID пользователя или чата и номер дата-центра в профиле.</string>
+    <string name="OEGeneralDisableUnarchiveSwipeInfo">Свайп влево не будет убирать чат из архива.</string>
+    <string name="OEGeneralUseOsmMapInfo">Выбор места и трансляции геопозиции рисуются тайлами OpenStreetMap вместо Google Maps. Превью локаций в сообщениях по-прежнему приходят с серверов Telegram.</string>
 </resources>
