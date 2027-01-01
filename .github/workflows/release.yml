@@ -92,8 +92,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
+          # Wait for the existing runner udev rule to be applied before checking access.
+          sudo udevadm settle --timeout=10
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "KVM is not readable/writable by the hosted runner after udev settled" >&2
+            exit 1
+          fi
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Boot and exercise Android UI fixtures
         timeout-minutes: 20
