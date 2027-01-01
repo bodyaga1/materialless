@@ -63,6 +63,51 @@ public class TypingTest extends Instrumentation {
         for(int t=step;t<=80;t+=step)draw(state,1000+t);
         return state.cursorX;
     }
+    void typingFrame() {
+        field.measure(android.view.View.MeasureSpec.makeMeasureSpec(820,1073741824),android.view.View.MeasureSpec.makeMeasureSpec(280,1073741824));
+        field.layout(0,0,820,280);
+        TextAnimationCore.onDrawBefore(field,canvas);
+        try {field.draw(canvas);} finally {TextAnimationCore.onDrawAfter(field,canvas);}
+    }
+    boolean exactMask(AnimationState state,int start,int end) {
+        if(state.hiddenSpans==null)return false;
+        Object span=state.hiddenSpans.get(start);
+        return span instanceof ForegroundColorSpan&&((ForegroundColorSpan)span).getForegroundColor()==0
+            &&field.getText().getSpanStart(span)==start&&field.getText().getSpanEnd(span)==end;
+    }
+    void graphemeEdit(TextAnimationCore core,String label,String initial,int editStart,int editEnd,String replacement,
+                      int initialClusterEnd,int rightBefore,int rightAfter,int initialCount) {
+        TextAnimationCore.onDrawSkipped(field);
+        try {
+            text("");typingFrame();
+            field.append(initial);typingFrame();
+            AnimationState state=core.states.get(field);
+            CharAnimData left=state.charStartTimes.get(0),right=state.charStartTimes.get(rightBefore);
+            Object oldMask=state.hiddenSpans==null?null:state.hiddenSpans.get(1);
+            check(left!=null&&right!=null&&state.charStartTimes.size()==initialCount&&field.masks()==initialCount
+                &&exactMask(state,0,1)&&exactMask(state,1,initialClusterEnd)&&exactMask(state,rightBefore,rightBefore+1),label+": initial active native ranges");
+            long leftTime=left==null?-1:left.startTime,rightTime=right==null?-1:right.startTime;
+            field.getText().replace(editStart,editEnd,replacement);field.setSelection(field.length());typingFrame();
+            check(core.states.get(field)==state&&state.charStartTimes.size()==2&&field.masks()==2,label+": stale animation or mask survived edit");
+            check(left!=null&&state.charStartTimes.get(0)==left&&left.startTime==leftTime
+                &&right!=null&&state.charStartTimes.get(rightAfter)==right&&right.startTime==rightTime,label+": unaffected animations restarted or vanished");
+            check(exactMask(state,0,1)&&exactMask(state,rightAfter,rightAfter+1),label+": surviving mask offsets incorrect");
+            check(oldMask!=null&&field.getText().getSpanStart(oldMask)==-1,label+": obsolete native span retained");
+            boolean clusterMasked=false;
+            for(ForegroundColorSpan span:field.getText().getSpans(0,field.length(),ForegroundColorSpan.class)){
+                int start=field.getText().getSpanStart(span),end=field.getText().getSpanEnd(span);
+                if(span.getForegroundColor()==0&&start<rightAfter&&end>1)clusterMasked=true;
+            }
+            check(!clusterMasked,label+": modified cluster partly transparent");
+        } finally {TextAnimationCore.onDrawSkipped(field);}
+    }
+    void graphemeEdits(TextAnimationCore core) {
+        // Synchronous edits on the instrumentation main runnable keep expiry callbacks
+        // queued until after every assertion; the native text watcher still sees each edit.
+        graphemeEdit(core,"accent deletion","Xa\u0301Y",2,3,"",3,3,2,3);
+        graphemeEdit(core,"separator deletion","Xa \u0301Y",2,3,"",2,4,3,4);
+        graphemeEdit(core,"variation selector","XaY",2,2,"\ufe0f",2,2,3,3);
+    }
     void run(Host host) throws Exception {
         field=new EditTextBoldCursor(host);host.setContentView(field);field.requestFocus();
         field.setGravity(android.view.Gravity.TOP|android.view.Gravity.START);
@@ -112,6 +157,7 @@ public class TypingTest extends Instrumentation {
         cursor.drawCursor(field,canvas,state);
         check(state.cursorRect.left>=target-.5f&&state.cursorRect.width()<=2.01f*field.getResources().getDisplayMetrics().density,"cursor covers last letter");
         try(OutputStream output=getTargetContext().openFileOutput("cursor.png",0)){bitmap.compress(Bitmap.CompressFormat.PNG,100,output);}
+        graphemeEdits(core);
         text("");TextAnimationCore.onDrawBefore(field,canvas);TextAnimationCore.onDrawAfter(field,canvas);
         field.append("test");TextAnimationCore.onDrawBefore(field,canvas);TextAnimationCore.onDrawAfter(field,canvas);
         check(field.masks()>0&&!field.allowed,"typing animation not active");
