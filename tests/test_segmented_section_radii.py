@@ -24,6 +24,8 @@ def radii_probe(tmp_path):
         "private void drawSegmentedSectionBackground(",
         "private void drawSegmentedSectionsBackgrounds(",
         "private void clipChildWithSegmentedSection(",
+        "private boolean isVisualSectionItem(",
+        "private static Pair<Utilities.CallbackReturn<View, Boolean>, Utilities.CallbackReturn<Integer, Boolean>> cachedIsViewTypeShadow(",
     )
     methods = "\n".join(java_block(source, sig) for sig in signatures)
     # Exercise the original two helpers on RED and the combined one on GREEN.
@@ -31,11 +33,11 @@ def radii_probe(tmp_path):
                 "private void resolveSegmentedSectionRadii("):
         if sig in source:
             methods += "\n" + java_block(source, sig)
-    methods = methods.replace("app.exteraless.appearance.", "")
+    methods = methods.replace("app.exteraless.appearance.", "").replace("RecyclerListView listView", "SegmentedRadiiProbe listView")
     harness = r'''
 import java.util.*;
 public class SegmentedRadiiProbe {
-    static final int NO_POSITION=-1,TAG_ROUND_SECTION=-33025;
+    static final int NO_POSITION=-1,TAG_ROUND_SECTION=-33025,TAG_NOT_SECTION=-33024;
     static final class RectF {
         float left,top,right,bottom;
         void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
@@ -59,7 +61,8 @@ public class SegmentedRadiiProbe {
     }
     static class View {
         static final int VISIBLE=0;
-        int position,visibility;
+        int position,visibility,itemType=1;
+        SegmentedRadiiProbe parent;
         boolean round,visual=true,forced;
         float alpha=.75f,y=31.25f,height=60.5f;
         View(int position){this.position=position;}
@@ -68,6 +71,8 @@ public class SegmentedRadiiProbe {
         float getAlpha(){return alpha;}
         int getVisibility(){return visibility;}
         Object getTag(int which){return which==TAG_ROUND_SECTION&&round?Boolean.TRUE:null;}
+        Object getTag(){return visual?null:TAG_NOT_SECTION;}
+        Object getParent(){return parent;}
     }
     static class JoinToSendSettingsView extends View {
         JoinToSendSettingsView(int p){super(p);}
@@ -86,12 +91,34 @@ public class SegmentedRadiiProbe {
         View findViewByPosition(int pos){lookups++;return attached.get(pos);}
     }
     interface TypeClassifier {boolean run(int type);}
+    static class Utilities {interface CallbackReturn<T,R>{R run(T value);}}
+    static class Pair<F,S> {
+        final F first;final S second;
+        Pair(F f,S s){first=f;second=s;}
+    }
+    static class SparseIntArray {
+        final Map<Integer,Integer> map=new HashMap<>();
+        void put(int key,int value){map.put(key,value);}
+        int get(int key,int defaultValue){return map.getOrDefault(key,defaultValue);}
+    }
+    static class ViewHolder {
+        final View view;
+        ViewHolder(View v){view=v;}
+        int getItemViewType(){return view.itemType;}
+    }
+    static class SectionDecoration {
+        final Utilities.CallbackReturn<View,Boolean> isSectionItem;
+        SectionDecoration(Utilities.CallbackReturn<View,Boolean> callback){isSectionItem=callback;}
+        boolean isSectionItem(View v){return isSectionItem.run(v);}
+    }
     static class ScrollMotion {static class Frame {float alpha=.5f;}}
     static class Palette {int surface=0x44aa88;}
 
     Adapter adapter=new Adapter(5);
     LayoutManager manager=new LayoutManager();
     TypeClassifier isViewTypeSection=type->type==1;
+    SectionDecoration bitmapSectionsItemDecoration;
+    SectionDecoration sectionsItemDecoration=new SectionDecoration(v->v.visual);
     boolean materialSettings=true;
     float sectionRadius=26f;
     int positionProbes,sectionPadding=12;
@@ -105,7 +132,7 @@ public class SegmentedRadiiProbe {
     Adapter getAdapter(){return adapter;}
     LayoutManager getLayoutManager(){return manager;}
     int getChildAdapterPosition(View v){positionProbes++;return v.position;}
-    boolean isVisualSectionItem(View v){return v.visual;}
+    ViewHolder getChildViewHolder(View v){return new ViewHolder(v);}
     boolean isInsideForcedSection(int p){return children.stream().anyMatch(v->v.position==p&&v.forced);}
     int getChildCount(){return children.size();}
     View getChildAt(int i){return children.get(i);}
@@ -142,6 +169,7 @@ public class SegmentedRadiiProbe {
     void attach(int pos,int state){
         if(state==0||pos<0||pos>=adapter.getItemCount())return;
         View neighbor=new View(pos);neighbor.visual=state==1;
+        neighbor.parent=this;neighbor.itemType=adapter.visual[pos]?1:0;
         manager.attached.put(pos,neighbor);
     }
     void matrix(){
@@ -222,6 +250,28 @@ public class SegmentedRadiiProbe {
         assertThat(c.surfaces==1,"Dispatcher included excluded rows");
         System.out.println("geometry cases="+cases);
     }
+    void coherent(){
+        // Real section-type callback caches the most recently attached view's
+        // classification for that view type. An offscreen neighbor may use
+        // the cached value; an attached custom row of the same type can then
+        // update it while resolving the other neighbor.
+        materialSettings=true;sectionRadius=26f;adapter=new Adapter(5);manager=new LayoutManager();
+        attach(3,2); // same type as p1, but TAG_NOT_SECTION and attached
+        Pair<Utilities.CallbackReturn<View,Boolean>,Utilities.CallbackReturn<Integer,Boolean>> callbacks=
+                cachedIsViewTypeShadow(this, v->!Objects.equals(v.getTag(),TAG_NOT_SECTION));
+        isViewTypeSection=callbacks.second::run;
+        sectionsItemDecoration=new SectionDecoration(callbacks.first);
+        View row=new View(2);row.round=true;
+        Canvas c=new Canvas();
+        drawSegmentedSectionBackground(c,row);
+        // Above was queried before the attached below updated the type cache.
+        // Both radii must use this ONE pair (above=true, below=false).
+        same(6f,c.top,"coherent first top");
+        same(26f,c.bottom,"coherent first bottom cannot be single-pill radius");
+        // The next operation must see the updated offscreen type cache.
+        clipChildWithSegmentedSection(c,row);
+        for(float r:c.clip)same(17.5f,r,"new operation observes updated classifier");
+    }
     void count(){
         adapter=new Adapter(10);manager=new LayoutManager();
         for(int p=0;p<10;p++)attach(p,1);
@@ -238,7 +288,7 @@ public class SegmentedRadiiProbe {
     }
     public static void main(String[] args){
         SegmentedRadiiProbe probe=new SegmentedRadiiProbe();
-        if(args[0].equals("count"))probe.count();else probe.matrix();
+        if(args[0].equals("count"))probe.count();else if(args[0].equals("coherent"))probe.coherent();else probe.matrix();
     }
 }
 '''
@@ -248,6 +298,6 @@ public class SegmentedRadiiProbe {
     return tmp_path
 
 
-@pytest.mark.parametrize("scenario", ["count", "matrix"])
+@pytest.mark.parametrize("scenario", ["count", "matrix", "coherent"])
 def test_segmented_radii_geometry_and_probe_budget(radii_probe, scenario):
     subprocess.run(["java", "-cp", str(radii_probe), "SegmentedRadiiProbe", scenario], check=True)

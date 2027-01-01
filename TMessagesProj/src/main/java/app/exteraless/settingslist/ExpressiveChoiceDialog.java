@@ -3,8 +3,10 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,6 +46,7 @@ public final class ExpressiveChoiceDialog {
             TextView button = ExpressiveStyle.label(context, names[i], 16, ink, true);
             button.setGravity(Gravity.CENTER);
             button.setMinHeight(dp(56));
+            button.setFocusable(true);
             button.setPadding(dp(12), dp(12), dp(12), dp(12));
             button.setSelected(active);
             button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 28, 28), ink));
@@ -64,7 +67,11 @@ public final class ExpressiveChoiceDialog {
         TextView cancel = ExpressiveStyle.label(context, LocaleController.getString(R.string.Cancel), 16, colors.primary, true);
         cancel.setGravity(Gravity.CENTER);
         cancel.setMinHeight(dp(48));
-        cancel.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(Color.TRANSPARENT, 24, 24), colors.primary));
+        cancel.setFocusable(true);
+        cancel.setBackground(new RippleDrawable(
+                ColorStateList.valueOf((colors.primary & 0xffffff) | 0x23000000),
+                ExpressiveStyle.shape(Color.TRANSPARENT, 24, 24),
+                ExpressiveStyle.shape(Color.WHITE, 24, 24)));
         cancel.setOnClickListener(v -> dialog.dismiss());
         content.addView(cancel, LayoutHelper.createLinear(-1, -2, 0, 4, 0, 0));
         return dialog;

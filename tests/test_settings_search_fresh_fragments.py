@@ -12,6 +12,10 @@ JAVA = Path(__file__).resolve().parents[1] / 'TMessagesProj/src/main/java'
 @pytest.mark.skipif(not shutil.which('javac'), reason='requires JDK')
 def test_search_opens_a_new_screen_with_current_preferences(tmp_path):
     source = (JAVA / 'tw/nekomimi/nekogram/helpers/SettingsHelper.java').read_text()
+    profile = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
+    base = (JAVA / 'tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java').read_text()
+    assert 'SettingsHelper.onCreateSearchArray(currentAccount,' in profile
+    assert 'SettingsHelper.onCreateSearchArray(getCurrentAccount(),' in base
     result_source = (JAVA / 'tw/nekomimi/nekogram/helpers/SettingsSearchResult.java').read_text()
     methods = source[source.index('    public interface Callback {'):
                      source.index('    private static final Pattern LOCAL_SETTINGS_LINK')]
@@ -29,8 +33,12 @@ class SettingsSearchFreshProbe {
     static int provider, presentationCount;
     static ArrayList<BaseFragment> presented = new ArrayList<>();
     static void expect(boolean yes, String message) { if (!yes) throw new AssertionError(message); }
+    static class UserConfig {static int selectedAccount=9;}
     static class BaseFragment {
         final int preferenceAtConstruction = provider;
+        int account=UserConfig.selectedAccount;
+        int getCurrentAccount(){return account;}
+        void setCurrentAccount(int a){account=a;}
         boolean finished;
         String scrolled;
         void resetFragment(){finished=false;}
@@ -79,7 +87,10 @@ class SettingsSearchFreshProbe {
         void addSearchResults(ArrayList<SettingsSearchResult> a,Callback c){}
     }
     static class MaterialSettingsListActivity extends BaseFragment {
-        void addSearchResults(ArrayList<SettingsSearchResult> a,Callback c){}
+        static int indexedAccount;
+        MaterialSettingsListActivity(){}
+        MaterialSettingsListActivity(int account){setCurrentAccount(account);}
+        void addSearchResults(ArrayList<SettingsSearchResult> a,Callback c){indexedAccount=getCurrentAccount();}
     }
     static class AndroidUtilities {
         static final ArrayList<Runnable> queue=new ArrayList<>();
@@ -127,6 +138,14 @@ class SettingsSearchFreshProbe {
     public static void main(String[] args){
         provider=1;
         var results=onCreateSearchArray(fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
+        expect(MaterialSettingsListActivity.indexedAccount==UserConfig.selectedAccount,"legacy search API lost default account");
+        var explicit=onCreateSearchArray(31,fragment->AndroidUtilities.runOnUIThread(()->presented.add(fragment)));
+        expect(MaterialSettingsListActivity.indexedAccount==31,"explicit search source account was not forwarded to Settings List");
+        UserConfig.selectedAccount=53;
+        var listResult=explicit.stream().filter(r->r.guid==29902).findFirst().orElseThrow();
+        var listFirst=open(listResult);listFirst.finished=true;var listSecond=open(listResult);
+        expect(listFirst!=listSecond&&listFirst.getCurrentAccount()==31&&listSecond.getCurrentAccount()==31,
+            "MSL root search lost the originating account after global selection changed");
         var pill=findRow(results,"PillStackSettingsActivity","activePills");
         var glyph=findRow(results,"OpenExteraGlyphActivity","OEGlyphNewMessage");
         expect(pill.guid!=glyph.guid,"real factory kept the previous overlapping position IDs");

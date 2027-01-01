@@ -14,6 +14,7 @@ import android.text.style.URLSpan;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LiteModeSettingsActivity;
 import org.telegram.ui.PrivacySettingsActivity;
@@ -613,6 +614,10 @@ public class SettingsHelper {
     }
 
     public static ArrayList<SettingsSearchResult> onCreateSearchArray(Callback callback) {
+        return onCreateSearchArray(UserConfig.selectedAccount, callback);
+    }
+
+    public static ArrayList<SettingsSearchResult> onCreateSearchArray(int sourceAccount, Callback callback) {
         ArrayList<SettingsSearchResult> items = new ArrayList<>();
         ArrayList<Supplier<? extends BaseNekoXSettingsActivity>> fragments = new ArrayList<>();
         fragments.add(NekoTranslatorSettingsActivity::new);
@@ -682,14 +687,14 @@ public class SettingsHelper {
         items.add(new SettingsSearchResult(29901, FloatingDockConfig.tr("О приложении", "About"), m_title,
                 m_title, R.drawable.msg_info, () -> callback.presentFragment(new MateriallessAboutActivity())));
         items.add(new SettingsSearchResult(29902, FloatingDockConfig.tr("Список настроек", "Settings list"), m_title,
-                m_title, R.drawable.msg_reorder, () -> callback.presentFragment(new MaterialSettingsListActivity())));
+                m_title, R.drawable.msg_reorder, () -> callback.presentFragment(new MaterialSettingsListActivity(sourceAccount))));
         items.add(new SettingsSearchResult(29903, FloatingDockConfig.tr("Навигация приложения", "App navigation"), e_title,
                 getString(R.string.OEAppearanceTitle), R.drawable.msg_list, () -> callback.presentFragment(new OpenExteraAppNavigationActivity())));
         for (int page = FloatingDockSettingsActivity.PAGE_MAIN; page <= FloatingDockSettingsActivity.PAGE_LABELS; page++) {
             FloatingDockSettingsActivity dock = new FloatingDockSettingsActivity(page);
             dock.addSearchResults(items, callback);
         }
-        new MaterialSettingsListActivity().addSearchResults(items, callback);
+        new MaterialSettingsListActivity(sourceAccount).addSearchResults(items, callback);
 
         items.add(new SettingsSearchResult(29000, getString(R.string.OEAppearanceUseSystemEmoji), e_title,
                 getString(R.string.EmojiSets), R.drawable.msg_emoji_smiles, () -> {

@@ -3,6 +3,9 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.widget.TextView;
 
@@ -28,6 +31,7 @@ public final class ExpressiveChoiceSheet {
             TextView button = ExpressiveStyle.label(context, names[i], 16, ink, true);
             button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
             button.setMinHeight(dp(56));
+            button.setFocusable(true);
             button.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
             button.setSelected(active);
             button.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 28, 28), ink));
@@ -38,7 +42,19 @@ public final class ExpressiveChoiceSheet {
             });
             sheet.addContentView(button);
         }
-        sheet.addCenteredChoice(LocaleController.getString(R.string.Cancel), false, true, null);
+        TextView cancel = ExpressiveStyle.label(context, LocaleController.getString(R.string.Cancel), 16, colors.primary, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setMinHeight(dp(56));
+        cancel.setFocusable(true);
+        cancel.setPadding(dp(12), dp(12), dp(12), dp(12));
+        cancel.setBackground(new RippleDrawable(
+                ColorStateList.valueOf((colors.primary & 0xffffff) | 0x23000000),
+                ExpressiveStyle.shape(Color.TRANSPARENT, 20, 20),
+                ExpressiveStyle.shape(Color.WHITE, 20, 20)));
+        cancel.setOnClickListener(v -> {
+            if (!sheet.isDismissed()) sheet.dismiss();
+        });
+        sheet.addContentView(cancel);
         return sheet;
     }
 }

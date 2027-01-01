@@ -75,18 +75,43 @@ public class SettingsSearchNavigationTest {
         // MSL_KEYS
     }
     static class MaterialSettingsListActivity extends SearchScreen {
-        @Override void buildRows(){rows.clear();rows.add(new Row(0,"Header"));rows.add(new Row(T_SWITCH,"Dividers",MslConfig.KEY_DIVIDERS));rows.add(new Row(T_VALUE,"Style","style"));}
+        static boolean expressive;
+        @Override void buildRows(){
+            rows.clear();rows.add(new Row(0,"Header"));
+            if(!expressive)rows.add(new Row(T_SWITCH,"Regroup",MslConfig.KEY_REGROUP));
+            rows.add(new Row(T_SWITCH,"Dividers",MslConfig.KEY_DIVIDERS));
+            rows.add(new Row(T_VALUE,"Style","style"));rows.add(new Row(T_ORDER,"Order",null));
+        }
+        void refresh() {}
+        // MSL_LIFECYCLE_PRODUCTION
         // PRODUCTION_LIST
     }
-    static void verifyLegacyList(SearchScreen screen,ArrayList<SettingsSearchResult> results) {
-        if(results.size()!=2)throw new AssertionError("Search must include both actionable rows");
-        results.get(0).open.run();
-        if(screen.listView.manager.position!=1)throw new AssertionError("First result targets the wrong row");
-        screen.isFinished=screen.finishing=true;
-        results.get(1).open.run();
-        if(screen.isFinished||screen.finishing)throw new AssertionError("Search reopened a finished fragment");
-        if(screen.cleared!=1)throw new AssertionError("Finished views were not cleared before reuse");
-        if(screen.listView.manager.position!=2)throw new AssertionError("Repeated search targets the wrong row");
+    static MaterialSettingsListActivity openList(ArrayList<SettingsSearchResult> results,int resultIndex,
+            List<BaseFragment> presented,MaterialSettingsListActivity index,int type,String key,int account,boolean available) {
+        int previous=presented.size();
+        results.get(resultIndex).open.run();
+        if(presented.size()!=previous+1 || !(presented.get(previous) instanceof MaterialSettingsListActivity target))
+            throw new AssertionError("Search did not present exactly one Settings List screen");
+        if(target==index||presented.subList(0,previous).contains(target))
+            throw new AssertionError("Search reused the indexed or destroyed Settings List screen");
+        if(target.getCurrentAccount()!=account)throw new AssertionError("Settings List search lost the source account");
+        if(target.listView.manager.position!=RecyclerView.NO_POSITION||target.linkedRow.requests!=0)
+            throw new AssertionError("Settings List requested a row before resume");
+        target.buildRows();
+        target.rows.add(1,new Row(0,"New header")); // invalidate every old numerical index
+        int expected=RecyclerView.NO_POSITION;
+        if(available){
+            var row=target.rows.stream().filter(r->r.type==type&&Objects.equals(r.key,key)).findFirst().orElseThrow();
+            expected=target.rows.indexOf(row);
+        }
+        target.onResume();
+        if(target.listView.manager.position!=expected||target.linkedRow.requests!=1||target.resumes!=1)
+            throw new AssertionError("Settings List did not resolve the live key/type once");
+        target.listView.manager.position=99;
+        target.onResume();
+        if(target.listView.manager.position!=99||target.linkedRow.requests!=1||target.resumes!=2)
+            throw new AssertionError("Settings List repeated a consumed search route");
+        return target;
     }
     static FloatingDockSettingsActivity openDock(ArrayList<SettingsSearchResult> results, int resultIndex,
                    List<BaseFragment> presented, FloatingDockSettingsActivity index, String key, int account) {
@@ -137,7 +162,21 @@ public class SettingsSearchNavigationTest {
         dockResults.clear();
         searchPage.addSearchResults(dockResults, callback);
         openDock(dockResults,1,presented,searchPage,"value_key",23);
-        MaterialSettingsListActivity list=new MaterialSettingsListActivity();list.addSearchResults(listResults,callback);verifyLegacyList(list,listResults);
+        MaterialSettingsListActivity list=new MaterialSettingsListActivity();
+        list.setCurrentAccount(17); // source differs from global visible fragment (23)
+        list.addSearchResults(listResults,callback);
+        if(listResults.size()!=4)throw new AssertionError("Settings List did not index all actionable rows");
+        var firstList=openList(listResults,1,presented,list,1,MslConfig.KEY_DIVIDERS,17,true);
+        firstList.isFinished=firstList.finishing=true;
+        var secondList=openList(listResults,3,presented,list,4,null,17,true);
+        if(!firstList.isFinished||!firstList.finishing||firstList.cleared!=0||list.cleared!=0)
+            throw new AssertionError("Repeated Settings List search reset a destroyed or indexed screen");
+        secondList.isFinished=secondList.finishing=true;
+        MaterialSettingsListActivity.expressive=true;
+        openList(listResults,2,presented,list,2,"style",17,true);
+        openList(listResults,0,presented,list,1,MslConfig.KEY_REGROUP,17,false);
+        var standalone=new MaterialSettingsListActivity();standalone.buildRows();standalone.onResume();
+        if(standalone.linkedRow.requests!=0)throw new AssertionError("Non-search Settings List opened a pending search route");
         System.out.println("Repeated settings search navigation: all checks passed");
     }
 }

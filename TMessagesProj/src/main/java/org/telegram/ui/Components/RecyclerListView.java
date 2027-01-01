@@ -1898,9 +1898,12 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
         // Insertions/removals can move an unchanged row into a differently numbered group
         // without rebinding it. Refresh only those affected, including recycled rows.
         if (materialSettings && appliedSettingsGroupSeeds != null) {
+            var cursor = new app.exteraless.settingslist.SettingsSectionStyle.LayoutCursor();
             for (int i = 0; i < getChildCount(); i++) {
                 View child = getChildAt(i);
-                if (!Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child))) {
+                if (!Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child, cursor))) {
+                    // Styling can invoke callbacks; never reuse an earlier prefix after a rebind.
+                    cursor.reset();
                     applySettingsStyle(child);
                 }
             }
@@ -4009,12 +4012,21 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     public int getSettingsGroupSeed(View child) {
+        return getSettingsGroupSeed(child, null);
+    }
+
+    private int getSettingsGroupSeed(View child, app.exteraless.settingslist.SettingsSectionStyle.LayoutCursor cursor) {
         Adapter adapter = getAdapter();
         if (!materialSettings || settingsGroupRowTypes == null || adapter == null
                 || child.getParent() != this || Objects.equals(child.getTag(), TAG_NOT_SECTION)) return -1;
+        int position = getChildAdapterPosition(child);
+        int count = adapter.getItemCount();
+        if (cursor != null) {
+            return cursor.seedForRow(adapter, position, count, adapter::getItemViewType,
+                    settingsGroupHeaderType, settingsGroupRowTypes);
+        }
         return app.exteraless.settingslist.SettingsSectionStyle.seedForRow(
-                getChildAdapterPosition(child), adapter.getItemCount(), adapter::getItemViewType,
-                settingsGroupHeaderType, settingsGroupRowTypes);
+                position, count, adapter::getItemViewType, settingsGroupHeaderType, settingsGroupRowTypes);
     }
 
     protected boolean separateSectionHeaders() {

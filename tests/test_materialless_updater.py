@@ -580,6 +580,13 @@ public class SaveHeaderTest {
                     "public FloatingDockSettingsActivity(int page, String key)",
                     "public void onResume()",
                 )))
+            else:
+                lifecycle = java_block(source, "public void onResume()")
+                if "private MaterialSettingsListActivity(int account, int rowType, String rowKey)" in source:
+                    lifecycle = "\n".join(re.findall(r"private (?:int|String) pendingSearchRow\w+[^;]*;", source)) + "\n" + "\n".join(
+                        java_block(source, sig) for sig in ("public MaterialSettingsListActivity()", "public MaterialSettingsListActivity(int account)",
+                           "private MaterialSettingsListActivity(int account, int rowType, String rowKey)")) + "\n" + lifecycle
+                harness = harness.replace("// MSL_LIFECYCLE_PRODUCTION", lifecycle)
         self.run_java("SettingsSearchNavigationTest", harness)
 
     def test_section_animation_header_is_hosted_outside_the_scroll_view(self):

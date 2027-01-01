@@ -68,6 +68,22 @@ public class MaterialSettingsListActivity extends BaseFragment {
     }
 
     private Adapter adapter;
+    private int pendingSearchRowType = -1;
+    private String pendingSearchRowKey;
+
+    public MaterialSettingsListActivity() {
+    }
+
+    public MaterialSettingsListActivity(int account) {
+        setCurrentAccount(account);
+    }
+
+    private MaterialSettingsListActivity(int account, int rowType, String rowKey) {
+        this(account);
+        pendingSearchRowType = rowType;
+        pendingSearchRowKey = rowKey;
+    }
+
     @Override public void onFragmentDestroy() { linkedRow.cancel(); super.onFragmentDestroy(); }
 
     private static String tr(String ru, String en) {
@@ -133,6 +149,7 @@ public class MaterialSettingsListActivity extends BaseFragment {
 
     public void addSearchResults(ArrayList<tw.nekomimi.nekogram.helpers.SettingsSearchResult> results,
                                  tw.nekomimi.nekogram.helpers.SettingsHelper.Callback callback) {
+        final int account = getCurrentAccount();
         buildRows();
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
@@ -165,19 +182,8 @@ public class MaterialSettingsListActivity extends BaseFragment {
             final int rowType = row.type;
             String title = row.type == T_ORDER ? tr("Порядок кнопок", "Items order") : row.title;
             results.add(new tw.nekomimi.nekogram.helpers.SettingsSearchResult(guid,
-                    title, "materialless", tr("Список настроек", "Settings list"), R.drawable.msg_reorder, () -> {
-                resetFragment();
-                callback.presentFragment(this);
-                AndroidUtilities.runOnUIThread(() -> {
-                    linkedRow.request(() -> {
-                        for (int j = 0; j < rows.size(); j++) {
-                            Row candidate = rows.get(j);
-                            if (candidate.type == rowType && java.util.Objects.equals(candidate.key, rowKey)) return j;
-                        }
-                        return RecyclerView.NO_POSITION;
-                    }, null);
-                });
-            }));
+                    title, "materialless", tr("Список настроек", "Settings list"), R.drawable.msg_reorder,
+                    () -> callback.presentFragment(new MaterialSettingsListActivity(account, rowType, rowKey))));
         }
     }
 
@@ -812,6 +818,19 @@ public class MaterialSettingsListActivity extends BaseFragment {
     @Override
     public void onResume() {
         super.onResume();
+        if (pendingSearchRowType != -1) {
+            final int rowType = pendingSearchRowType;
+            final String rowKey = pendingSearchRowKey;
+            pendingSearchRowType = -1;
+            pendingSearchRowKey = null;
+            linkedRow.request(() -> {
+                for (int j = 0; j < rows.size(); j++) {
+                    Row candidate = rows.get(j);
+                    if (candidate.type == rowType && java.util.Objects.equals(candidate.key, rowKey)) return j;
+                }
+                return RecyclerView.NO_POSITION;
+            }, null);
+        }
         linkedRow.resume();
         refresh();
     }

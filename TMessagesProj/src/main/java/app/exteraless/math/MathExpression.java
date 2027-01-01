@@ -326,8 +326,14 @@ public final class MathExpression {
         return SYMBOL_CHARS.contains(c);
     }
 
+    private static boolean isDecimalMark(char c) {
+        return c == '.' || c == ',' || c == '\u066b';
+    }
+
     private static boolean isExpressionChar(char c) {
-        return Character.isDigit(c) || Character.isLetter(c) || c == '.' || c == ',' || isBlank(c) || SYMBOL_CHARS.contains(c)
+        // Keep Arabic grouping inside a candidate too, so unsupported grouping cannot discard its integer prefix.
+        return Character.isDigit(c) || Character.isLetter(c) || isDecimalMark(c) || c == '\u066c'
+                || isBlank(c) || SYMBOL_CHARS.contains(c)
                 || c == '°' || c == '²' || InlineUnits.symbol(c) != null || InlineCurrencies.isSymbol(c);
     }
 
@@ -602,7 +608,7 @@ public final class MathExpression {
                     i++;
                 } else if (options != null && c == '0' && radixPrefix(i) != 0) {
                     i = readPrefixedNumber(i);
-                } else if (Character.isDigit(c) || ((c == '.' || c == ',') && i + 1 < length && Character.isDigit(source.charAt(i + 1)))) {
+                } else if (Character.isDigit(c) || (isDecimalMark(c) && i + 1 < length && Character.isDigit(source.charAt(i + 1)))) {
                     i = readNumber(i);
                 } else if (c == '(') {
                     tokens.add(new Token(OPEN, 0, ""));
@@ -796,14 +802,14 @@ public final class MathExpression {
             int integerDigits = i - from;
             int fractionDigits = 0;
             char mark = i < length ? source.charAt(i) : ' ';
-            if ((mark == '.' || mark == ',') && i + 1 < length && Character.isDigit(source.charAt(i + 1))) {
+            if (isDecimalMark(mark) && i + 1 < length && Character.isDigit(source.charAt(i + 1))) {
                 int fractionStart = i + 1;
                 i = fractionStart;
                 while (i < length && Character.isDigit(source.charAt(i))) {
                     i++;
                 }
                 fractionDigits = i - fractionStart;
-                if (mark == ',' && fractionDigits == 3 && integerDigits >= 1 && integerDigits <= 3 && source.charAt(from) != '0') {
+                if (mark == ',' && fractionDigits == 3 && integerDigits >= 1 && integerDigits <= 3 && Character.digit(source.charAt(from), 10) != 0) {
                     throw ERROR;
                 }
                 if (separator == 0) {
@@ -814,7 +820,12 @@ public final class MathExpression {
                 throw ERROR;
             }
             try {
-                tokens.add(new Token(NUMBER, Double.parseDouble(source.subSequence(from, i).toString().replace(',', '.')), ""));
+                StringBuilder number = new StringBuilder(i - from);
+                for (int j = from; j < i; j++) {
+                    int digit = Character.digit(source.charAt(j), 10);
+                    number.append(digit >= 0 ? (char) ('0' + digit) : '.');
+                }
+                tokens.add(new Token(NUMBER, Double.parseDouble(number.toString()), ""));
             } catch (NumberFormatException e) {
                 throw ERROR;
             }
@@ -1097,7 +1108,7 @@ public final class MathExpression {
         }
         if (i < text.length()) {
             char c = text.charAt(i);
-            if (Character.isDigit(c) || c == '.' || c == ',') {
+            if (Character.isDigit(c) || isDecimalMark(c)) {
                 return -1;
             }
         }
@@ -1194,12 +1205,29 @@ public final class MathExpression {
 
     private static final String OPERATORS = "+-−*×/÷^";
 
-    private static boolean followsOperator(CharSequence text, int at) {
+    private static boolean isIncompleteTail(CharSequence text, int at, boolean fallback) {
+        if (fallback && OPERATORS.indexOf(text.charAt(at)) >= 0) {
+            return true;
+        }
         int i = at - 1;
         while (i >= 0 && isBlank(text.charAt(i))) {
             i--;
         }
-        return i >= 0 && OPERATORS.indexOf(text.charAt(i)) >= 0;
+        if (fallback && i >= 0 && OPERATORS.indexOf(text.charAt(i)) >= 0) {
+            return true;
+        }
+        // Copied horizontal spaces and RTL formatting marks must not split an invalid Arabic number.
+        while (i >= 0) {
+            char prefix = text.charAt(i--);
+            if (prefix == '\u066b' || prefix == '\u066c') {
+                return true;
+            }
+            int type = Character.getType(prefix);
+            if (!isBlank(prefix) && type != Character.SPACE_SEPARATOR && type != Character.FORMAT) {
+                break;
+            }
+        }
+        return false;
     }
 
     public static Suggestion suggestionAt(CharSequence text, int caret, InlineOptions options) {
@@ -1214,8 +1242,8 @@ public final class MathExpression {
         int start = expressionStart(text, equalsIndex);
         int first = start;
         while (start >= 0) {
-            if (start != first && (followsOperator(text, start) || OPERATORS.indexOf(text.charAt(start)) >= 0)) {
-                // "5 kg + 3 km" failed as a whole, don't answer for its tail
+            if (isIncompleteTail(text, start, start != first)) {
+                // Don't answer for the tail of a failed expression.
                 return null;
             }
             if (!looksLikeDate(text, start, equalsIndex)) {
@@ -1239,7 +1267,11 @@ public final class MathExpression {
             return null;
         }
         int start = expressionStart(text, equalsIndex);
+        int first = start;
         while (start >= 0) {
+            if (isIncompleteTail(text, start, start != first)) {
+                return null;
+            }
             if (!looksLikeDate(text, start, equalsIndex)) {
                 Result result = evaluate(text.subSequence(start, equalsIndex), decimalSeparator);
                 if (result != null) {

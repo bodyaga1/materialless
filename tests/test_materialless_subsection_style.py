@@ -53,7 +53,9 @@ def test_group_surface_and_icon_use_the_same_seed_and_preserve_unrelated_lists()
     recycler = (JAVA / "org/telegram/ui/Components/RecyclerListView.java").read_text()
     style = (JAVA / "org/telegram/ui/Cells/MaterialRowStyle.java").read_text()
     base = (JAVA / "tw/nekomimi/nekogram/settings/BaseNekoSettingsActivity.java").read_text()
-    group = java_block(recycler, "public int getSettingsGroupSeed(")
+    direct_group = java_block(recycler, "public int getSettingsGroupSeed(")
+    assert "getSettingsGroupSeed(child, null)" in direct_group
+    group = java_block(recycler, "private int getSettingsGroupSeed(")
     assert "settingsGroupRowTypes == null" in group and "getChildAdapterPosition(child)" in group
     assert "TAG_NOT_SECTION" in group and "!materialSettings" in group
     apply = java_block(recycler, "public void applySettingsStyle(")
@@ -76,7 +78,8 @@ def test_group_surface_and_icon_use_the_same_seed_and_preserve_unrelated_lists()
         assert f"class {name} extends MateriallessSectionSettingsActivity" in source
     assert "appliedSettingsGroupSeeds.remove(child)" in java_block(recycler, "public void onChildDetachedFromWindow(")
     layout = java_block(recycler, "protected void onLayout(boolean changed, int l, int t, int r, int b)")
-    assert "Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child))" in layout
+    assert "Objects.equals(appliedSettingsGroupSeeds.get(child), getSettingsGroupSeed(child, cursor))" in layout
+    assert layout.index("cursor.reset();") < layout.index("applySettingsStyle(child);")
     for name in ("MaterialSettingsListActivity", "FloatingDockSettingsActivity"):
         source = (JAVA / f"app/exteraless/settings/{name}.java").read_text()
         assert "setSettingsGroupTypes(T_HEADER, T_SWITCH, T_VALUE)" in source

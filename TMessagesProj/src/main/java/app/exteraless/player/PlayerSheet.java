@@ -2522,8 +2522,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
 
         private Bitmap buildExtension(Bitmap source, int w, int h, int below) {
+            Bitmap src = source;
+            Bitmap out = null;
+            boolean complete = false;
             try {
-                Bitmap src = source;
                 if (Build.VERSION.SDK_INT >= 26 && src.getConfig() == Bitmap.Config.HARDWARE) {
                     src = src.copy(Bitmap.Config.ARGB_8888, false);
                     if (src == null) {
@@ -2542,7 +2544,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 float k = width / (float) w;
                 int fadeRows = Math.max(2, Math.round(fade * k));
                 int mirrorRows = Math.max(2, Math.round(mirror * k));
-                Bitmap out = Bitmap.createBitmap(width, fadeRows + mirrorRows, Bitmap.Config.ARGB_8888);
+                out = Bitmap.createBitmap(width, fadeRows + mirrorRows, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(out);
                 Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
                 int srcLeft = Math.max(0, Math.round(left));
@@ -2560,9 +2562,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 mask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
                 c.drawRect(0, 0, width, fadeRows, mask);
                 extensionFadeRows = fadeRows;
+                complete = true;
                 return out;
             } catch (Throwable e) {
                 return null;
+            } finally {
+                if (src != null && src != source && !src.isRecycled()) src.recycle();
+                if (!complete && out != null && !out.isRecycled()) out.recycle();
             }
         }
 

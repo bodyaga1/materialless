@@ -812,7 +812,7 @@ public abstract class BaseNekoSettingsActivity extends BaseFragment {
             Activity parent = getParentActivity();
             if (parent == null) return;
 
-            ArrayList<SettingsSearchResult> results = SettingsHelper.onCreateSearchArray(fragment -> AndroidUtilities.runOnUIThread(() -> {
+            ArrayList<SettingsSearchResult> results = SettingsHelper.onCreateSearchArray(getCurrentAccount(), fragment -> AndroidUtilities.runOnUIThread(() -> {
                 try {
                     presentFragment(fragment);
                 } catch (Exception ignore) {

@@ -201,8 +201,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     }
 
     public void setGestureSelectedOverride(float gestureSelectedOverride, boolean allow) {
+        final boolean enabled = allow && !mainTabMaterial3;
+        final boolean changed = this.hasGestureSelectedOverride != enabled
+                || enabled && Float.compare(this.gestureSelectedOverride, gestureSelectedOverride) != 0;
         this.gestureSelectedOverride = gestureSelectedOverride;
-        this.hasGestureSelectedOverride = allow && !mainTabMaterial3;
+        this.hasGestureSelectedOverride = enabled;
+        if (!changed) return;
         if (mainTabFloating) {
             updateFloatingContent();
             requestLayout();

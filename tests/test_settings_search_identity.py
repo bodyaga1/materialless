@@ -37,7 +37,12 @@ def material_list_methods():
         "private Row add(", "private void buildRows()", "public void addSearchResults(",
     )).replace("tw.nekomimi.nekogram.helpers.SettingsSearchResult", "SettingsSearchResult").replace(
         "tw.nekomimi.nekogram.helpers.SettingsHelper.Callback", "Callback")
-    return fields, row_types + "\n" + row_model + "\n" + methods
+    lifecycle = java_block(source, "public void onResume()")
+    if "private MaterialSettingsListActivity(int account, int rowType, String rowKey)" in source:
+        lifecycle = "\n".join(re.findall(r"private (?:int|String) pendingSearchRow\w+[^;]*;", source)) + "\n" + "\n".join(
+            java_block(source, sig) for sig in ("public MaterialSettingsListActivity()", "public MaterialSettingsListActivity(int account)",
+                "private MaterialSettingsListActivity(int account, int rowType, String rowKey)")) + "\n" + lifecycle
+    return fields, row_types + "\n" + row_model + "\n" + methods + "\n" + lifecycle
 
 
 def row_methods():
@@ -208,7 +213,8 @@ class HistoryIdentityProbe {
         final int guid;final String title;final Runnable open;
         SettingsSearchResult(int g,String t,String section,String screen,int icon,Runnable open){guid=g;title=t;this.open=open;}
     }
-    static class MaterialSettingsListActivity {
+    static class MslBase {void onResume(){}int account=7;int getCurrentAccount(){return account;}void setCurrentAccount(int value){account=value;}}
+    static class MaterialSettingsListActivity extends MslBase {
         final ArrayList<Row> rows=new ArrayList<>();
         boolean finished;
         String focused;
@@ -216,9 +222,10 @@ class HistoryIdentityProbe {
         void resetFragment(){finished=false;resetCount++;}
         static String tr(String ru,String en){return russian ? ru : en;}
         String key(Row r){return r.type==T_ORDER?"items_order":r.key;}
+        void refresh(){}
         class Route {void request(java.util.function.IntSupplier position,Runnable unknown){
             int index=position.getAsInt();focused=index<0?null:key(rows.get(index));
-        }}
+        }void resume(){}}
         final Route linkedRow=new Route();
         // MSL_METHODS
     }
@@ -344,9 +351,9 @@ class HistoryIdentityProbe {
                     List<MaterialSettingsListActivity> presented,Map<String,SearchResult> byKey,Map<Integer,String> legacy){}
     static MslIndex mslIndex(boolean expressive,boolean ru){
         expressiveSettings=expressive;russian=ru;
-        var f=new HistoryIdentityProbe();var screen=new MaterialSettingsListActivity();var results=new ArrayList<SettingsSearchResult>();
-        var presented=new ArrayList<MaterialSettingsListActivity>();
-        screen.addSearchResults(results,target->{presented.add(target);target.buildRows();});
+        var f=new HistoryIdentityProbe();var screen=new MaterialSettingsListActivity();screen.setCurrentAccount(17);
+        var results=new ArrayList<SettingsSearchResult>();var presented=new ArrayList<MaterialSettingsListActivity>();
+        screen.addSearchResults(results,target->{presented.add(target);target.buildRows();target.onResume();});
         Map<String,SearchResult> byKey=new LinkedHashMap<>();
         Map<Integer,String> legacy=new HashMap<>();
         var list=new ArrayList<SearchResult>();list.add(row(42,"other"));
@@ -387,11 +394,16 @@ class HistoryIdentityProbe {
         var safe=Map.of("style",31001,"changelog_button",31005,"items_order",31008,"debloat_prem",31010,"debloat_help",31017);
         for(var pair:safe.entrySet())expect(Objects.equals(all.get(pair.getKey()),pair.getValue()),"safe legacy history lost: "+pair);
         for(int guid:all.values())expect(!SettingsHelper.isAmbiguousLegacySearchGuid(guid),"new identity is quarantined: "+guid);
-        // Existing navigation remains by key/type, not old index/title.
+        // Search uses fresh screens and live key/type, not old index/title.
         expressiveSettings=true;russian=true;compact.byKey.get("dividers").open(null);
-        expect(compact.presented.get(0)==compact.indexed&&"dividers".equals(compact.indexed.focused),"navigation no longer selects actual row");
-        compact.indexed.finished=true;compact.byKey.get("items_order").open(null);
-        expect(compact.presented.get(1)==compact.indexed&&!compact.indexed.finished&&"items_order".equals(compact.indexed.focused),"order row navigation/lifecycle changed");
+        var first=compact.presented.get(0);
+        expect(first!=compact.indexed&&"dividers".equals(first.focused)&&first.getCurrentAccount()==17,"navigation reused the indexed screen or lost the live row/account");
+        first.finished=true;compact.byKey.get("items_order").open(null);
+        var second=compact.presented.get(1);
+        expect(second!=first&&second!=compact.indexed&&first.finished&&"items_order".equals(second.focused)&&second.getCurrentAccount()==17,"order navigation reused a destroyed screen");
+        compact.byKey.get("regroup").open(null);
+        var hidden=compact.presented.get(2);
+        expect(hidden!=first&&hidden!=second&&hidden.focused==null,"hidden regroup focused a different visible row");
     }
     static void mslLegacy(){
         var prefs=MessagesController.prefs;
