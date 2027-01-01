@@ -232,6 +232,7 @@ public class FloatingDockView extends LinearLayout {
     }
 
     private boolean attached;
+    private boolean tickWindowVisible;
     private boolean building;
     private int gen;
 
@@ -313,6 +314,7 @@ public class FloatingDockView extends LinearLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached = true;
+        tickWindowVisible = getWindowVisibility() == VISIBLE;
         attempt = 0;
         if (thumbnail != null) {
             scheduleBuild(0);
@@ -328,6 +330,7 @@ public class FloatingDockView extends LinearLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        tickWindowVisible = false;
         // Invalidate queued actions and callbacks even if this View is reattached
         // before the next layout/build, and stop the sole outstanding retry.
         gen++;
@@ -342,6 +345,20 @@ public class FloatingDockView extends LinearLayout {
         dismissPopup();
         restoreAllFabs();
         cancelAnimators();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (!attached || thumbnail != null) return;
+        boolean visible = visibility == VISIBLE;
+        if (tickWindowVisible == visible) return;
+        tickWindowVisible = visible;
+        if (visible) {
+            scheduleTick(0);
+        } else {
+            AndroidUtilities.cancelRunOnUIThread(tickRunnable);
+        }
     }
 
     private void ensureObserver() {
@@ -1627,8 +1644,14 @@ public class FloatingDockView extends LinearLayout {
         refreshSelection(false, NONE, true);
     }
 
+    private boolean canScheduleTick() {
+        // A hidden dock may need to mirror the stock bar again. Only stop for
+        // its window, not the dock's own (or an ancestor View's) visibility.
+        return attached && thumbnail == null && tickWindowVisible && getWindowVisibility() == VISIBLE;
+    }
+
     private void scheduleTick(long delay) {
-        if (!attached) {
+        if (!canScheduleTick()) {
             return;
         }
         AndroidUtilities.cancelRunOnUIThread(tickRunnable);
@@ -1636,7 +1659,7 @@ public class FloatingDockView extends LinearLayout {
     }
 
     private void tick() {
-        if (!attached) {
+        if (!canScheduleTick()) {
             return;
         }
         try {

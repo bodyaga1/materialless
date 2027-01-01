@@ -172,7 +172,7 @@ def test_dock_retries_and_delayed_actions_invalidated_on_detach(tmp_path):
     actual = methods(src, ('protected void onAttachedToWindow(', 'protected void onDetachedFromWindow(',
                            'private void buildLater('), ('private void scheduleBuild(',))
     run_probe(tmp_path, 'DockLifecycle', '''import java.util.*;
-class Base {protected void onAttachedToWindow(){}protected void onDetachedFromWindow(){}}
+class Base {static final int VISIBLE=0;int getWindowVisibility(){return VISIBLE;}protected void onAttachedToWindow(){}protected void onDetachedFromWindow(){}}
 class DockLifecycle extends Base {
  static class AndroidUtilities {
   static List<Runnable> queue=new ArrayList<>();
@@ -180,7 +180,7 @@ class DockLifecycle extends Base {
   static void cancelRunOnUIThread(Runnable task){queue.removeIf(x->x==task);}
  }
  static class FloatingDockConfig {static void addChangeListener(Runnable r){}static void removeChangeListener(Runnable r){}}
- boolean attached;Object thumbnail;int attempt,gen;Object actionToken=new Object();String requestKey="settings",requestOrigin="chats";
+ boolean attached,tickWindowVisible;Object thumbnail;int attempt,gen;Object actionToken=new Object();String requestKey="settings",requestOrigin="chats";
  long requestDeadline;boolean selPending;Object pressedDockButton;Runnable tickRunnable=()->{},settingsListener=()->{},buildRunnable=this::buildLater;
  boolean build(){return false;}void ensureObserver(){}void scheduleTick(long d){}void removeObserver(){}void dismissPopup(){}
  void restoreAllFabs(){}void cancelAnimators(){}void resetInteractionState(){actionToken=new Object();pressedDockButton=null;}
@@ -188,9 +188,11 @@ class DockLifecycle extends Base {
  static void check(boolean r,String m){if(!r)throw new AssertionError(m);}
  public static void main(String[] args){DockLifecycle p=new DockLifecycle();
   p.onAttachedToWindow();check(AndroidUtilities.queue.size()==1,"initial build not queued");
+  check(p.tickWindowVisible,"visible window was not observed on attach");
   AndroidUtilities.queue.remove(0).run();check(AndroidUtilities.queue.size()==1,"retry not queued");
   Object oldToken=p.actionToken;int oldGen=p.gen;p.onDetachedFromWindow();
   check(AndroidUtilities.queue.isEmpty(),"build retry left queued on detach");
+  check(!p.tickWindowVisible,"window flag survived detach");
   check(p.actionToken!=oldToken && p.gen!=oldGen,"old delayed action/selection not invalidated");
   p.onAttachedToWindow();check(AndroidUtilities.queue.size()==1,"duplicate build loop after reattach");
  }
