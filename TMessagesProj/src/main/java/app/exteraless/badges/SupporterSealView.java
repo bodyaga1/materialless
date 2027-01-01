@@ -68,6 +68,7 @@ final class SupporterSealView extends FrameLayout {
     private final Bitmap bitmap, backside;
     private final SealReflection frontReflection, rearReflection;
     private final ClaudeOrangeFrames claudeFrames;
+    private final CollectibleModelFrames collectibleFrames;
     private final ClaudeOrangeModelView claudeModel;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path path = new Path();
@@ -154,7 +155,7 @@ final class SupporterSealView extends FrameLayout {
             case GUITAR_AZUSA -> CollectibleGuitarOutline.AZUSA;
             case PIONEER -> CollectiblePioneerOutline.OUTLINE;
             case SUPPORTER, SUPPORTER_SILVER, SUPPORTER_GOLD, SUPPORTER_DIAMOND -> SupporterSealGeometry.OUTLINE;
-            case CLAUDE_ORANGE -> new float[]{-1f,-.79f, 1f,-.79f, 1f,.79f, -1f,.79f};
+            case END_CRYSTAL, TOTEM, SKIPPY, GOLDEN_APPLE, CLAUDE_ORANGE -> new float[]{-1f,-.79f, 1f,-.79f, 1f,.79f, -1f,.79f};
         };
         N = outline.length / 2;
         guitarEdge = smoothEdge && !thumbnailOnly ? new GuitarEdgeGeometry(outline) : null;
@@ -168,12 +169,13 @@ final class SupporterSealView extends FrameLayout {
         bitmap = thumbnailOnly ? SupporterSealDrawable.thumbnail(context, kind) : SupporterSealDrawable.artwork(context, kind);
         backside = thumbnailOnly ? null : SupporterSealDrawable.backside(context, kind);
         claudeFrames = !thumbnailOnly && kind == SupporterBadge.Kind.CLAUDE_ORANGE ? new ClaudeOrangeFrames(this, bitmap, backside) : null;
+        collectibleFrames = !thumbnailOnly && kind.isModelCollectible() ? new CollectibleModelFrames(this, kind, bitmap, backside, miniature) : null;
         // Large Claude seals render the original mesh directly on the GPU.
         // Orbit miniatures reuse the tiny atlas to avoid extra EGL contexts.
         claudeModel = claudeFrames != null && !miniature ? new ClaudeOrangeModelView(context, this::invalidate) : null;
         if (claudeModel != null) addView(claudeModel, new FrameLayout.LayoutParams(-1, -1));
-        frontReflection = thumbnailOnly || bitmap == null || claudeFrames != null ? null : new SealReflection(bitmap, kind);
-        rearReflection = backside == null || claudeFrames != null ? null : new SealReflection(backside, kind);
+        frontReflection = thumbnailOnly || bitmap == null || claudeFrames != null || collectibleFrames != null ? null : new SealReflection(bitmap, kind);
+        rearReflection = backside == null || claudeFrames != null || collectibleFrames != null ? null : new SealReflection(backside, kind);
         number = badge == null ? null : badge.label();
         // A bounded reusable field: small twinkles, not a second animated GL object.
         int count = switch (SharedConfig.getDevicePerformanceClass()) {
@@ -228,7 +230,7 @@ final class SupporterSealView extends FrameLayout {
         if (bitmap != null) {
             source[2] = source[4] = bitmap.getWidth();
             source[5] = source[7] = bitmap.getHeight();
-            if (!thumbnailOnly && claudeFrames == null && (number != null || kind == SupporterBadge.Kind.TREE)) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
+            if (!thumbnailOnly && collectibleFrames == null && claudeFrames == null && (number != null || kind == SupporterBadge.Kind.TREE)) prepareEngraving(bitmap.getWidth(), bitmap.getHeight());
         }
         setClickable(!thumbnailOnly);
         setFocusable(!thumbnailOnly);
@@ -293,7 +295,7 @@ final class SupporterSealView extends FrameLayout {
     }
 
     private void maybeScheduleIdleTurn() {
-        if (idlePending || returnPending || velocity != null || motion != null && motion.isRunning()
+        if (collectibleFrames != null || idlePending || returnPending || velocity != null || motion != null && motion.isRunning()
                 || !canAutoRotate()) return;
         idlePending = true;
         postDelayed(idleTurn, opening ? 160 : continuousShowcase ? 16
@@ -507,6 +509,11 @@ final class SupporterSealView extends FrameLayout {
         } else drawParticles(canvas);
         if (thumbnailOnly) {
             drawThumbnail(canvas, extent);
+            return;
+        }
+        if (collectibleFrames != null) {
+            boolean idle = velocity == null && !returnPending && (motion == null || !motion.isRunning());
+            collectibleFrames.draw(canvas, yaw, extent, idle, ambientVisible(), ambientElapsed);
             return;
         }
         if (claudeFrames != null) {
@@ -799,7 +806,7 @@ final class SupporterSealView extends FrameLayout {
 
     private void wakeAmbient() {
         if (ambientVisible()) {
-            if (ambientTime == 0 && ((kind == SupporterBadge.Kind.ORBIT && !thumbnailOnly) || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES))) {
+            if (ambientTime == 0 && (collectibleFrames != null || (kind == SupporterBadge.Kind.ORBIT && !thumbnailOnly) || LiteMode.isEnabled(LiteMode.FLAG_PARTICLES))) {
                 invalidate();
             }
             maybeScheduleIdleTurn();
@@ -817,7 +824,7 @@ final class SupporterSealView extends FrameLayout {
 
     private void updateAmbient() {
         boolean particlesEnabled = LiteMode.isEnabled(LiteMode.FLAG_PARTICLES);
-        if (!ambientVisible() || (kind != SupporterBadge.Kind.ORBIT || thumbnailOnly) && !particlesEnabled) {
+        if (!ambientVisible() || collectibleFrames == null && (kind != SupporterBadge.Kind.ORBIT || thumbnailOnly) && !particlesEnabled) {
             if (ambientTime != 0) resetAmbient();
             return;
         }
@@ -967,6 +974,10 @@ final class SupporterSealView extends FrameLayout {
                 default -> 0xffff9caf;
             };
             color = ColorUtils.blendARGB(color, instrumentColor, .68f);
+        } else if (kind.isModelCollectible()) {
+            int tint = kind == SupporterBadge.Kind.END_CRYSTAL ? 0xffda9dff
+                    : kind == SupporterBadge.Kind.TOTEM ? 0xffb5e478 : 0xffffcf73;
+            color = ColorUtils.blendARGB(color, tint, .78f);
         } else if (kind == SupporterBadge.Kind.CLAUDE_ORANGE) {
             color = ColorUtils.blendARGB(color, 0xffffab6b, .84f);
         } else if (kind == SupporterBadge.Kind.PIONEER) {

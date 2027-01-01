@@ -22,7 +22,8 @@ def counter_probe(tmp_path):
         "public static int counterFill(",
         "public static int counterText(",
     ))
-    for signature in ("private static int cardColorFromResolvedColors(", "public static long counterColors("):
+    for signature in ("private static int cardColorFromResolvedColors(", "public static long counterColors(boolean muted, Theme.ResourcesProvider resourcesProvider)",
+                      "public static long counterColors(boolean muted, Theme.ResourcesProvider resourcesProvider, int preset)"):
         if signature in style:
             methods += "\n" + java_block(style, signature)
     drawn = java_block(cell, "if (isCardStyle() && !drawBubble)").replace("app.exteraless.appearance.", "")
@@ -66,6 +67,8 @@ public class MutedCounterProbe {
         boolean card=true,drawBubble,drawCounterMuted,restoreCountTextPaint;
         int currentDialogFolderId;
         final Theme.ResourcesProvider resourcesProvider;
+        static class Draft {int backdrop(){return 0;}}
+        Draft cardStylePreview;
         Paint cardCounterPaint,paint;
         DialogCell(Theme.ResourcesProvider provider){resourcesProvider=provider;}
         boolean isCardStyle(){return card;}

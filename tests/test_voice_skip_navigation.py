@@ -15,9 +15,10 @@ ROW = (ROOT / "app/exteraless/player/ControlsRow.java").read_text()
 @pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
 def test_real_queue_selection_and_native_tail(tmp_path):
     methods = "\n".join(java_block(MEDIA, sig) for sig in (
-        'private static boolean sameVoiceScope(', 'private static boolean voiceNavigationAllowed(',
-        'private void addVoiceNavigation(', 'private void sortVoiceNavigation(', 'private int voiceNavigationIndex(',
-        'private MessageObject voiceNavigationTarget(', 'public boolean canSkipVoice(', 'public boolean skipVoice(',
+        'private static boolean sameVoiceScope(', 'static boolean voiceNavigationAllowed(',
+        'private void addVoiceNavigation(', 'static int compareVoiceNavigation(', 'private void sortVoiceNavigation(', 'private int voiceNavigationIndex(',
+        'MessageObject voiceNavigationTarget(', 'public boolean canSkipVoice(', 'public boolean skipVoice(',
+        'MessageObject canonicalVoiceNavigationTarget(', 'boolean playVoiceNavigationTarget(',
     ))
     source = tmp_path / 'VoiceNavigationProbe.java'
     source.write_text('''
@@ -29,18 +30,25 @@ public class VoiceNavigationProbe {
     static class MessageObject {
         final int id, currentAccount; final long dialog,topic;
         final Owner messageOwner = new Owner();
-        boolean voice=true, once, deleted, doc=true, reset;
+        boolean voice=true, once, deleted, doc=true, reset, scheduled;
         MessageObject(int id,int account,long dialog,long topic,int date){this.id=id;currentAccount=account;this.dialog=dialog;this.topic=topic;messageOwner.date=date;}
         int getId(){return id;} long getDialogId(){return dialog;} long getTopicId(){return topic;}
-        boolean isVoice(){return voice;} boolean isVoiceOnce(){return once;} boolean isAyuDeleted(){return deleted;}
+        boolean isVoice(){return voice;} boolean isVoiceOnce(){return once;} boolean isAyuDeleted(){return deleted;} boolean isRoundVideo(){return false;}
         Object getDocument(){return doc?this:null;} void resetPlayingProgress(){reset=true;}
     }
     final ArrayList<MessageObject> voiceNavigation = new ArrayList<>();
     MessageObject playingMessageObject;
+    static class VoiceHistoryNavigation {
+        MessageObject anchor;
+        boolean canSkip(int direction){return false;}
+        boolean skip(int direction){return false;}
+    }
+    VoiceHistoryNavigation voiceHistory;
+    void closeVoiceHistory(){voiceHistory=null;}
     boolean isPaused, selectedPaused; List<MessageObject> nativeTail = List.of();
     void replaceNativeVoicePlaylist(ArrayList<MessageObject> tail,boolean unread){assert !unread;nativeTail=List.copyOf(tail);}
     boolean playMessage(MessageObject target, boolean silent,boolean paused){assert !silent;playingMessageObject=target;selectedPaused=paused;return true;}
-''' + methods + '''
+''' + methods.replace('MediaController::compareVoiceNavigation', 'VoiceNavigationProbe::compareVoiceNavigation') + '''
     public static void main(String[] args) {
         var p=new VoiceNavigationProbe();
         var older=new MessageObject(1,1,77,5,100);
@@ -61,7 +69,7 @@ public class VoiceNavigationProbe {
         assert p.canSkipVoice(current,-1)&&p.canSkipVoice(current,1);
         assert !p.canSkipVoice(older,1)&&!p.canSkipVoice(current,0);
         p.isPaused=true;assert p.skipVoice(current,-1);
-        assert p.selectedPaused&&p.playingMessageObject==older&&older.reset;
+        assert p.selectedPaused&&p.playingMessageObject==older&&!older.reset;
         assert p.nativeTail.equals(List.of(older,current,next,later));
         assert !p.canSkipVoice(older,-1);
         assert p.skipVoice(older,1)&&p.playingMessageObject==current;

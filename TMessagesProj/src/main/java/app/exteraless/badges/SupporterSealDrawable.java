@@ -78,6 +78,10 @@ public final class SupporterSealDrawable extends Drawable {
             case GUITAR_MIO -> back ? R.drawable.materialless_badge_guitar_mio_back : R.drawable.materialless_badge_guitar_mio;
             case GUITAR_AZUSA -> back ? R.drawable.materialless_badge_guitar_azusa_back : R.drawable.materialless_badge_guitar_azusa;
             case PIONEER -> back ? R.drawable.materialless_badge_pioneer_back : R.drawable.materialless_badge_pioneer;
+            case END_CRYSTAL -> back ? R.drawable.materialless_badge_end_crystal_back : R.drawable.materialless_badge_end_crystal;
+            case TOTEM -> back ? R.drawable.materialless_badge_totem_back : R.drawable.materialless_badge_totem;
+            case SKIPPY -> back ? R.drawable.materialless_badge_skippy_back : R.drawable.materialless_badge_skippy;
+            case GOLDEN_APPLE -> back ? R.drawable.materialless_badge_golden_apple_back : R.drawable.materialless_badge_golden_apple;
             case CLAUDE_ORANGE -> back ? R.drawable.materialless_badge_claude_orange_back : R.drawable.materialless_badge_claude_orange;
             case SUPPORTER_SILVER -> back ? R.drawable.materialless_badge_supporter_silver_back : R.drawable.materialless_badge_supporter_silver;
             case SUPPORTER_GOLD -> back ? R.drawable.materialless_badge_supporter_gold_back : R.drawable.materialless_badge_supporter_gold;
@@ -148,6 +152,11 @@ public final class SupporterSealDrawable extends Drawable {
                 case GUITAR_AZUSA -> 0xffffa7ba;
                 case PIONEER -> 0xffffd78d;
                 case CLAUDE_ORANGE -> 0xffffb16d;
+                case END_CRYSTAL -> 0xffda9dff;
+                case TOTEM -> 0xfff7d66b;
+                case SKIPPY -> 0xffffd968;
+                case GOLDEN_APPLE -> 0xffffc848;
+
                 case SUPPORTER_SILVER -> 0xffc7ccd5;
                 case SUPPORTER_GOLD -> 0xffffd678;
                 case SUPPORTER_DIAMOND -> 0xffb7eaff;

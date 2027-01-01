@@ -75,7 +75,7 @@ class AppearanceRecentProbe {
     static class AppearanceConfig{static boolean md3Player(){return music;}}
     static class NewYearAnnouncement{static boolean canPreview(int account){return holiday;}}
     static class UserConfig{Object getCurrentUser(){return profile?new Object():null;}}
-    enum AppearanceGroup{MOTION,SURFACES,LAUNCH}
+    enum AppearanceGroup{MOTION,SURFACES,COMPOSER,CHAT_LIST,LAUNCH}
     static class BaseNekoSettingsActivity{public int getSearchGuid(){return 0;}}
     static class PillStackSettingsActivity extends BaseNekoSettingsActivity{}
     static class OpenExteraGlyphActivity extends BaseNekoSettingsActivity{}
@@ -108,7 +108,7 @@ class AppearanceRecentProbe {
         "headerSurface","headerPlate","headerPlateBlur","chatHeaderStackBlur","groupHeaderButtons","bottomSurface",
         "inputPlate","composerButtonShape","inputPlateBlur","separateMediaActions","chatCards","chatBackdrop",
         "newLoginDesign","splashStyle","splashSpeed","newYearHat","newYearAnnouncementPreview",
-        "hatTilt","selectionGarland","musicPlayerStyle");
+        "hatTilt","selectionGarland","musicPlayerStyle","savedMessagesHeaderButton","pinInSelectionBar");
     static void expect(boolean v,String m){if(!v)throw new AssertionError(m);}
     static Map<Integer,Set<String>> oldMeanings=new TreeMap<>();
     static Map<String,Integer> byKey=new HashMap<>();
@@ -142,9 +142,16 @@ class AppearanceRecentProbe {
             expect(byKey.get(e.getKey()).equals(e.getValue()),"provably unique legacy GUID lost "+e);
             expect(oldMeanings.get(e.getValue()).equals(Set.of(e.getKey())),"legacy prefix became ambiguous "+e);
         }
-        expect(byKey.size()==SAFE_PREFIX.size()+V1_KEYS.size(),"versioned history map incomplete");
-        for(int i=0;i<V1_KEYS.size();i++)
+        Set<String> retired=Set.of("groupHeaderButtons","headerPlate","headerPlateBlur","chatHeaderStackBlur","bottomSurface","inputPlateBlur","chatBackdrop");
+        expect(byKey.size()==SAFE_PREFIX.size()+V1_KEYS.size()-retired.size(),"versioned history map incomplete");
+        for(String key:retired) {
+            expect(!byKey.containsKey(key),"retired setting still searchable: "+key);
+            expect(!byGuid.containsKey(0x8D160000|(V1_KEYS.indexOf(key)+1)),"retired history ID reused: "+key);
+        }
+        for(int i=0;i<V1_KEYS.size();i++) {
+            if(retired.contains(V1_KEYS.get(i))) continue;
             expect(byKey.get(V1_KEYS.get(i))==(0x8D160000|(i+1)),"published appearance identifier renumbered "+V1_KEYS.get(i));
+        }
         for(var e:oldMeanings.entrySet())if(e.getValue().size()>1)
             expect(isAmbiguousLegacySearchGuid(e.getKey()),"old ambiguous search GUID restores "+e);
         for(int i=32106;i<=32199;i++)

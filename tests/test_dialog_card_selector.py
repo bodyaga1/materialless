@@ -23,16 +23,20 @@ def test_native_ripple_is_drawn_once_in_card_space():
     assert "selectorDrawable.draw(canvas);" in java_block(LIST, "private void drawSelector(Canvas canvas)")
     on_draw = java_block(CELL, "protected void onDraw(Canvas canvas)", after="public void drawCardSelector(")
     assert "if (cardSelectorOutline != null) cardSelectorOutline.reset();" in on_draw
-    assert "cardLast ? 1f : 0f, cardRenderedColor, selected, cardSelectorOutline);" in on_draw
+    assert "cardLast ? 1f : 0f, cardRenderedColor, selected, cardSelectorOutline, cardRadiusPreset());" in on_draw
 
 
 def test_actual_card_path_radii_and_ripple_transform_match(tmp_path):
     card = java_block(STYLE, "public static void drawCard(Canvas canvas", after="/** Retain the exact")
+    card += "\n" + java_block(STYLE, "public static void drawCard(Canvas canvas", after="drawCard(canvas, rect, first, last, color, selection, outline, getRadiusPreset());")
+    card += "\n" + java_block(STYLE, "public static float outerRadiusDp(") + "\n" + java_block(STYLE, "public static float innerRadiusDp(")
     selector = java_block(CELL, "public void drawCardSelector(")
     source = """
 class DialogCardSelectorProbe {
     static float density=1;
     static final float BIG_RADIUS_DP=28f, SMALL_RADIUS_DP=10f;
+    static final int RADIUS_SUBTLE=0,RADIUS_STANDARD=1,RADIUS_ROUND=2;
+    static int getRadiusPreset(){return RADIUS_STANDARD;}
     static final float[] radii=new float[8];
     static final Paint paint=new Paint();
     static class AndroidUtilities {
@@ -84,14 +88,14 @@ class DialogCardSelectorProbe {
         for(float d:new float[]{.75f,1,1.5f,2,2.625f,3.5f}) {
             density=d;
             for(float leading:new float[]{0f,.3f,1f}) for(float last:new float[]{0f,1f})
-                for(float selected:new float[]{0f,.3f,1f}) for(int compact:new int[]{50,300}) {
+                for(float selected:new float[]{0f,.3f,1f}) for(int compact:new int[]{50,300}) for(int radius:new int[]{0,1,2}) {
                 Canvas canvas=new Canvas();
                 Drawable ripple=new Drawable();
                 cardSelectorOutline=new Path();
                 RectF rect=new RectF(0,-translateY+collapseOffset,compact,100-translateY+collapseOffset);
-                drawCard(canvas,rect,leading,last,0,selected,cardSelectorOutline);
-                float small=AndroidUtilities.dp(10),big=AndroidUtilities.dp(28);
+                drawCard(canvas,rect,leading,last,0,selected,cardSelectorOutline,radius);
                 float target=Math.min(rect.width(),rect.height())/2;
+                float small=AndroidUtilities.dp(innerRadiusDp(radius)),big=AndroidUtilities.dp(outerRadiusDp(radius));
                 float top=AndroidUtilities.lerp(AndroidUtilities.lerp(small,big,leading),target,selected);
                 float bottom=AndroidUtilities.lerp(AndroidUtilities.lerp(small,big,last),target,selected);
                 for(int i=0;i<8;i++)near(cardSelectorOutline.corners[i],i<4?top:bottom);

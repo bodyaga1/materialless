@@ -71,11 +71,16 @@ public final class BadgesRepository {
         return seal != null && seal.kind == SupporterBadge.Kind.CLAUDE_ORANGE;
     }
 
+    private static boolean isModelCollectible(Badge badge) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        return seal != null && seal.kind.isModelCollectible();
+    }
+
     /** Legacy ordinary/collectible slots remain independent from dedicated seal records. */
     public static int legacyBadgeCount(Entry entry) {
         if (entry == null) return 0;
         int count = 0;
-        for (Badge badge : entry.badges) if (!isGuitar(badge) && !isPioneer(badge) && !isSupporterTier(badge) && !isClaudeOrange(badge)) count++;
+        for (Badge badge : entry.badges) if (!isGuitar(badge) && !isPioneer(badge) && !isSupporterTier(badge) && !isClaudeOrange(badge) && !isModelCollectible(badge)) count++;
         return count;
     }
 
@@ -127,6 +132,22 @@ public final class BadgesRepository {
 
     private static final long CLAUDE_ORANGE_BASE = Long.MIN_VALUE + 5 * CLIENT_USER_ID_LIMIT;
 
+    private static final long MODEL_BASE = Long.MIN_VALUE + 6 * CLIENT_USER_ID_LIMIT;
+
+    private static boolean isModelRecord(long id) {
+        return id >= MODEL_BASE && id < MODEL_BASE + 4 * CLIENT_USER_ID_LIMIT;
+    }
+
+    private static long modelRecordBase(SupporterBadge.Kind kind) {
+        return MODEL_BASE + switch (kind) {
+            case END_CRYSTAL -> 0L;
+            case TOTEM -> CLIENT_USER_ID_LIMIT;
+            case SKIPPY -> 2 * CLIENT_USER_ID_LIMIT;
+            case GOLDEN_APPLE -> 3 * CLIENT_USER_ID_LIMIT;
+            default -> throw new IllegalArgumentException("Invalid model seal");
+        };
+    }
+
     private static boolean isClaudeOrangeRecord(long id) {
         return id >= CLAUDE_ORANGE_BASE && id < CLAUDE_ORANGE_BASE + CLIENT_USER_ID_LIMIT;
     }
@@ -144,11 +165,11 @@ public final class BadgesRepository {
     }
 
     private static boolean isOverflowRecord(long id) {
-        return isGuitarRecord(id) || isPioneerRecord(id) || isSupporterTierRecord(id) || isClaudeOrangeRecord(id);
+        return isGuitarRecord(id) || isPioneerRecord(id) || isSupporterTierRecord(id) || isClaudeOrangeRecord(id) || isModelRecord(id);
     }
 
     private static long overflowOwner(long id) {
-        return id - (isClaudeOrangeRecord(id) ? CLAUDE_ORANGE_BASE : isSupporterTierRecord(id) ? SUPPORTER_TIER_BASE : isPioneerRecord(id) ? PIONEER_BASE : OVERFLOW_BASE);
+        return id - (isModelRecord(id) ? MODEL_BASE + (id - MODEL_BASE) / CLIENT_USER_ID_LIMIT * CLIENT_USER_ID_LIMIT : isClaudeOrangeRecord(id) ? CLAUDE_ORANGE_BASE : isSupporterTierRecord(id) ? SUPPORTER_TIER_BASE : isPioneerRecord(id) ? PIONEER_BASE : OVERFLOW_BASE);
     }
 
     private static boolean isInternalRecord(long id) {
@@ -581,7 +602,7 @@ public final class BadgesRepository {
 
     static boolean usesLegacySealSlot(SupporterBadge.Kind kind) {
         return !kind.isGuitar() && kind != SupporterBadge.Kind.PIONEER
-                && !kind.isSupporterTier() && kind != SupporterBadge.Kind.CLAUDE_ORANGE;
+                && !kind.isSupporterTier() && kind != SupporterBadge.Kind.CLAUDE_ORANGE && !kind.isModelCollectible();
     }
 
     /** Bulk issuance also refuses uncertain or already transferred ownership. */
@@ -997,7 +1018,7 @@ public final class BadgesRepository {
         for (Entry entry : parsed.values()) {
             if (isInternalRecord(entry.id)) continue;
             ArrayList<Badge> legacy = new ArrayList<>(entry.badges);
-            legacy.removeIf(badge -> isGuitar(badge) || isPioneer(badge) || isSupporterTier(badge) || isClaudeOrange(badge));
+            legacy.removeIf(badge -> isGuitar(badge) || isPioneer(badge) || isSupporterTier(badge) || isClaudeOrange(badge) || isModelCollectible(badge));
             if (legacy.isEmpty()) merged.remove(entry.id);
             else if (legacy.size() != entry.badges.size()) merged.put(entry.id, new Entry(entry.id, legacy));
         }
@@ -1011,9 +1032,10 @@ public final class BadgesRepository {
             boolean pioneerRecord = isPioneerRecord(entry.id);
             boolean tierRecord = isSupporterTierRecord(entry.id);
             boolean claudeRecord = isClaudeOrangeRecord(entry.id);
-            if ((pioneerRecord || claudeRecord) && entry.badges.size() != 1 || tierRecord && entry.badges.size() > MAX_BADGES) continue;
+            boolean modelRecord = isModelRecord(entry.id);
+            if ((pioneerRecord || claudeRecord || modelRecord) && entry.badges.size() != 1 || tierRecord && entry.badges.size() > MAX_BADGES) continue;
             for (Badge badge : entry.badges) {
-                if (claudeRecord ? isClaudeOrange(badge) : tierRecord ? isSupporterTier(badge) : pioneerRecord ? isPioneer(badge) : isGuitar(badge)) list.add(badge);
+                if (modelRecord ? isModelCollectible(badge) && modelRecordBase(SupporterBadge.parse(badge.documentId, badge.text).kind) + owner == entry.id : claudeRecord ? isClaudeOrange(badge) : tierRecord ? isSupporterTier(badge) : pioneerRecord ? isPioneer(badge) : isGuitar(badge)) list.add(badge);
             }
             if (!list.isEmpty()) merged.put(owner, new Entry(owner, list));
         }
@@ -1067,7 +1089,14 @@ public final class BadgesRepository {
             ArrayList<Badge> pioneers = new ArrayList<>();
             ArrayList<Badge> tiers = new ArrayList<>();
             ArrayList<Badge> claude = new ArrayList<>();
-            for (Badge badge : entry.badges) (isClaudeOrange(badge) ? claude : isSupporterTier(badge) ? tiers : isPioneer(badge) ? pioneers : isGuitar(badge) ? guitars : legacy).add(badge);
+            for (Badge badge : entry.badges) {
+                if (isModelCollectible(badge)) {
+                    if (!validClientUserId(entry.id)) throw new IOException("invalid model seal owner");
+                    long recordId = modelRecordBase(SupporterBadge.parse(badge.documentId, badge.text).kind) + entry.id;
+                    if (wire.containsKey(recordId)) throw new IOException("duplicate model seal");
+                    wire.put(recordId, new Entry(recordId, badge.documentId, badge.text));
+                } else (isClaudeOrange(badge) ? claude : isSupporterTier(badge) ? tiers : isPioneer(badge) ? pioneers : isGuitar(badge) ? guitars : legacy).add(badge);
+            }
             if (legacy.size() > MAX_BADGES || guitars.size() > MAX_BADGES || pioneers.size() > 1 || tiers.size() > MAX_BADGES || claude.size() > 1
                     || (!guitars.isEmpty() || !pioneers.isEmpty() || !tiers.isEmpty() || !claude.isEmpty()) && !validClientUserId(entry.id)) throw new IOException("invalid badge capacity");
             if (!legacy.isEmpty()) wire.put(entry.id, new Entry(entry.id, legacy));

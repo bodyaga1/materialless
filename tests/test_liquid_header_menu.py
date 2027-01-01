@@ -73,7 +73,7 @@ public class LiquidGeometryCheck {
             check(LiquidMenuGeometry.rows(p)>=LiquidMenuGeometry.rows(prev));
             check(LiquidMenuGeometry.surface(p)<=LiquidMenuGeometry.surface(prev));
         }
-        check(LiquidMenuGeometry.OPEN_MS==320 && LiquidMenuGeometry.CLOSE_MS==250);
+        check(LiquidMenuGeometry.OPEN_MS==700 && LiquidMenuGeometry.CLOSE_MS==200);
     }
 }
 ''')
@@ -95,7 +95,7 @@ def test_only_header_popups_opt_in_and_reversal_cleans_up():
     assert 'MaterialMotion.expressive()' in reveal and 'liquidHeaderEnabled && replaceRevealAnchor' in reveal
     assert 'startLiquidHeaderReveal(viewGroup, content)' in reveal and 'startExpressiveHeaderReveal(viewGroup, content)' in reveal
     open_anim = java_block(popup, 'private void startLiquidHeaderReveal(')
-    assert 'ValueAnimator.ofFloat(0f, 1f)' in open_anim and 'group.setScaleX(1f)' in open_anim and 'group.setScaleY(1f)' in open_anim
+    assert 'ValueAnimator.ofFloat(0f, LiquidMenuGeometry.OPEN_MS)' in open_anim and 'group.setScaleX(1f)' in open_anim and 'group.setScaleY(1f)' in open_anim
     assert 'if (!cancelled)' in open_anim and 'content.liquidMorph = null' in open_anim
     assert 'addOnPreDrawListener' in open_anim and 'if (windowAnimatorSet == reveal && isShowing()) reveal.start();' in open_anim
     assert 'MaterialMotion.duration(LiquidMenuGeometry.OPEN_MS)' in open_anim
@@ -106,8 +106,8 @@ def test_only_header_popups_opt_in_and_reversal_cleans_up():
     trace = java_block(popup, 'static void traceLiquidOutline(')
     assert 'LiquidMenuGeometry.outline(' in trace and 'addRoundRect(' in trace
     close = java_block(popup, 'public void dismiss(boolean animated)')
-    assert 'windowAnimatorSet.cancel()' in close and 'ValueAnimator.ofFloat(liquidProgress, 0f)' in close
-    assert 'liquidHeaderReveal && !MaterialMotion.enabled()' in close
+    assert 'windowAnimatorSet.cancel()' in close and 'ValueAnimator.ofFloat(0f, LiquidMenuGeometry.CLOSE_MS)' in close
+    assert 'liquidHeaderEnabled && !MaterialMotion.enabled()' in close
     assert close.count('clearLiquidMorph();') >= 2
     end = java_block(close, 'public void onAnimationEnd(Animator animation)')
     assert end.index('clearLiquidMorph();') < end.index('ActionBarPopupWindow.super.dismiss();')
@@ -119,14 +119,14 @@ def test_other_header_overlay_uses_same_shape_without_squashing_rows():
     opened = java_block(overlay, 'void open(MenuOverlayHost bar,')
     assert 'item != null && !pillBelow && !centered && ActionBarPopupWindow.usesLiquidHeaderStyle()' in opened
     step = java_block(overlay, 'private void stepAnimation()')
-    assert 'menuW = menuH = lerp(f, opened ? 1f : 0f, u)' in step
+    assert 'menuW = liquidMotion.width' in step
     assert 'liquidAnimationSeconds' in step and 'if (liquidHeader)' in step
     draw = java_block(overlay, 'private void drawLiquidHeader(')
     assert 'ActionBarPopupWindow.traceLiquidOutline(' in draw
-    assert 'LiquidMenuGeometry.rows(progress)' in draw and 'super.dispatchDraw(canvas)' in draw
-    assert 'LiquidMenuGeometry.surface(progress)' in draw and 'menuBackingAlpha(1f)' in draw
-    assert 'canvas.scale(' not in draw
-    assert 'drawLiquidHeader(canvas, m)' in java_block(overlay, 'protected void dispatchDraw(')
+    assert 'liquidMotion.contentAlpha()' in draw and 'super.dispatchDraw(canvas)' in draw
+    assert '1f - reveal' in draw and 'menuBackingAlpha(1f)' in draw
+    assert 'canvas.scale(scale, scale,' in draw
+    assert 'drawLiquidHeader(canvas)' in java_block(overlay, 'protected void dispatchDraw(')
     assert '!MaterialMotion.enabled()' in java_block(overlay, 'private void startAnimation()')
     close = java_block(overlay, 'public void close(boolean animated)')
     assert 'if (!opened && (!animating || animated))' in close
@@ -156,7 +156,7 @@ def test_invisible_rows_do_not_accept_touches_or_drag_selection():
     assert 'LiquidMenuGeometry.contains(morph.outlineValues' in java_block(popup, 'boolean acceptsGestureAt(')
     assert 'LiquidMenuGeometry.contains(liquidBounds' in java_block(overlay, 'boolean acceptsGestureAt(')
     assert 'suppressMorphTouch || super.dispatchTouchEvent(event)' in java_block(popup, 'public boolean dispatchTouchEvent(android.view.MotionEvent event)')
-    assert 'LiquidMenuGeometry.rows(menuW) < .15f' in java_block(overlay, 'public boolean dispatchTouchEvent(MotionEvent ev)')
+    assert 'liquidMotion.contentAlpha() < .15f' in java_block(overlay, 'public boolean dispatchTouchEvent(MotionEvent ev)')
     selection = java_block(entry, 'private void selectMenuViewUnder(')
     assert 'overlay.acceptsGestureAt(screenX, screenY) : popupLayout.acceptsGestureAt(screenX, screenY)' in selection
     assert 'menuDragSelection.update(visible && !processedPopupClick ? popupLayout : null' in selection
@@ -174,3 +174,58 @@ def test_dialogs_main_three_dots_itemoptions_is_opted_in_too():
     assert 'scrimView instanceof org.telegram.ui.ActionBar.ActionBarMenuItem' in popup
     assert 'ActionBarPopupWindow.usesLiquidHeaderStyle()' in popup
     assert 'headerMenuAnimation && ActionBarPopupWindow.usesLiquidHeaderStyle()' in java_block(options, 'private boolean alignsWithButton()')
+
+def test_extera_independent_springs_cascade_and_interrupted_close(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    harness = tmp_path / "ExteraMotionCheck.java"
+    harness.write_text("""
+import app.exteraless.appearance.LiquidMenuGeometry;
+public class ExteraMotionCheck {
+    static void check(boolean yes) { if (!yes) throw new AssertionError(); }
+    static boolean near(float a, float b) { return Math.abs(a-b)<.00001f; }
+    public static void main(String[] args) {
+        var m = new LiquidMenuGeometry.Motion();
+        m.beginOpen();
+        m.sample(15f);
+        check(m.width > 0 && m.height == 0);
+        m.sample(80f);
+        check(m.width > m.height && m.rowProgress(0)>m.rowProgress(1));
+        check(m.rowProgress(4)==0);
+        m.sample(350f);
+        check(m.rowProgress(0)==1 && m.rowProgress(2)<1);
+        m.sample(700f);
+        check(m.width==1 && m.height==1 && m.contentAlpha()==1);
+        m.beginClose();
+        m.sample(170f);
+        check(m.width==0 && m.height>0);
+        m.sample(200f);
+        check(m.width==0 && m.height==0 && m.contentAlpha()==0);
+        m.beginOpen();
+        m.sample(60f);
+        float w=m.width, h=m.height, a=m.contentAlpha();
+        m.beginClose();
+        m.sample(0);
+        check(near(m.width,w) && near(m.height,h) && m.contentAlpha()<=a);
+        m.sample(60);
+        check(m.width<w && m.height<h);
+        m.sample(200);
+        check(m.width==0 && m.height==0);
+        m.beginOpen();
+        var out=new float[8];
+        for(int t=0;t<=700;t++) {
+            m.sample(t);
+            LiquidMenuGeometry.outline(m, 354, 10, 400, 56, 160, 10, 400, 430, 23, out);
+            check(out[0] < out[2] && out[1] < out[3]);
+            check(out[2]==400 && out[1]==10);
+            for (int i=4;i<8;i++) check(out[i]>=0 && out[i]<=Math.min(out[2]-out[0], out[3]-out[1])/2);
+        }
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(GEOMETRY), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "ExteraMotionCheck"], check=True)
+    popup = POPUP.read_text()
+    assert "BuiltInFeatures.redesignsEnabled()" in java_block(popup, "public static boolean usesLiquidHeaderStyle()")
+    assert "child.setTranslationY(dp(shownFromBottom ? 12 : -12)" in popup
+    assert "content.updateHeaderCascade(liquidMotion)" in popup
+    assert "liquidMotion.beginClose()" in popup

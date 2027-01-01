@@ -340,6 +340,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.didReceiveNewMessages);
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagesDeleted);
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.removeAllMessagesFromDialog);
+            NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.didUpdateConnectionState);
         }
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
@@ -1784,6 +1785,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         MediaController media = MediaController.getInstance();
         MessageObject playing = media.getPlayingMessageObject();
         boolean current = playing != null && playing.isVoice() && playing == lastMessageObject && playing.currentAccount == currentAccount;
+        if (current) media.prepareVoiceHistory(playing, this::updateVoiceNavigation);
+        else media.closeVoiceHistory();
         boolean previous = current && media.canSkipVoice(playing, -1);
         boolean next = current && media.canSkipVoice(playing, 1);
         voiceTransport.shuffle.setEnabled(previous);
@@ -2279,6 +2282,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (expressiveVoicePlayer && id == NotificationCenter.didUpdateConnectionState) {
+            MediaController.getInstance().closeVoiceHistory();
+            updateVoiceNavigation();
+            return;
+        }
         if (expressiveVoicePlayer && (id == NotificationCenter.didReceiveNewMessages || id == NotificationCenter.messagesDeleted
                 || id == NotificationCenter.removeAllMessagesFromDialog)) {
             // Run after the controller's observers, regardless of registration ordering.
@@ -2334,6 +2342,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         } else if (id == NotificationCenter.messagePlayingProgressDidChanged) {
             MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
             if (messageObject != null && (messageObject.isMusic() || messageObject.isVoice())) {
+                // A progress callback queued by the previous voice note must
+                // not update the new note before/after its title has rebound.
+                if (voiceSeekBar != null && (account != currentAccount || args.length == 0
+                        || !(args[0] instanceof Integer) || (Integer) args[0] != messageObject.getId())) return;
                 updateProgress(messageObject);
             }
         } else if (id == NotificationCenter.messagePlayingSpeedChanged) {
@@ -2509,6 +2521,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     @Override
     public void dismiss() {
+        if (expressiveVoicePlayer) MediaController.getInstance().closeVoiceHistory();
         if (voiceSeekBar != null) {
             voiceSeekBar.setEnabled(false);
             voiceSeekBar.setFrozen(true);
@@ -2526,6 +2539,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didReceiveNewMessages);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagesDeleted);
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.removeAllMessagesFromDialog);
+            NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.didUpdateConnectionState);
         }
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
@@ -2639,6 +2653,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
     private void updateProgress(MessageObject messageObject, boolean animated) {
         if (voiceSeekBar != null) {
+            if (isDismissed() || messageObject != lastMessageObject || !messageObject.isVoice()
+                    || messageObject.currentAccount != currentAccount
+                    || messageObject != MediaController.getInstance().getPlayingMessageObject()) return;
             if (!voiceSeekBar.isDragging()) voiceSeekBar.setProgress(messageObject.audioProgress);
             int seconds = voiceSeekBar.isDragging()
                     ? (int) (messageObject.getDuration() * voiceSeekBar.getProgress()) : messageObject.audioProgressSec;
@@ -2742,10 +2759,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             }
             final boolean sameMessageObject = messageObject == lastMessageObject;
             if (expressiveVoicePlayer && !sameMessageObject && voiceSeekBar != null) {
-                voiceSeekBar.setEnabled(false); // cancel any pending seek on the old voice note
+                // Cancel old gesture ownership and animate from the actually
+                // drawn waveform to the next voice's current/resume position.
                 voiceSeekMessage = null;
-                voiceSeekBar.resetProgress(messageObject.audioProgress);
-                voiceSeekBar.setEnabled(true);
+                voiceSeekBar.bindMessageProgress(messageObject.audioProgress);
             }
             lastMessageObject = messageObject;
             if (messageObject.eventId != 0 || messageObject.getId() <= -2000000000) {

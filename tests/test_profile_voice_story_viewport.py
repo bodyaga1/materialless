@@ -43,7 +43,7 @@ def test_profile_reuses_only_common_speech_controls_and_actual_height():
 def test_story_grid_viewport_moves_below_tabs_for_each_player_height(tmp_path):
     methods = ''.join(java_block(LAYOUT, marker) for marker in (
         'private boolean hasSeparatedStoryGrid(', 'private int getTabsContentTop(',
-        'private int getPageListTopMargin(', 'private int getPagePaddingTop(',
+        'private int getPageListTopMargin(', 'private int getPagePaddingTop(', 'private float getStoryGridClipTop(',
         'public static boolean isAnyStoryPageType(', 'public static boolean isStoryAlbumPageType(',
     ))
     probe = tmp_path / 'GridViewportProbe.java'
@@ -52,6 +52,8 @@ def test_story_grid_viewport_moves_below_tabs_for_each_player_height(tmp_path):
             TAB_STORIES_ALBUM_MASK=0xffff, TAB_PHOTOVIDEO=0;
         int density=1, pagesTabsTop, topLayoutPadding, pagesOverscanTop;
         boolean pagesFullscreen, materialProfile;
+        static class TabStrip {float y; int height; float getY(){return y;} int getHeight(){return height;}}
+        TabStrip scrollSlidingTextTabStrip=new TabStrip();
         int getStoriesTabsPadding(int type){return type==TAB_STORIES || isStoryAlbumPageType(type) ? dp(40):0;}
         int dp(int d){return d*density;}
         ''' + methods + '''
@@ -71,8 +73,16 @@ def test_story_grid_viewport_moves_below_tabs_for_each_player_height(tmp_path):
                     int margin=p.getPageListTopMargin(type),padding=p.getPagePaddingTop(type);
                     int tabTop=p.pagesTabsTop+p.topLayoutPadding;
                     if(separated) {
-                        check(margin==tabTop+p.dp(58)); // tab visible bottom is 46dp, then 12dp gap
-                        check(padding==extras);
+                        check(margin==tabTop+p.dp(58)+p.getStoriesTabsPadding(type)); // both rows reserve a real viewport
+                        check(padding==(type==TAB_ARCHIVED_STORIES?p.dp(64):0));
+                        p.scrollSlidingTextTabStrip.height=p.dp(50);
+                        // Actual tab drawn a little lower than the requested layout during a transition.
+                        p.scrollSlidingTextTabStrip.y=tabTop+p.dp(7);
+                        check(p.getStoryGridClipTop(type)==margin+p.dp(7));
+                        p.scrollSlidingTextTabStrip.y=tabTop-p.dp(7);
+                        check(p.getStoryGridClipTop(type)==margin);
+                        p.scrollSlidingTextTabStrip.height=0;
+                        check(p.getStoryGridClipTop(type)==margin);
                     } else {
                         check(margin==-p.pagesOverscanTop);
                         check(padding==tabTop+p.dp(54)+p.pagesOverscanTop+extras);
@@ -83,3 +93,17 @@ def test_story_grid_viewport_moves_below_tabs_for_each_player_height(tmp_path):
         }
     }''')
     subprocess.run(['java', str(probe)], check=True, timeout=30)
+
+def test_story_grid_clips_to_actual_tab_bounds_even_during_player_relayout():
+    clip = java_block(LAYOUT, 'private float getStoryGridClipTop(')
+    assert 'getPageListTopMargin(type)' in clip
+    assert 'scrollSlidingTextTabStrip.getY() + scrollSlidingTextTabStrip.getHeight()' in clip
+    assert 'dp(8) + getStoriesTabsPadding(type)' in clip
+    root_draw = java_block(LAYOUT, 'protected boolean drawChild(Canvas canvas, View child, long drawingTime)', after='public boolean canZoomOut()')
+    assert 'canvas.clipRect(0, getStoryGridClipTop(type)' in root_draw
+    assert 'getStoryGridClipTop(selectedType) - mediaPages[0].getY()' in LAYOUT
+    assert 'ev.getY() >= swipeTop' in LAYOUT
+    assert 'setPageOverscan(mp.listView, mp.selectedType)' in LAYOUT
+    assert 'setPageOverscan(mp.animationSupportingListView, mp.selectedType)' in LAYOUT
+    progress = java_block(LAYOUT, 'private void updateProgressViewLayout(')
+    assert 'getPageListTopMargin(page.selectedType) + getPagePaddingTop(page.selectedType)' in progress

@@ -14,7 +14,7 @@ def test_pinned_time_layout_and_card_state_share_one_gate():
     assert "currentDialogFolderId == 0" in gate
     assert "timeWidth += dp(getIsPinned() && !hasCardPin() ? 24 : 0);" in CELL
     assert "if (getIsPinned() && !hasCardPin())" in CELL
-    assert "final int cardColor = hasCardPin() ? ChatCardStyle.pinnedCardColor(resourcesProvider)" in CELL
+    assert "final int cardColor = hasCardPin() ? ChatCardStyle.pinnedCardColor(resourcesProvider, backdrop)" in CELL
     assert "if (drawAvatar && hasCardPin())" in CELL
     assert "lastDrawnPinned == getIsPinned()" in CELL
     assert "lastDrawnCardStyle == isCardStyle()" in CELL
@@ -57,7 +57,7 @@ def test_geometry_and_contrast_matrix_compiles_actual_helpers(tmp_path):
     methods = "\n".join(java_block(STYLE, method) for method in (
         "public static float pinnedBadgeCenterX",
         "public static float pinnedBadgeCenterY",
-        "public static int pinnedCardColor",
+        "public static int pinnedCardColor(Theme.ResourcesProvider provider, int preset)",
         "public static int pinnedSelectionColor",
         "private static int contrastSafeTone",
         "private static boolean preservesContrast",
@@ -92,7 +92,8 @@ class PinnedCardProbe {
         static class ResourcesProvider {int[] colors; ResourcesProvider(int... c){colors=c;}}
         static int getColor(int i,ResourcesProvider p){return p.colors[i];}
     }
-    static int cardColor(Theme.ResourcesProvider p){return ColorUtils.blendARGB(p.colors[0],p.colors[1],.07f);}
+    static int cardColor(Theme.ResourcesProvider p){return cardColor(p, 0);}
+    static int cardColor(Theme.ResourcesProvider p,int preset){return ColorUtils.blendARGB(p.colors[0],p.colors[1],.07f);}
     CONSTANTS
     METHODS
     static void check(boolean ok){if(!ok)throw new AssertionError();}
@@ -114,7 +115,7 @@ class PinnedCardProbe {
             int sub=dark?0xffc7c7ce:0xff4b4b55, meta=dark?0xffa4a4b3:0xff666575;
             int accentText=dark?0xffd0dbff:0xff23467d;
             Theme.ResourcesProvider p=new Theme.ResourcesProvider(base,fg,accent,fg,sub,meta,sub,accentText,accentText,sub,0xffeeeeee);
-            int neutral=cardColor(p), tone=pinnedCardColor(p), selected=pinnedSelectionColor(tone,p);
+            int neutral=cardColor(p), tone=pinnedCardColor(p,0), selected=pinnedSelectionColor(tone,p);
             if(neutral!=tone)changed++;
             for(int i=3;i<=9;i++){
                 check(preservesContrast(p.colors[i],neutral,tone));

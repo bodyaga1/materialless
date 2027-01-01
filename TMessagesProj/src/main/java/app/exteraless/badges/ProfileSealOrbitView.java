@@ -74,8 +74,9 @@ public final class ProfileSealOrbitView extends ViewGroup {
     public boolean hasActiveSealTouch() { return held >= 0 || extera.hasActiveTouch(); }
 
     public float getAvatarPulse() { return exteraMode ? extera.getAvatarPulse() : 0f; }
-    public float getFrameTintAmount() { return exteraMode ? extera.getFrameTintAmount() : 0f; }
-    public int getFrameTintColor() { return extera.getFrameTintColor(); }
+    public app.exteraless.settingslist.AvatarFrameStyle.Lighting getFrameLighting() {
+        return exteraMode ? extera.getFrameLighting() : null;
+    }
 
     public void setExteraBackdrop(View background, ProfileAvatarShape.Morph shape) {
         extera.setBackdrop(background, shape);
@@ -368,6 +369,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
             case GUITAR_AZUSA -> 0xffb9516d;
             case PIONEER -> 0xffffd78d;
             case CLAUDE_ORANGE -> 0xfffa9d60;
+            case END_CRYSTAL -> 0xffda9dff;
+            case TOTEM -> 0xfff7d66b;
+            case SKIPPY -> 0xffffd968;
+            case GOLDEN_APPLE -> 0xffffc848;
         };
     }
 

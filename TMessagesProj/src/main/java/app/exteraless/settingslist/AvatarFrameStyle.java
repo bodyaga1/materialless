@@ -3,9 +3,12 @@ package app.exteraless.settingslist;
 import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Region;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.os.Build;
 
 import app.exteraless.features.BuiltInFeatures;
@@ -14,6 +17,85 @@ import app.exteraless.features.BuiltInFeatures;
 public final class AvatarFrameStyle {
     private static final Paint STROKE = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path GAP = new Path();
+
+    /** Recent nearby lights in avatar coordinates, not a persisted frame color.
+     * Their radial falloff illuminates only the actual contour facing each bubble. */
+    public static final class Lighting {
+        private static final int MAX_LIGHTS = 8;
+        private final float[] xs = new float[MAX_LIGHTS], ys = new float[MAX_LIGHTS],
+                radii = new float[MAX_LIGHTS], reaches = new float[MAX_LIGHTS], alphas = new float[MAX_LIGHTS];
+        private final int[] colors = new int[MAX_LIGHTS], shaderColors = new int[MAX_LIGHTS], shaderEdges = new int[MAX_LIGHTS];
+        private final RadialGradient[] shaders = new RadialGradient[MAX_LIGHTS];
+        private final Matrix matrix = new Matrix();
+        private int count, previousCount;
+        private boolean changed;
+
+        public void beginUpdate() {
+            previousCount = count;
+            count = 0;
+            changed = false;
+        }
+
+        public boolean finishUpdate() {
+            return changed || count != previousCount;
+        }
+
+        public boolean clear() {
+            boolean hadLights = count > 0;
+            count = 0;
+            return hadLights;
+        }
+
+        public boolean hasLights() { return count > 0; }
+
+        /** x/y relative to avatar dimensions; radius/reach relative to avatar width. */
+        public void add(float x, float y, float radius, float reach, int color, float alpha) {
+            if (count >= MAX_LIGHTS || !(radius > 0) || !(reach > radius) || !(alpha > 0)) return;
+            alpha = Math.min(1f, alpha);
+            if (count >= previousCount || xs[count] != x || ys[count] != y || radii[count] != radius
+                    || reaches[count] != reach || colors[count] != color || alphas[count] != alpha) changed = true;
+            xs[count] = x; ys[count] = y; radii[count] = radius; reaches[count] = reach;
+            colors[count] = color; alphas[count] = alpha;
+            count++;
+        }
+
+        private void prepare(int width, int height) {
+            for (int i = 0; i < count; i++) {
+                final int color = colors[i] | 0xff000000;
+                // Stop ratio changes slowly with an expanding/pressing bubble.
+                // Cache to 1/100 of a radius (subpixel at these dimensions).
+                final int edgeKey = Math.min(99, Math.max(1, Math.round(100 * radii[i] / reaches[i])));
+                if (shaders[i] == null || color != shaderColors[i] || edgeKey != shaderEdges[i]) {
+                    float edge = edgeKey / 100f;
+                    shaders[i] = new RadialGradient(0, 0, 1f,
+                            new int[] {color, color, (color & 0x00ffffff) | 0x80000000, color & 0x00ffffff},
+                            new float[] {0, edge, (1f + edge) * .5f, 1f}, Shader.TileMode.CLAMP);
+                    shaderColors[i] = color;
+                    shaderEdges[i] = edgeKey;
+                }
+                matrix.setScale(reaches[i] * width, reaches[i] * width);
+                matrix.postTranslate(xs[i] * width, ys[i] * height);
+                shaders[i].setLocalMatrix(matrix);
+            }
+        }
+
+        private void draw(Canvas canvas, Path contour, float visibility) {
+            for (int i = 0; i < count; i++) {
+                STROKE.setShader(shaders[i]);
+                STROKE.setAlpha(Math.round(255 * Math.min(1f, visibility) * alphas[i]));
+                canvas.drawPath(contour, STROKE);
+            }
+            STROKE.setShader(null);
+        }
+    }
+
+    private static void paintContour(Canvas canvas, Path contour, int width, int height, float visibility,
+                                     int color, Lighting lighting) {
+        STROKE.setColor(color);
+        STROKE.setAlpha(Math.round(255 * Math.min(1f, visibility)));
+        canvas.drawPath(contour, STROKE);
+        if (lighting != null) lighting.draw(canvas, contour, visibility);
+    }
 
     private AvatarFrameStyle() {}
 
@@ -53,12 +135,23 @@ public final class AvatarFrameStyle {
 
     /** Temporary color overlay for the ETG orbit; never changes the studio preference. */
     public static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame, int tintColor, float tintAmount) {
+        draw(canvas, contour, width, height, visibility, themeAccent, frame,
+                blendColor(AvatarFrameValues.color(frame, themeAccent), tintColor, tintAmount), null);
+    }
+
+    public static void draw(Canvas canvas, Path contour, int width, int height, float visibility,
+                            int themeAccent, int frame, Lighting lighting) {
+        draw(canvas, contour, width, height, visibility, themeAccent, frame, AvatarFrameValues.color(frame, themeAccent), lighting);
+    }
+
+    private static void draw(Canvas canvas, Path contour, int width, int height, float visibility,
+                             int themeAccent, int frame, int color, Lighting lighting) {
         if (width <= 0 || height <= 0 || !(visibility > 0f)) return;
         int mode = AvatarFrameValues.mode(frame);
         if (mode == AvatarFrameValues.NONE) return;
 
-        STROKE.setColor(blendColor(AvatarFrameValues.color(frame, themeAccent), tintColor, tintAmount));
-        STROKE.setAlpha(Math.round(255 * Math.min(1f, visibility)));
+        STROKE.setShader(null);
+        if (lighting != null) lighting.prepare(width, height);
         STROKE.setStyle(Paint.Style.STROKE);
         STROKE.setStrokeJoin(Paint.Join.MITER);
         float strokeWidth = dp(AvatarFrameValues.halfDp(frame));
@@ -76,15 +169,15 @@ public final class AvatarFrameStyle {
                     canvas.clipPath(GAP, Region.Op.DIFFERENCE);
                 }
                 STROKE.setStrokeWidth(strokeWidth);
-                canvas.drawPath(contour, STROKE);
+                paintContour(canvas, contour, width, height, visibility, color, lighting);
                 canvas.restoreToCount(save);
                 STROKE.setStrokeWidth(strokeWidth * .33f);
-                canvas.drawPath(contour, STROKE);
+                paintContour(canvas, contour, width, height, visibility, color, lighting);
                 return;
             }
         }
         // Match the former Materialless white 5dp stroke exactly when not customized.
         STROKE.setStrokeWidth(strokeWidth);
-        canvas.drawPath(contour, STROKE);
+        paintContour(canvas, contour, width, height, visibility, color, lighting);
     }
 }

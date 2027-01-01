@@ -119,8 +119,8 @@ class BottomPreviewDragTest {
         self.assertIn("final int newTop = Math.round(lerp(top, targetTop, f))", expand)
         self.assertIn("final int newHeight = Math.round(lerp(height, targetHeight, f))", expand)
         self.assertIn("menu.setTranslationY(menu.getHeight() * f)", expand)
-        self.assertIn("MaterialMotion.duration(440)", expand)
-        self.assertIn("MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT)", expand)
+        self.assertIn("MaterialMotion.duration(560)", expand)
+        self.assertIn("MaterialMotion.easing(CubicBezierInterpolator.EASE_BOTH)", expand)
         self.assertIn("live.isLaidOut() ? live.getTop() : lp.topMargin", expand)
         self.assertIn("Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()))", expand)
         self.assertIn("owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop", expand)
@@ -132,6 +132,112 @@ class BottomPreviewDragTest {
         self.assertGreater(expand.index("fragment.setInPreviewMode(false)"), expand.index("public void onAnimationEnd("))
         self.assertIn("bottomPreviewExpandAnimator.end()", java_block(LAYOUT, "private void endPreviewExpandAnimation()"))
         self.assertIn("bottomPreview && routeMotionEnabled", java_block(LAYOUT, "public void expandPreviewFragment()"))
+
+    def test_real_chrome_progress_is_read_only_until_semantic_commit(self):
+        expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
+        self.assertIn("expandingChat.beginBottomPreviewChromeExpansion()", expand)
+        self.assertIn("expandingChat.setBottomPreviewChromeProgress(f)", expand)
+        self.assertGreater(expand.index("fragment.setInPreviewMode(false)"), expand.index("public void onAnimationEnd("))
+        self.assertGreater(expand.index("expandingChat.finishBottomPreviewChromeExpansion()"), expand.index("fragment.setInPreviewMode(false)"))
+        begin = java_block(CHAT, "public void beginBottomPreviewChromeExpansion()")
+        self.assertIn("updateBottomOverlay(false)", begin)
+        self.assertIn("setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)", begin)
+        self.assertNotIn("setInPreviewMode(false)", begin)
+        update = java_block(CHAT, "public void setBottomPreviewChromeProgress(")
+        self.assertIn("chatInputViewsContainer.setAlpha(bottomPreviewChromeProgress)", update)
+        self.assertIn("chatInputViewsContainer.setTranslationY(dp(32) * (1f - bottomPreviewChromeProgress))", update)
+        self.assertIn("checkUi_inputIslandHeight()", update)
+        self.assertIn("bottomPreviewInitialInputTarget : bottomPreviewInitialInputHeight", java_block(CHAT, "private float calculateInputIslandHeight("))
+        overlay = java_block(CHAT, "public void updateBottomOverlay(boolean animated)")
+        self.assertIn("if (inPreviewMode && !bottomPreviewChromeExpanding)", overlay)
+        self.assertIn("if (chatActivityEnterView.isEditingMessage() && !bottomPreviewChromeExpanding)", overlay)
+        self.assertNotIn("markDialogAsRead", overlay)
+        self.assertNotIn("setOpenedDialogId", overlay)
+        self.assertIn("if (bottomPreviewExpandAnimator != null) return true;", LAYOUT)
+        cancel = java_block(LAYOUT, "private void cancelBottomPreviewExpansion()")
+        self.assertLess(cancel.index("bottomPreviewExpandAnimator = null"), cancel.index("cancelled.cancel()"))
+        self.assertIn("expandingChat.cancelBottomPreviewChromeExpansion()", expand)
+        self.assertIn("cancelBottomPreviewExpansion()", java_block(LAYOUT, "protected void onDetachedFromWindow()"))
+        self.assertIn("cancelBottomPreviewChromeExpansion();", java_block(CHAT, "public void onFragmentDestroy()"))
+        header = (UI / "ActionBar/ActionBar.java").read_text()
+        self.assertIn("backButtonImageView.setAlpha(factor)", java_block(header, "public void setBottomPreviewChromeProgress("))
+        self.assertIn("menu.setAlpha(factor)", java_block(header, "public void setBottomPreviewChromeProgress("))
+        self.assertIn("(s + gapL) * previewChromeFactor()", java_block(header, "public float getTitlePlateVisibleLeft()"))
+        self.assertIn("float alpha = separateAlpha[i] * previewChromeFactor()", header)
+
+    @unittest.skipUnless(shutil.which("java"), "JDK required")
+    def test_real_native_chrome_progress_and_cancel_are_reversible(self):
+        methods = "\n".join(java_block(CHAT, signature) for signature in (
+            "public void beginBottomPreviewChromeExpansion()", "public void setBottomPreviewChromeProgress(",
+            "public void finishBottomPreviewChromeExpansion()", "public void cancelBottomPreviewChromeExpansion()",
+            "private int bottomPreviewAvatarRightMargin(",
+        ))
+        harness = """
+class PreviewChromeProbe {
+    static class Utilities {static float clamp01(float x){return Math.max(0, Math.min(1,x));}}
+    static int dp(float x){return Math.round(x);}
+    static float lerp(float a,float b,float t){return a+(b-a)*t;}
+    static class View {
+        static final int IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS=4, VISIBLE=0, GONE=8;
+        int access=2,visibility;float alpha=1,translationY;int layouts;
+        void setImportantForAccessibility(int a){access=a;} int getImportantForAccessibility(){return access;}
+        void setAlpha(float a){alpha=a;} void setTranslationY(float y){translationY=y;}
+        void setVisibility(int v){visibility=v;} void requestLayout(){layouts++;}
+    }
+    static class ViewGroup {static class MarginLayoutParams{int leftMargin=0,rightMargin=9;}}
+    static class Avatar extends View {ViewGroup.MarginLayoutParams lp=new ViewGroup.MarginLayoutParams();Object getLayoutParams(){return lp;}}
+    static class BackDrawable{BackDrawable(boolean arg){}}
+    static class ActionBar extends View {
+        float reveal=-1;View menu=new View();Object back;
+        void setBottomPreviewChromeProgress(float f){reveal=f;}
+        void setBackButtonDrawable(Object d){back=d;}
+        View createMenu(){return menu;}
+    }
+    static class Controller {int calls;void setViewVisible(int a,boolean b,boolean c){assert !b&&!c;calls++;}}
+    static final int MESSAGE_INPUT_CONTAINER=1,BOTTOM_OVERLAY_CHAT_CONTAINER=2,BOTTOM_OVERLAY_TEXT_CONTAINER=3,
+        MESSAGE_SEARCH_CONTAINER=4,MESSAGE_ACTION_CONTAINER=5;
+    Controller bottomViewsVisibilityController=new Controller();
+    boolean preview=true,bottomPreviewChromeExpanding;
+    float bottomPreviewChromeProgress,inputIslandHeightCurrent=5,inputIslandHeightTarget=7;
+    float bottomPreviewInitialInputHeight,bottomPreviewInitialInputTarget;
+    int bottomPreviewInitialAvatarLeft,bottomPreviewInitialAvatarRight,bottomPreviewHeaderAccessibility,bottomPreviewInputAccessibility;
+    ActionBar actionBar=new ActionBar(); Avatar avatarContainer=new Avatar();
+    View chatInputViewsContainer=new View(),headerItem=new View(),attachItem=new View();
+    int prepared,hidden,paddings;
+    boolean isBottomAvatarPreview(){return preview;} boolean isInPreviewMode(){return preview;}
+    void checkUi_inputIslandHeight(){paddings++;}
+    void updateBottomOverlay(boolean animated){assert !animated;if(bottomPreviewChromeExpanding)prepared++;else hidden++;}
+    // METHODS
+    static void near(float a,float b){if(Math.abs(a-b)>.001f)throw new AssertionError(a+" != "+b);}
+    public static void main(String[] args){
+        var p=new PreviewChromeProbe();p.beginBottomPreviewChromeExpansion();
+        assert p.preview && p.bottomPreviewChromeExpanding && p.prepared==1;
+        assert p.actionBar.access==4 && p.chatInputViewsContainer.access==4 && p.actionBar.back!=null;
+        near(p.chatInputViewsContainer.alpha,0);near(p.chatInputViewsContainer.translationY,32);
+        p.beginBottomPreviewChromeExpansion();assert p.prepared==1;
+        for(int i=0;i<=100;i++){
+            float f=i/100f;p.setBottomPreviewChromeProgress(f);
+            assert p.preview;near(p.chatInputViewsContainer.alpha,f);
+            near(p.chatInputViewsContainer.translationY,32*(1-f));near(p.actionBar.reveal,f);
+            near(p.avatarContainer.lp.leftMargin,Math.round(52*f));
+            near(p.bottomPreviewAvatarRightMargin(0),Math.round(9*(1-f)));
+        }
+        p.preview=false;p.finishBottomPreviewChromeExpansion();
+        assert !p.bottomPreviewChromeExpanding && p.actionBar.access==2 && p.chatInputViewsContainer.access==2;
+        near(p.chatInputViewsContainer.alpha,1);near(p.chatInputViewsContainer.translationY,0);near(p.actionBar.reveal,-1);
+        p=new PreviewChromeProbe();p.beginBottomPreviewChromeExpansion();p.setBottomPreviewChromeProgress(.4f);
+        p.cancelBottomPreviewChromeExpansion();assert p.preview&&!p.bottomPreviewChromeExpanding;
+        assert p.actionBar.back==null&&p.actionBar.menu.visibility==8&&p.headerItem.alpha==0;
+        assert p.avatarContainer.lp.leftMargin==0&&p.avatarContainer.lp.rightMargin==9;
+        assert p.bottomViewsVisibilityController.calls==5&&p.hidden==1&&p.actionBar.access==2;
+        p.cancelBottomPreviewChromeExpansion();assert p.hidden==1;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "PreviewChromeProbe.java"
+            path.write_text(harness.replace("// METHODS", methods))
+            subprocess.run(["java", "-ea", str(path)], check=True)
 
     def test_reveal_does_not_cross_most_of_the_screen_in_first_three_frames(self):
         import re

@@ -21,7 +21,11 @@ public final class SupporterBadge {
         SUPPORTER_GOLD(Long.MIN_VALUE + 201, " · SupporterGold"),
         SUPPORTER_DIAMOND(Long.MIN_VALUE + 202, " · SupporterDiamond"),
         SUPPORTER_SILVER(Long.MIN_VALUE + 203, " · SupporterSilver"),
-        CLAUDE_ORANGE(Long.MIN_VALUE + 204, " · ClaudeOrange");
+        CLAUDE_ORANGE(Long.MIN_VALUE + 204, " · ClaudeOrange"),
+        END_CRYSTAL(Long.MIN_VALUE + 205, " · EndCrystal"),
+        TOTEM(Long.MIN_VALUE + 206, " · TotemOfUndying"),
+        SKIPPY(Long.MIN_VALUE + 207, " · Skippy"),
+        GOLDEN_APPLE(Long.MIN_VALUE + 208, " · GoldenApple");
 
         public final long displayId;
         private final String suffix;
@@ -29,6 +33,10 @@ public final class SupporterBadge {
         Kind(long displayId, String suffix) {
             this.displayId = displayId;
             this.suffix = suffix;
+        }
+
+        public boolean isModelCollectible() {
+            return this == END_CRYSTAL || this == TOTEM || this == SKIPPY || this == GOLDEN_APPLE;
         }
 
         public boolean isGuitar() {
@@ -46,7 +54,7 @@ public final class SupporterBadge {
     }
 
     private static final String PREFIX = "materialless Supporter #";
-    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver|ClaudeOrange))?$");
+    private static final Pattern CAPTION = Pattern.compile("^materialless Supporter #([0-9]{4,9}) · ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: · (NewYear2027|Orbit|GuitarYui|GuitarMio|GuitarAzusa|Pioneer|SupporterGold|SupporterDiamond|SupporterSilver|ClaudeOrange|EndCrystal|TotemOfUndying|Skippy|GoldenApple))?$");
     public final Kind kind;
     public final int number;
     public final LocalDate since;

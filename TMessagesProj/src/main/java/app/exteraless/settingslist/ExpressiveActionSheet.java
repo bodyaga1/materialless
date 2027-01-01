@@ -87,7 +87,7 @@ public final class ExpressiveActionSheet extends BottomSheet {
 
     private boolean adaptiveContentScrolling, overflowPriority, defaultNestedScrolling;
 
-    void prioritizeContentScrollingWhenOverflowing() {
+    public void prioritizeContentScrollingWhenOverflowing() {
         adaptiveContentScrolling = true;
         defaultNestedScrolling = scroll.isNestedScrollingEnabled();
     }

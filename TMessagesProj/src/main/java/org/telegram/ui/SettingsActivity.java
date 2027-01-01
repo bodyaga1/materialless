@@ -537,7 +537,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        if (!app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                || app.exteraless.features.BuiltInFeatures.headerPlateBlur()) {
+            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        }
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         // матовое стекло экрана (как подложка под шапкой чата): сильнее размывает карточку профиля под собой
         headerPlate = new app.exteraless.appearance.HeaderPlate(context,

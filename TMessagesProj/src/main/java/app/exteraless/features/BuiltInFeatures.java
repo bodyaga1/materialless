@@ -49,7 +49,6 @@ public final class BuiltInFeatures {
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";
     public static final String CHAT_HEADER_STACK_BLUR = "chat_header_stack_blur";
     public static final String SEPARATE_MEDIA_ACTIONS = "separate_media_actions";
-    public static final String GROUP_HEADER_BUTTONS = "group_header_buttons";
     public static final String HEADER_STYLE = "header_style";
 
     /** Independent from the old chat-header and backdrop switches. */
@@ -82,7 +81,25 @@ public final class BuiltInFeatures {
     public static boolean bottomSurface() { return redesignsEnabled() && bool(BOTTOM_SURFACE, true); }
 
     public static boolean headerPlateBlur() {
-        return redesignsEnabled() && bool(HEADER_PLATE_BLUR, true);
+        return redesignsEnabled() && (bool(HEADER_PLATE_BLUR, true) || chatHeaderStackBlur());
+    }
+
+    /** Reuse the two historical preference keys; no profile or backup migration is required. */
+    public static int headerBlurMode() {
+        if (chatHeaderStackBlur()) return 2;
+        return headerPlateBlur() ? 1 : 0;
+    }
+
+    public static void setHeaderSurfaceOptions(boolean surface, boolean chatPlate, int blurMode) {
+        if (blurMode < 0 || blurMode > 2) return;
+        prefs().edit().putBoolean(HEADER_SURFACE, surface).putBoolean(HEADER_PLATE, chatPlate)
+                .putBoolean(HEADER_PLATE_BLUR, blurMode != 0)
+                .putBoolean(CHAT_HEADER_STACK_BLUR, blurMode == 2).apply();
+    }
+
+    public static void setComposerSurfaceOptions(boolean bottom, boolean input, boolean blur) {
+        prefs().edit().putBoolean(BOTTOM_SURFACE, bottom).putBoolean(INPUT_PLATE, input)
+                .putBoolean(INPUT_PLATE_BLUR, blur).apply();
     }
 
     /** Independent chat-only blur; existing users inherit their current header blur preference until changed. */
@@ -94,8 +111,9 @@ public final class BuiltInFeatures {
         return redesignsEnabled() && bool(SEPARATE_MEDIA_ACTIONS, false);
     }
 
+    /** Group adjacent header actions by default whenever materialless redesigns are enabled. */
     public static boolean groupHeaderButtons() {
-        return redesignsEnabled() && bool(GROUP_HEADER_BUTTONS, false);
+        return redesignsEnabled();
     }
 
     /** Общая подложка под всей шапкой чата с блюром. */

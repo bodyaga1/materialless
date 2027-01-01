@@ -335,7 +335,7 @@ public class BaseFragmentSimpleGlass {
             bar.setTransparentHeaderSurface(true);
             bar.setDrawBlurBackdrop(false);
         }
-        header.setBackground(null);
+        if (!app.exteraless.features.BuiltInFeatures.headerSurface()) header.setBackground(null);
         View continuation = new View(root.getContext());
         Drawable backdrop = createHeaderContinuation(continuation, dp(24));
         if (backdrop == null) return;

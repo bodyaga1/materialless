@@ -187,6 +187,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     private boolean animating;
     private boolean liquidHeader;
     private float liquidAnimationSeconds;
+    private final LiquidMenuGeometry.Motion liquidMotion = new LiquidMenuGeometry.Motion();
     private final float[] liquidBounds = new float[LiquidMenuGeometry.OUTLINE_VALUES], liquidRadii = new float[8];
     private View replacedVisual;
     private float replacedVisualAlpha;
@@ -362,6 +363,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         opened = false;
         menuPlaced = false;
         menuW = menuH = wobble = 0;
+        if (liquidHeader && content != null) content.resetHeaderCascade();
         liquidHeader = false;
         clearFocus();
         setVisibility(GONE);
@@ -517,12 +519,18 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         if (liquidHeader) {
             if (!MaterialMotion.enabled()) {
                 menuW = menuH = opened ? 1f : 0f;
+                content.resetHeaderCascade();
                 setAnimating(false);
                 invalidate();
                 return;
             }
-            liquidAnimationSeconds = Math.max(.001f, MaterialMotion.duration(opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS) / 1000f
-                    * (opened ? 1f - animFrom : animFrom));
+            if (opened) {
+                liquidMotion.beginOpen();
+                content.updateHeaderCascade(liquidMotion);
+            } else {
+                liquidMotion.beginClose();
+            }
+            liquidAnimationSeconds = Math.max(.001f, MaterialMotion.duration(opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS) / 1000f);
         }
         lastMenuH = menuH;
         lastStepTime = 0;
@@ -577,14 +585,17 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         final float t = animationTime();
         final float f = animFrom;
         if (liquidHeader) {
-            // One clock: the old width/height springs could reverse at
-            // different positions and physically squash the menu text.
             float u = Utilities.clamp01(t / liquidAnimationSeconds);
-            menuW = menuH = lerp(f, opened ? 1f : 0f, u);
+            liquidMotion.sample(u * (opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS));
+            menuW = liquidMotion.width;
+            menuH = liquidMotion.height;
+            if (opened) content.updateHeaderCascade(liquidMotion);
             wobble = menuHVel = 0f;
             if (u >= 1f) {
-                if (opened) setAnimating(false);
-                else post(() -> {
+                if (opened) {
+                    content.resetHeaderCascade();
+                    setAnimating(false);
+                } else post(() -> {
                     if (!opened && animating) finish();
                 });
             }
@@ -791,9 +802,9 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         computeContentRect(endRect);
 
         final float pw = menuW, ph = menuH, m = Utilities.clamp01(Math.max(pw, ph));
-        if (liquidHeader && m < 1f && !startRect.isEmpty() && !endRect.isEmpty()
+        if (liquidHeader && animating && !startRect.isEmpty() && !endRect.isEmpty()
                 && (content.getSwipeBack() == null || content.getSwipeBack().transitionProgress == 0f)) {
-            drawLiquidHeader(canvas, m);
+            drawLiquidHeader(canvas);
             if (animating) invalidate();
             return;
         }
@@ -957,14 +968,14 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
         return liquidHeader;
     }
 
-    private void drawLiquidHeader(Canvas canvas, float progress) {
-        float reveal = LiquidMenuGeometry.smooth(progress);
+    private void drawLiquidHeader(Canvas canvas) {
+        float reveal = liquidMotion.backgroundAlpha();
         dimPaint.setAlpha((int) ((bar.getMenuDimAlpha() >= 0 ? bar.getMenuDimAlpha() : 0x1A) * reveal));
         canvas.drawRect(0, 0, getWidth(), getHeight(), dimPaint);
-        ActionBarPopupWindow.traceLiquidOutline(clipPath, liquidBounds, liquidRadii, progress, startRect, endRect);
+        ActionBarPopupWindow.traceLiquidOutline(clipPath, liquidBounds, liquidRadii, liquidMotion, startRect, endRect);
         int color = startFromPill ? bar.getButtonsGlassBackgroundColor() : 0;
         if (Color.alpha(color) == 0) color = ChatHeaderUiHelper.getHeaderButtonFillColor(bar.getMenuResourcesProvider());
-        float surface = LiquidMenuGeometry.surface(progress);
+        float surface = 1f - reveal;
         int destination = ActionBarPopupWindow.liquidMenuColor(content, bar.getMenuResourcesProvider());
         fallbackPaint.setColor(ColorUtils.blendARGB(color, destination, reveal));
         fallbackPaint.setAlpha(Math.round(Color.alpha(fallbackPaint.getColor()) * surface));
@@ -996,7 +1007,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             }
         }
         View icon = menuAnchorVisual();
-        float ia = LiquidMenuGeometry.icon(progress);
+        float ia = 1f - reveal;
         if (icon != null && ia > .004f) {
             computeViewRect(icon, tmpRect);
             saveFaded(canvas, tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom, ia);
@@ -1004,10 +1015,14 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             icon.draw(canvas);
             canvas.restore();
         }
-        float rows = LiquidMenuGeometry.rows(progress);
+        float rows = liquidMotion.contentAlpha();
         if (rows > .004f) {
-            // The final-sized rows stay rigid; never scale or shear text.
-            saveFaded(canvas, endRect.left, endRect.top, endRect.right, endRect.bottom, rows);
+            saveFaded(canvas, liquidBounds[0], liquidBounds[1], liquidBounds[2], liquidBounds[3], rows);
+            // The upstream content follows the width, uniformly about the overflow corner.
+            // At identity, native touch coordinates and row positions coincide again.
+            float scale = liquidMotion.contentScale();
+            if (liquidMotion.opening && scale >= .98f) scale = 1f;
+            canvas.scale(scale, scale, startRect.centerX() <= endRect.centerX() ? endRect.left : endRect.right, endRect.top);
             super.dispatchDraw(canvas);
             canvas.restore();
         }
@@ -1085,7 +1100,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             // a quick second tap on the button (a double tap) closes the menu instead of choosing the item under it
             final boolean repeatedTap = SystemClock.uptimeMillis() - openedAt < 300 && startRect.contains(ev.getX(), ev.getY());
             boolean outside = !endRect.contains(ev.getX(), ev.getY());
-            boolean hidden = liquidHeader && menuW < 1f && !LiquidMenuGeometry.contains(liquidBounds, ev.getX(), ev.getY());
+            boolean hidden = liquidHeader && animating && !LiquidMenuGeometry.contains(liquidBounds, ev.getX(), ev.getY());
             trackingOutside = repeatedTap || outside || hidden;
             if (trackingOutside) {
                 close(true);
@@ -1093,7 +1108,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             }
             // A press on the growing surface before there are visible rows
             // is consumed, not delivered to its final-sized invisible child.
-            if (liquidHeader && LiquidMenuGeometry.rows(menuW) < .15f) {
+            if (liquidHeader && animating && (liquidMotion.contentAlpha() < .15f || liquidMotion.contentScale() < .98f)) {
                 trackingOutside = true;
                 return true;
             }
@@ -1106,9 +1121,9 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     }
 
     boolean acceptsGestureAt(float screenX, float screenY) {
-        if (!liquidHeader || menuW >= 1f) return true;
+        if (!liquidHeader || !animating) return true;
         getLocationOnScreen(windowLocation);
-        return LiquidMenuGeometry.rows(menuW) >= .15f
+        return liquidMotion.opening && liquidMotion.contentAlpha() >= .15f && liquidMotion.contentScale() >= .98f
                 && LiquidMenuGeometry.contains(liquidBounds, screenX - windowLocation[0], screenY - windowLocation[1]);
     }
 

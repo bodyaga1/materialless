@@ -63,7 +63,8 @@ def test_dialogs_share_chat_speech_controls_without_joining_other_rows(tmp_path)
 def test_overflow_plate_does_not_depend_on_stale_menu_width(tmp_path):
     bar = (ROOT / "ActionBar/ActionBar.java").read_text()
     menu = (ROOT / "ActionBar/ActionBarMenu.java").read_text()
-    assert "float alpha = separateAlpha[i];" in bar
+    assert "float alpha = separateAlpha[i] * previewChromeFactor();" in bar
+    assert "bottomPreviewChromeProgress < 0f ? 1f : bottomPreviewChromeProgress" in java_block(bar, "private float previewChromeFactor()")
     assert "float alpha = item.getAlpha() * fadeT;" in bar
     assert "openMenuOverlay.takesAnchorSurface() ? 0f : item.getAlpha()" in bar
     if not shutil.which("java"):

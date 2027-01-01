@@ -148,20 +148,21 @@ def test_discrete_morph_rebases_repeat_seeks_but_direct_drag_is_immediate(tmp_pa
     methods = "\n".join(java_block(WAVE, signature) for signature in (
         "public void useMaterialWave()", "private static float clampProgress(",
         "public void animateNextSeek()", "public void cancelNextSeekAnimation()",
-        "private void clearSeekAnimation()", "public void resetProgress(",
+        "private void clearSeekAnimation()", "public void resetProgress(", "public void bindMessageProgress(",
         "private boolean canAnimateSeek()", "private void beginSeek(", "private float renderedProgress(",
         "public void setProgress(", "public float getProgress()", "public boolean isDragging()",
         "private float left()", "private float right()", "private float progressAt(",
-        "public boolean onTouchEvent(", "void cancelDrag()",
-    )).replace("super.onTouchEvent(event)", "false")
+        "public boolean onTouchEvent(", "void cancelDrag()", "public void setFrozen(",
+        "public void setPlaying(", "public void setEnabled(",
+    )).replace("super.onTouchEvent(event)", "false").replace("@Override ", "").replace("super.setEnabled(enabled)", "enabledState=enabled")
     run_java(tmp_path, "VoiceSeekMotionProbe", r'''
 public class VoiceSeekMotionProbe {
     static final float TAU=(float)(Math.PI*2);
-    static final long SEEK_DURATION_MS=180;
-    float maxAmplitude,wavelengthDp,phaseSpeed,progress,dragProgress,seekFrom,tapFrom,downX;
+    static final long SEEK_DURATION_MS=180,MESSAGE_TRANSITION_MS=260;
+    float maxAmplitude,wavelengthDp,phaseSpeed,progress,dragProgress,seekFrom,tapFrom,downX,lastRenderedProgress;
     int touchSlop=5;
-    boolean materialWave,frozen,animateNextSeek,seekAnimating,tapPending,dragging;
-    long seekStart;
+    boolean materialWave,frozen,animateNextSeek,seekAnimating,tapPending,dragging,playing,messageTransition,hasRenderedProgress,pendingMessageTarget,enabledState=true;
+    long seekStart,lastFrame;
     static class SystemClock {static long now=1000;static long elapsedRealtime(){return now;}}
     static class app {static class exteraless {static class appearance {static class MaterialMotion {
         static boolean on=true;static boolean enabled(){return on;}
@@ -169,7 +170,7 @@ public class VoiceSeekMotionProbe {
     static int dp(float v){return Math.round(v);}
     int getWidth(){return 206;}
     void invalidate(){}
-    boolean isEnabled(){return true;}
+    boolean isEnabled(){return enabledState;}
     static class Parent {void requestDisallowInterceptTouchEvent(boolean b){}}
     Parent getParent(){return null;}
     static class HapticFeedbackConstants {static final int KEYBOARD_TAP=0;}
@@ -190,6 +191,10 @@ public class VoiceSeekMotionProbe {
     static void same(float a,float b){if(Math.abs(a-b)>.0001f)throw new AssertionError(a+" != "+b);}
     static void check(boolean x){if(!x)throw new AssertionError();}
     float frame(long t){SystemClock.now=t;return renderedProgress(t);}
+    float drawn(long t){
+        float p=frame(t);if(!frozen){hasRenderedProgress=true;lastRenderedProgress=p;}
+        return p;
+    }
     void touch(int action,float progress){onTouchEvent(new MotionEvent(action,3+progress*200));}
     public static void main(String[] args){
         VoiceSeekMotionProbe p=new VoiceSeekMotionProbe();p.useMaterialWave();
@@ -217,6 +222,53 @@ public class VoiceSeekMotionProbe {
         app.exteraless.appearance.MaterialMotion.on=true;
         p.touch(MotionEvent.ACTION_DOWN,.8f);same(p.frame(1470),.8f);
         p.touch(MotionEvent.ACTION_UP,.8f);same(p.getProgress(),.8f);
+
+        // Message switch starts from the actual last displayed fraction, even if an old
+        // reset event has already synchronously overwritten the authoritative target.
+        p=new VoiceSeekMotionProbe();p.useMaterialWave();
+        p.bindMessageProgress(.42f);same(p.drawn(2000),.42f);
+        p.setProgress(0f);same(p.getProgress(),0f);same(p.frame(2000),.42f);
+        p.bindMessageProgress(.83f);same(p.getProgress(),.83f);same(p.frame(2000),.42f);
+        float visible=p.drawn(2065);check(visible>.42f&&visible<.83f);
+        // Rapid skip occurs between draw frames; exact visible coordinate wins, not an extrapolation.
+        SystemClock.now=2095;
+        p.bindMessageProgress(.1f);same(p.frame(2095),visible);
+        check(p.drawn(2200)<visible);
+        p.setProgress(.105f);same(p.getProgress(),.105f);
+        same(p.drawn(2355),.105f);check(!p.seekAnimating);
+
+        p.bindMessageProgress(0f);float beforeResume=p.drawn(2420);
+        // A saved resume position may become known after binding and after a few frames.
+        p.setProgress(.72f);same(p.frame(2420),beforeResume);same(p.getProgress(),.72f);
+        p.setPlaying(true);p.setPlaying(false);same(p.drawn(2680),.72f);
+        p.setPlaying(true);same(p.drawn(2690),.72f);
+
+        // When the transfer plate hides the disabled wave, do not erase the old drawn fraction.
+        p.bindMessageProgress(.2f);p.setEnabled(false);check(p.seekAnimating&&p.hasRenderedProgress);
+        SystemClock.now=3100;p.setEnabled(true);
+        same(p.frame(3100),.72f);same(p.getProgress(),.2f);
+        float sinceDownload=p.drawn(3150);p.setProgress(.75f);
+        same(p.frame(3150),sinceDownload);same(p.drawn(3410),.75f);
+
+        // A track switch revokes the old gesture without committing an old seek on release.
+        p.touch(MotionEvent.ACTION_DOWN,.45f);p.touch(MotionEvent.ACTION_MOVE,.5f);
+        same(p.drawn(3420),.5f);int ends=p.delegate.ends;
+        p.bindMessageProgress(.25f);check(!p.dragging&&!p.delegate.committed&&p.delegate.ends==ends+1);
+        p.touch(MotionEvent.ACTION_UP,.95f);check(p.delegate.ends==ends+1);
+        same(p.frame(3420),.5f);same(p.drawn(3680),.25f);
+
+        // Both initial positions zero: the first actual resume update still morphs instead of jumping.
+        p=new VoiceSeekMotionProbe();p.useMaterialWave();p.bindMessageProgress(0);same(p.drawn(4000),0);
+        p.bindMessageProgress(0);check(!p.seekAnimating&&p.pendingMessageTarget);
+        SystemClock.now=4320;p.setProgress(.65f);same(p.frame(4320),0);
+        same(p.drawn(4580),.65f);
+        app.exteraless.appearance.MaterialMotion.on=false;
+        p.bindMessageProgress(.1f);same(p.drawn(4590),.1f);check(!p.seekAnimating);
+        app.exteraless.appearance.MaterialMotion.on=true;
+        p.bindMessageProgress(.9f);check(p.seekAnimating);
+        p.setFrozen(true);check(!p.seekAnimating&&!p.hasRenderedProgress);
+        p.bindMessageProgress(.3f);same(p.frame(5000),.3f);
+        p.setFrozen(false);same(p.drawn(5010),.3f);
     }
 }
 ''')
@@ -231,5 +283,12 @@ def test_player_entry_wires_only_voice_motion_and_account_safe_controls():
     assert "voiceTransport.prev.setEnabled(playButton.isEnabled())" in playing
     assert "voiceTransport.next.setEnabled(playButton.isEnabled())" in playing
     update = java_block(PLAYER, "private void updateTitle(boolean shutdown)")
-    assert "voiceSeekBar.resetProgress(messageObject.audioProgress)" in update
+    assert "voiceSeekBar.bindMessageProgress(messageObject.audioProgress)" in update
+    assert update.index("voiceSeekBar.bindMessageProgress(") < update.index("lastMessageObject = messageObject;")
+    assert "voiceSeekBar.setEnabled(false)" not in update
+    progress = java_block(PLAYER, "private void updateProgress(MessageObject messageObject, boolean animated)")
+    assert "messageObject != lastMessageObject" in progress and "messageObject != MediaController.getInstance().getPlayingMessageObject()" in progress
+    notify = java_block(PLAYER, "public void didReceivedNotification(")
+    assert "(Integer) args[0] != messageObject.getId()" in notify
+    assert "lastRenderedProgress = p;" in java_block(WAVE, "protected void onDraw(")
     assert "seekAnimating || amplitude > 0f" in java_block(WAVE, "protected void onDraw(")

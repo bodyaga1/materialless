@@ -109,6 +109,27 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     // отдельные круглые подложки под каждую кнопку меню (стиль ChatHeaderUiHelper.isSeparateButtonsStyle)
     private boolean separateGlassButtons;
+    // -1 outside the dedicated live-chat preview expansion. Keep native controls
+    // measured and blend their occupied header space with the same route progress.
+    private float bottomPreviewChromeProgress = -1f;
+
+    public float getBottomPreviewChromeProgress() {
+        return bottomPreviewChromeProgress;
+    }
+
+    private float previewChromeFactor() {
+        return bottomPreviewChromeProgress < 0f ? 1f : bottomPreviewChromeProgress;
+    }
+
+    public void setBottomPreviewChromeProgress(float progress) {
+        bottomPreviewChromeProgress = progress;
+        final float factor = previewChromeFactor();
+        if (backButtonImageView != null) backButtonImageView.setAlpha(factor);
+        if (menu != null) menu.setAlpha(factor);
+        requestLayout();
+        invalidate();
+    }
+
     private boolean symmetricTitlePill;
     private boolean fitTitleToWidth;
     private boolean reserveTitleMenuSlot;
@@ -328,7 +349,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 lp.leftMargin = (int) getTitlePlateVisibleLeft();
                 // The container occupies the title plus avatar slot, not the
                 // back button. A real extra action, if present, keeps its slot.
-                final int menuWidth = menuHasVisibleItems() && menu != null ? menu.getMeasuredWidth() : 0;
+                final int menuWidth = menuHasVisibleItems() && menu != null ? Math.round(menu.getMeasuredWidth() * previewChromeFactor()) : 0;
                 lp.rightMargin = app.exteraless.appearance.ChatHeaderUiHelper.getCenteredChatRightMargin(menuWidth);
                 avatar.setTranslationX(0);
             }
@@ -351,6 +372,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 // левый край первого круга: край меню + отступ кнопки 2dp + 1dp зазор круга внутри кнопки
                 final int firstCircleLeft = Math.round(width + menu.getTranslationX() - menuW) + dp(3);
                 visibleRight = Math.min(visibleRight, firstCircleLeft - gapR);
+            }
+            if (bottomPreviewChromeProgress >= 0f) {
+                visibleRight = Math.round(lerp(width - edge, visibleRight, previewChromeFactor()));
             }
             final int shift = (hasBack ? edge + s + gapL - p : edge - p) - (hasBack ? s + p : 0);
             lp.rightMargin = Math.max(0, width - visibleRight + shift);
@@ -375,7 +399,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int firstCircleLeft = Math.round(width + menu.getTranslationX() - menuW) + dp(3);
                 visibleRight = Math.min(visibleRight, firstCircleLeft - gapR);
             }
-            final int stretchedLeft = hasBack ? edge + s + gapL - p : edge - p;
+            if (bottomPreviewChromeProgress >= 0f) {
+                visibleRight = Math.round(lerp(width - edge, visibleRight, previewChromeFactor()));
+            }
+            final int stretchedLeft = edge - p + (hasBack ? Math.round((s + gapL) * previewChromeFactor()) : 0);
             final int containerLeft = stretchedLeft - chatAvatarContainer.getLeftPadding() + p + Math.round(glassAvatarGap);
             final int allowed = Math.max(dp(60), visibleRight - dp(12) - containerLeft);
             lp.rightMargin = Math.max(0, width - lp.leftMargin - allowed);
@@ -399,7 +426,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final int edge = app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin();
         final int gapL = app.exteraless.appearance.ChatHeaderUiHelper.getLeftGap();
         final boolean hasBack = backButtonImageView != null && backButtonImageView.getVisibility() == View.VISIBLE;
-        return hasBack ? edge + s + gapL : edge;
+        return edge + (hasBack ? (s + gapL) * previewChromeFactor() : 0f);
     }
 
     /**
@@ -453,7 +480,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 right = Math.min(right, cx - menuPillRadius(item.getWidth()) - gapR);
             }
         }
-        return right;
+        return bottomPreviewChromeProgress >= 0f ? lerp(getWidth() - edge, right, previewChromeFactor()) : right;
     }
 
     public void setReserveTitleMenuSlot(boolean reserve) {
@@ -772,6 +799,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
         backButtonImageView.setVisibility(drawable == null ? GONE : VISIBLE);
         backButtonImageView.setImageDrawable(backButtonDrawable = drawable);
+        if (bottomPreviewChromeProgress >= 0f) backButtonImageView.setAlpha(previewChromeFactor());
         if (drawable instanceof BackDrawable) {
             BackDrawable backDrawable = (BackDrawable) drawable;
             backDrawable.useHeaderIcon(getContext());
@@ -3343,9 +3371,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         // плашка ровно по ширине поля ввода: оно зеркально по краям (отступ + круг + зазор);
         // если справа больше кнопок и они заходят на поле, плашка укорачивается до них
         final int fieldRightVisible = getWidth() - edgeMargin - (menuHasVisibleItems() || reserveTitleMenuSlot ? s + gapLeft : 0);
-        final int stretchedRight = Math.min(fieldRightVisible, separateCount > 0 ? separateMinLeft + p - gapRight : fieldRightVisible) + p;
+        final int idleStretchedRight = Math.min(fieldRightVisible, separateCount > 0 ? separateMinLeft + p - gapRight : fieldRightVisible) + p;
+        final int stretchedRight = bottomPreviewChromeProgress >= 0f
+                ? Math.round(lerp(getWidth() - edgeMargin + p, idleStretchedRight, previewChromeFactor())) : idleStretchedRight;
         // видимый левый край плашки = правый край круга «назад» + gapLeft (-p на тень)
-        final int stretchedLeft = edgeMargin - p + (hasBackButton ? s + gapLeft : additionalTextLeft);
+        final int stretchedLeft = edgeMargin - p + (hasBackButton ? Math.round((s + gapLeft) * previewChromeFactor()) : additionalTextLeft);
 
         if (!suppressIdlePills && separateStyle && dialogsTitlePill && titleTextView[0] != null
                 && titlesContainer != null && (titlesContainer.getVisibility() == VISIBLE || searchFactor > 0f)) {
@@ -3450,9 +3480,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             glassDrawableBack.setBounds(separateStyle || selecting ? edgeMargin - p : 0, t, (separateStyle || selecting ? edgeMargin - p : 0) + s + p * 2, b);
             if (!hideGlassPills && !suppressIdlePills) {
                 if (separateStyle || selecting) {
-                    drawSolidShape(canvas, edgeMargin - p, t, edgeMargin - p + s + p * 2, b, p, 1f);
+                    drawSolidShape(canvas, edgeMargin - p, t, edgeMargin - p + s + p * 2, b, p, previewChromeFactor());
                 } else {
+                    if (bottomPreviewChromeProgress >= 0f) glassDrawableBack.setAlpha(Math.round(255 * previewChromeFactor()));
                     glassDrawableBack.draw(canvas);
+                    if (bottomPreviewChromeProgress >= 0f) glassDrawableBack.setAlpha(255);
                 }
             }
         }
@@ -3464,7 +3496,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int radius = separateRadius[i];
                 // Each measured action owns its surface. The shared menu-width
                 // animator can be zero after a popup temporarily hides its only anchor.
-                float alpha = separateAlpha[i];
+                float alpha = separateAlpha[i] * previewChromeFactor();
                 if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
                 else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius, cx + radius, (t + b) / 2 + radius, 0, alpha);
             }
@@ -3529,7 +3561,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
             glassDrawableMenu.setBounds(menuLeft, menuTop, menuRight, menuBottom);
-            glassDrawableMenu.setAlpha(hasForcedMenuWidth ? 255 : (int) (255 * animatorHasMenuItems.getFloatValue()));
+            glassDrawableMenu.setAlpha(Math.round((hasForcedMenuWidth ? 255 : 255 * animatorHasMenuItems.getFloatValue()) * previewChromeFactor()));
             glassDrawableMenu.draw(canvas);
         }
 

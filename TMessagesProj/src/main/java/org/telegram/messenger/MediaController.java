@@ -1185,9 +1185,10 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
     private boolean voiceMessagesPlaylistUnread;
     private ArrayList<MessageObject> voiceMessagesPlaylist;
     private SparseArray<MessageObject> voiceMessagesPlaylistMap;
-    // Native autoplay consumes the front of its queue. Keep a separate bounded-to-loaded-
-    // history list for explicit Previous / Next, so played notes remain reachable.
+    // Native autoplay consumes its queue. Keep loaded voice notes as an offline fallback
+    // while explicit Previous / Next uses dialog-scoped adjacent history searches.
     private final ArrayList<MessageObject> voiceNavigation = new ArrayList<>();
+    private VoiceHistoryNavigation voiceHistory;
 
 
     public boolean isSilent = false;
@@ -1723,7 +1724,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     synchronized (sync) {
                         hidden = videoPlayer == null && ApplicationLoader.mainInterfacePaused && ApplicationLoader.externalInterfacePaused;
                         AndroidUtilities.runOnUIThread(() -> {
-                            if ((audioPlayer != null || videoPlayer != null) && !isPaused) {
+                            if (timer == progressTimer && currentPlayingMessageObject == playingMessageObject
+                                    && (audioPlayer != null || videoPlayer != null) && !isPaused) {
                                 try {
                                     long duration;
                                     long progress;
@@ -1811,6 +1813,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         voiceMessagesPlaylist = null;
         voiceMessagesPlaylistMap = null;
         voiceNavigation.clear();
+        closeVoiceHistory();
         clearPlaylist();
         cancelVideoConvert(null);
     }
@@ -1979,6 +1982,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             }
             long channelId = (Long) args[1];
             ArrayList<Integer> markAsDeletedMessages = (ArrayList<Integer>) args[0];
+            if (voiceHistory != null && voiceHistory.anchor.currentAccount == account) closeVoiceHistory();
             voiceNavigation.removeIf(voice -> voice.currentAccount == account
                     && voice.messageOwner.peer_id != null && voice.messageOwner.peer_id.channel_id == channelId
                     && markAsDeletedMessages.contains(voice.getId()));
@@ -2005,6 +2009,8 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         } else if (id == NotificationCenter.removeAllMessagesFromDialog) {
             long did = (Long) args[0];
             boolean overwrite = (Boolean) args[1];
+            if (voiceHistory != null && voiceHistory.anchor.currentAccount == account
+                    && voiceHistory.anchor.getDialogId() == did) closeVoiceHistory();
             voiceNavigation.removeIf(voice -> voice.currentAccount == account && voice.getDialogId() == did);
             if (!overwrite && playingMessageObject != null && playingMessageObject.getDialogId() == did) {
                 cleanupPlayer(false, true);
@@ -2057,6 +2063,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     && playingMessageObject.getDialogId() == (Long) args[0]
                     && !voiceNavigation.isEmpty()) {
                 ArrayList<MessageObject> incoming = (ArrayList<MessageObject>) args[1];
+                if (voiceHistory != null) closeVoiceHistory();
                 for (MessageObject message : incoming) addVoiceNavigation(playingMessageObject, message);
                 sortVoiceNavigation();
             }
@@ -2671,6 +2678,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 NotificationCenter.getInstance(lastFile.currentAccount).postNotificationName(NotificationCenter.messagePlayingProgressDidChanged, playingMessageObject.getId(), 0);
             }
             playingMessageObject = null;
+            closeVoiceHistory();
             downloadingCurrentMessage = false;
             if (notify) {
                 NotificationsController.audioManager.abandonAudioFocus(this);
@@ -3458,27 +3466,34 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                 && first.getDialogId() == second.getDialogId() && first.getTopicId() == second.getTopicId();
     }
 
-    private static boolean voiceNavigationAllowed(MessageObject current, MessageObject candidate) {
+    static boolean voiceNavigationAllowed(MessageObject current, MessageObject candidate) {
         return sameVoiceScope(current, candidate) && candidate.isVoice() && !candidate.isVoiceOnce()
-                && !candidate.isAyuDeleted() && candidate.getId() != 0 && candidate.getDocument() != null;
+                && !candidate.isAyuDeleted() && !candidate.scheduled && !candidate.isRoundVideo()
+                && candidate.getId() != 0 && candidate.getDocument() != null;
     }
 
     private void addVoiceNavigation(MessageObject current, MessageObject candidate) {
         if (!voiceNavigationAllowed(current, candidate)) return;
-        for (MessageObject existing : voiceNavigation) {
-            if (existing.getId() == candidate.getId()) return;
+        for (int i = 0; i < voiceNavigation.size(); i++) {
+            MessageObject existing = voiceNavigation.get(i);
+            if (existing.getId() == candidate.getId() && sameVoiceScope(existing, candidate)) {
+                if (!voiceNavigationAllowed(current, existing)) voiceNavigation.set(i, candidate);
+                return;
+            }
         }
         voiceNavigation.add(candidate);
     }
 
+    static int compareVoiceNavigation(MessageObject first, MessageObject second) {
+        int byDate = Integer.compare(first.messageOwner.date, second.messageOwner.date);
+        if (byDate != 0) return byDate;
+        // Encrypted message ids decrease as newer messages arrive.
+        return DialogObject.isEncryptedDialog(first.getDialogId())
+                ? Integer.compare(second.getId(), first.getId()) : Integer.compare(first.getId(), second.getId());
+    }
+
     private void sortVoiceNavigation() {
-        voiceNavigation.sort((first, second) -> {
-            int byDate = Integer.compare(first.messageOwner.date, second.messageOwner.date);
-            if (byDate != 0) return byDate;
-            // Encrypted message ids decrease as newer messages arrive.
-            return DialogObject.isEncryptedDialog(first.getDialogId())
-                    ? Integer.compare(second.getId(), first.getId()) : Integer.compare(first.getId(), second.getId());
-        });
+        voiceNavigation.sort(MediaController::compareVoiceNavigation);
     }
 
     private int voiceNavigationIndex(MessageObject current) {
@@ -3490,7 +3505,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return -1;
     }
 
-    private MessageObject voiceNavigationTarget(MessageObject expected, int direction) {
+    MessageObject voiceNavigationTarget(MessageObject expected, int direction) {
         if (expected != playingMessageObject || direction != -1 && direction != 1) return null;
         int index = voiceNavigationIndex(expected);
         if (index < 0) return null;
@@ -3501,15 +3516,54 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         return null;
     }
 
+    public void prepareVoiceHistory(MessageObject expected, Runnable changed) {
+        if (expected != playingMessageObject || !voiceNavigationAllowed(expected, expected)) {
+            closeVoiceHistory();
+            return;
+        }
+        if (voiceHistory != null && voiceHistory.anchor == expected) return;
+        closeVoiceHistory();
+        addVoiceNavigation(expected, expected);
+        sortVoiceNavigation();
+        voiceHistory = new VoiceHistoryNavigation(this, expected, changed);
+        voiceHistory.start();
+    }
+
+    public void closeVoiceHistory() {
+        if (voiceHistory == null) return;
+        voiceHistory.close();
+        voiceHistory = null;
+    }
+
     public boolean canSkipVoice(MessageObject expected, int direction) {
+        if (expected != playingMessageObject || direction != -1 && direction != 1) return false;
+        if (voiceHistory != null && voiceHistory.anchor == expected) return voiceHistory.canSkip(direction);
         return voiceNavigationTarget(expected, direction) != null;
     }
 
     public boolean skipVoice(MessageObject expected, int direction) {
-        MessageObject target = voiceNavigationTarget(expected, direction);
-        if (target == null) return false;
-        // Explicit selection builds a voice-only native autoplay tail, never the
-        // music playlist, without consuming the manual history on going backward.
+        if (expected != playingMessageObject || direction != -1 && direction != 1) return false;
+        if (voiceHistory != null && voiceHistory.anchor == expected) return voiceHistory.skip(direction);
+        return playVoiceNavigationTarget(expected, voiceNavigationTarget(expected, direction));
+    }
+
+    MessageObject canonicalVoiceNavigationTarget(MessageObject expected, MessageObject validated) {
+        if (!voiceNavigationAllowed(expected, validated)) return null;
+        for (MessageObject local : voiceNavigation) {
+            if (local.getId() == validated.getId() && voiceNavigationAllowed(expected, local)) return local;
+        }
+        return validated;
+    }
+
+    boolean playVoiceNavigationTarget(MessageObject expected, MessageObject target) {
+        if (expected != playingMessageObject || !voiceNavigationAllowed(expected, target)) return false;
+        target = canonicalVoiceNavigationTarget(expected, target);
+        final boolean paused = isPaused;
+        closeVoiceHistory();
+        addVoiceNavigation(expected, target);
+        sortVoiceNavigation();
+        // Keep native autoplay separate from explicit history navigation and
+        // never populate it with messages from another account/chat/topic.
         ArrayList<MessageObject> tail = new ArrayList<>();
         int index = voiceNavigationIndex(target);
         for (int i = index; i < voiceNavigation.size(); i++) {
@@ -3517,8 +3571,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
             if (voiceNavigationAllowed(target, message)) tail.add(message);
         }
         replaceNativeVoicePlaylist(tail, false);
-        target.resetPlayingProgress();
-        return playMessage(target, false, isPaused);
+        return playMessage(target, false, paused);
     }
 
     private void checkAudioFocus(MessageObject messageObject) {
@@ -4066,6 +4119,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         if (messageObject == null) {
             return false;
         }
+        if (voiceHistory != null && voiceHistory.anchor != messageObject) closeVoiceHistory();
         if (!voiceNavigation.isEmpty() && (!sameVoiceScope(voiceNavigation.get(0), messageObject)
                 || !(messageObject.isVoice() || messageObject.isRoundVideo()))) voiceNavigation.clear();
         isSilent = silent;
@@ -4466,6 +4520,9 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
         if (!ApplicationLoader.mainInterfacePaused && proximityWakeLock != null && !proximityWakeLock.isHeld() && (playingMessageObject.isVoice() || playingMessageObject.isRoundVideo()) && SharedConfig.enabledRaiseTo(false)) {
 //            proximityWakeLock.acquire();
+        }
+        if (messageObject.isVoice()) {
+            playingMessageObject.audioProgressSec = (int) (playingMessageObject.getDuration() * playingMessageObject.audioProgress);
         }
         if (!startPaused) startProgressTimer(playingMessageObject);
         NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingDidStart, messageObject, oldMessageObject);

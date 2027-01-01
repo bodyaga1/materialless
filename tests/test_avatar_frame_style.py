@@ -16,6 +16,32 @@ def test_frame_preference_and_drawing(tmp_path):
     if not javac or not java:
         pytest.skip("JDK required")
     stubs = {
+        "android/graphics/Matrix.java": """
+package android.graphics;
+public class Matrix {
+    public float scale,x,y;
+    public void setScale(float sx,float sy){scale=sx;x=y=0;}
+    public boolean postTranslate(float dx,float dy){x=dx;y=dy;return true;}
+}
+""",
+        "android/graphics/Shader.java": """
+package android.graphics;
+public class Shader { public enum TileMode { CLAMP }
+    public float scale, x, y;
+    public void setLocalMatrix(Matrix m){scale=m.scale;x=m.x;y=m.y;}
+}
+""",
+        "android/graphics/RadialGradient.java": """
+package android.graphics;
+public class RadialGradient extends Shader {
+    public final float radius;
+    public final int[] colors;
+    public final float[] stops;
+    public RadialGradient(float x,float y,float radius,int[] colors,float[] stops,TileMode tile){
+        this.radius=radius;this.colors=colors;this.stops=stops;
+    }
+}
+""",
         "android/graphics/Path.java": """
 package android.graphics;
 public class Path { public void rewind() {} }
@@ -27,6 +53,8 @@ public class Paint {
     public enum Style { STROKE }
     public enum Join { MITER, ROUND }
     public int color, alpha;
+    public Shader shader;
+    public void setShader(Shader value) { shader = value; }
     public float width;
     public Join join;
     public Paint(int flags) {}
@@ -48,6 +76,7 @@ public class Canvas {
     public int draws, clips, saves, color, alpha;
     public float firstWidth, lastWidth;
     public Paint.Join lastJoin;
+    public RadialGradient lastGradient;
     public int save() { return ++saves; }
     public void restoreToCount(int count) { if (count != saves--) throw new AssertionError("restore"); }
     public boolean clipOutPath(Path path) { clips++; return true; }
@@ -61,6 +90,7 @@ public class Canvas {
         color = paint.color;
         alpha = paint.alpha;
         lastJoin = paint.join;
+        if(paint.shader instanceof RadialGradient) lastGradient = (RadialGradient) paint.shader;
     }
 }
 """,
@@ -147,6 +177,24 @@ public class AvatarFrameStyleHarness {
                 "tint disappears without changing persisted studio frame");
         AvatarFrameStyle.draw(tint, contour, 100, 100, 1f, 0, withMode(draft, NONE), -1, 1f);
         expect(tint.draws == 2, "frame off remains off under pulse");
+        AvatarFrameStyle.Lighting lights = new AvatarFrameStyle.Lighting();
+        lights.beginUpdate();
+        lights.add(1.2f,.5f,.2f,.5f,0xfffd00ab,1f);
+        expect(lights.finishUpdate(), "new light invalidates avatar");
+        lights.beginUpdate();
+        lights.add(1.2f,.5f,.2f,.5f,0xfffd00ab,1f);
+        expect(!lights.finishUpdate(), "unchanged lights do not cause infinite redraw");
+        Canvas spatial = new Canvas();
+        AvatarFrameStyle.draw(spatial, contour, 100, 100, 1f, 0, draft, lights);
+        expect(spatial.draws == 2 && spatial.lastGradient != null
+                && Math.abs(spatial.lastGradient.x-120)<.001f && spatial.lastGradient.y==50
+                && spatial.lastGradient.scale==50 && spatial.lastGradient.stops[1]==.4f
+                && (spatial.lastGradient.colors[3]>>>24)==0,
+                "local light fades to transparent outside bubble radius/reach; base frame remains");
+        expect(lights.clear() && !lights.hasLights(), "clear light without preference reset");
+        Canvas cleared = new Canvas();
+        AvatarFrameStyle.draw(cleared, contour, 100, 100, 1f, 0, draft, lights);
+        expect(cleared.draws==1 && cleared.color==0xff123456 && cleared.lastGradient==null, "base frame after moving away");
         Canvas blank = new Canvas();
         AvatarFrameStyle.draw(blank, contour, 100, 100, 1f, 0, withMode(draft, NONE));
         AvatarFrameStyle.draw(blank, contour, 100, 100, Float.NaN, 0, draft);

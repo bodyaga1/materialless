@@ -14,7 +14,7 @@ STABLE_REVISION_TAG = re.compile(r"^(\d+\.\d+\.\d+)-v([1-9]\d*)$")
 BETA_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)-beta\.(\d+)$")
 # Keep this exact branch for successive owner-only builds, so cache entries stay accessible.
 CLOSED_BETA_REF = "refs/heads/closed-beta/polish-20270101-17"
-CLOSED_BETA_SUFFIX = "-beta.3-closed.18"
+CLOSED_BETA_SUFFIX = "-beta.3-closed.19"
 
 
 def version_key(text):

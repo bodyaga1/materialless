@@ -6600,14 +6600,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     shape.write(mask, 0f, 0f, maskWidth, maskHeight, maskProgress, maskCollapse);
                 }
                 final boolean orbitVisual = showSealOrbitAvatarEffect();
-                final float tintAmount = orbitVisual ? sealOrbitView.getFrameTintAmount() : 0f;
-                final int tintColor = orbitVisual ? sealOrbitView.getFrameTintColor() : 0;
+                final AvatarFrameStyle.Lighting lighting = orbitVisual ? sealOrbitView.getFrameLighting() : null;
                 canvas.save();
                 canvas.clipPath(mask);
                 super.draw(canvas);
                 if (drawAvatar) AvatarFrameStyle.draw(canvas, mask, maskWidth, maskHeight, outlineAlpha,
                         Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), effectiveStudioFrame(),
-                        tintColor, tintAmount);
+                        lighting);
                 canvas.restore();
             }
 

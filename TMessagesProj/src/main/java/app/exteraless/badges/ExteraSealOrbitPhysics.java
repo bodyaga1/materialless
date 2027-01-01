@@ -78,6 +78,8 @@ public final class ExteraSealOrbitPhysics {
         /** Its radius this frame, the tap's pop included. */
         public double radius;
         double restRadius;
+        /** Physical footprint of the rendered glass rim and model, including beat/pop/stretch. */
+        double collisionRadius;
         public boolean held;
         /** The beat's wobble, a spring after the throb. */
         double jelly, jellyVelocity;
@@ -319,8 +321,16 @@ public final class ExteraSealOrbitPhysics {
      * Advance the liquid-drop solver; Materialless supplies the shared path and live local rhythm.
      */
     public void step(double rawDt, double now, boolean reduceMotion) {
-        // a long pause is no reason to fly half a turn at once
+        // A long pause is no reason to fly half a turn at once. The shared 2-D
+        // Materialless plane additionally needs short steps during a fast throw;
+        // even at 30Hz a drop cannot tunnel through a neighbouring bubble.
         final double dt = Math.min(Math.max(rawDt, 0), 1.0 / 30.0);
+        int steps = materialPath == null ? 1 : Math.max(1, (int) Math.ceil(dt * 120));
+        double step = dt / steps;
+        for (int i = 0; i < steps; i++) advance(step, now - dt + step * (i + 1), reduceMotion);
+    }
+
+    private void advance(double dt, double now, boolean reduceMotion) {
         formation();
         int members = 0;
         for (Satellite s : satellites) {
@@ -445,6 +455,146 @@ public final class ExteraSealOrbitPhysics {
             }
             s.radius = s.restRadius * (1 + 0.1 * bounce);
         }
+        if (materialPath != null) separateMaterialDrops(dt);
+    }
+
+    /**
+     * The shader's shapeReach() is the loose drawing/culling rectangle, not its rim.
+     * Bound the actual deformed glass outline: wobble's three sine amplitudes sum to .09;
+     * pull uses the same .8 limit and quadratic inverse as the glass SDF. Include the
+     * independent 3D model (radius / .89). The diffuse halo is light, not solid glass.
+     */
+    static double visualRadius(Satellite s) {
+        double radius = s.radius;
+        if (!(radius > 0)) return 0;
+        double pull = Math.min(Math.hypot(s.pullX, s.pullY), .8 * radius);
+        double stretch = pull / radius;
+        double wobble = 1.05 * (1 - .45 * Math.max(0, Math.min(1, s.grow))) * s.liquid;
+        double dent = Math.min(.25, Math.hypot(s.squashX, s.squashY));
+        double rim = (1 + .09 * wobble) / (1 - .25 * dent);
+        double inverse = 2 * rim / (1 + Math.sqrt(Math.max(.001, 1 - .48 * stretch * rim)));
+        return Math.max(radius / .89, radius * (1 + .7 * stretch) * inverse + .45 * pull);
+    }
+
+    /** Position-based, all-pairs contact. No seal can pass through another in 2D even
+     * when it is simply cruising, held, popping or being pushed by the music. Correct
+     * the spring offsets (never the chosen size or home trajectory); respect the full
+     * card bounds and give the finger-owned seal priority unless a wall blocks its peer. */
+    private void separateMaterialDrops(double dt) {
+        for (Satellite s : satellites) {
+            // Bound the existing liquid dent so the rendered footprint is finite.
+            double dent = Math.hypot(s.squashX, s.squashY);
+            if (dent > .25) {
+                s.squashX *= .25 / dent;
+                s.squashY *= .25 / dent;
+            }
+            // The liquid stretch must not turn a dragged seal into a body three times
+            // wider than its model. Keep the distinctive wobble/pull, but cap the
+            // *deformation*, not the base radius or the finger/throw playfield.
+            double pull = Math.hypot(s.pullX, s.pullY);
+            double maxPull = s.radius * .22;
+            if (pull > maxPull && pull > 0) {
+                s.pullX *= maxPull / pull;
+                s.pullY *= maxPull / pull;
+            }
+            s.collisionRadius = visualRadius(s);
+            containVisualDrop(s);
+        }
+        for (int pass = 0; pass < 40; pass++) {
+            double maximum = 0;
+            for (int i = 0; i < satellites.size(); i++) {
+                Satellite a = satellites.get(i);
+                if (a.collisionRadius < .05) continue;
+                for (int j = i + 1; j < satellites.size(); j++) {
+                    Satellite b = satellites.get(j);
+                    if (b.collisionRadius < .05) continue;
+                    double dx = b.x - a.x, dy = b.y - a.y;
+                    double distance = Math.hypot(dx, dy);
+                    double overlap = a.collisionRadius + b.collisionRadius + .4 - distance;
+                    if (overlap <= .005) continue;
+                    maximum = Math.max(maximum, overlap);
+                    double nx = distance > .001 ? dx / distance : Math.cos(a.angle);
+                    double ny = distance > .001 ? dy / distance : Math.sin(a.angle);
+                    double aShare = a.held ? .25 : b.held ? .75 : .5;
+                    double aRoom = roomAlong(a, -nx, -ny);
+                    double bRoom = roomAlong(b, nx, ny);
+                    double aMove = Math.min(aRoom, Math.max(overlap * aShare, overlap - bRoom));
+                    double bMove = Math.min(bRoom, overlap - aMove);
+                    moveDrop(a, -nx * aMove, -ny * aMove);
+                    moveDrop(b, nx * bMove, ny * bMove);
+                    containVisualDrop(a);
+                    containVisualDrop(b);
+                    // A chain trapped against a corner can have no solution along its
+                    // current normal. Nudge one member sideways into available card
+                    // space instead of endlessly pushing the stack into the wall.
+                    if (pass >= 8 && pass % 4 == 0 && overlap > .12) {
+                        unjam(a, b, -ny, nx, Math.min(5, Math.sqrt(overlap * (a.collisionRadius + b.collisionRadius))));
+                    }
+                    if (pass == 0 && dt > 0) {
+                        // Cancel the normal approaching component while preserving tangential
+                        // motion and the native throw/tether springs.
+                        double closing = (a.ovx - b.ovx) * nx + (a.ovy - b.ovy) * ny;
+                        if (closing > 0) {
+                            double impulse = closing * .65;
+                            a.ovx -= nx * impulse * aShare;
+                            a.ovy -= ny * impulse * aShare;
+                            b.ovx += nx * impulse * (1 - aShare);
+                            b.ovy += ny * impulse * (1 - aShare);
+                        }
+                    }
+                }
+            }
+            if (maximum < .01) break;
+        }
+    }
+
+    private void unjam(Satellite a, Satellite b, double tx, double ty, double amount) {
+        Satellite best = null;
+        double bestX = 0, bestY = 0, bestScore = -Double.MAX_VALUE;
+        for (int i = 0; i < 4; i++) {
+            Satellite s = i < 2 ? a : b;
+            double sign = (i & 1) == 0 ? 1 : -1;
+            double nx = tx * sign, ny = ty * sign;
+            double move = Math.min(amount, roomAlong(s, nx, ny));
+            if (move <= .01) continue;
+            double x = s.x + nx * move, y = s.y + ny * move;
+            double score = move - (s.held ? amount : 0);
+            for (Satellite other : satellites) {
+                if (other == a || other == b || other.collisionRadius < .05) continue;
+                double before = Math.hypot(s.x - other.x, s.y - other.y);
+                double after = Math.hypot(x - other.x, y - other.y);
+                double gap = s.collisionRadius + other.collisionRadius;
+                score -= 2 * Math.max(0, Math.min(gap, before) - after);
+            }
+            if (score > bestScore) {
+                best = s; bestX = nx * move; bestY = ny * move; bestScore = score;
+            }
+        }
+        if (best != null) moveDrop(best, bestX, bestY);
+    }
+
+    private double roomAlong(Satellite s, double nx, double ny) {
+        double r = s.collisionRadius;
+        double max = Double.POSITIVE_INFINITY;
+        if (nx > .001) max = Math.min(max, (maxX - r - s.x) / nx);
+        if (nx < -.001) max = Math.min(max, (minX + r - s.x) / nx);
+        if (ny > .001) max = Math.min(max, (maxY - r - s.y) / ny);
+        if (ny < -.001) max = Math.min(max, (minY + r - s.y) / ny);
+        return Math.max(0, max);
+    }
+
+    private void containVisualDrop(Satellite s) {
+        double r = s.collisionRadius;
+        double x = Math.max(minX + r, Math.min(Math.max(minX + r, maxX - r), s.x));
+        double y = Math.max(minY + r, Math.min(Math.max(minY + r, maxY - r), s.y));
+        moveDrop(s, x - s.x, y - s.y);
+    }
+
+    private static void moveDrop(Satellite s, double dx, double dy) {
+        s.x += dx;
+        s.y += dy;
+        s.ox += dx;
+        s.oy += dy;
     }
 
     /** A coordinate softly held at [lo, hi]: no more than about 16 dp past them. */

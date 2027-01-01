@@ -691,10 +691,10 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         }
 
         // в режиме сплошных кнопок общая таблетка меню остаётся только для режима выбора (action mode)
-        final boolean groupActions = solidButtons && getActionModeFactor() > 0 && actionMode != null
-                && app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
         final boolean individualActions = getActionModeFactor() > 0 && actionMode != null
                 && app.exteraless.features.BuiltInFeatures.separateMediaActions();
+        final boolean groupActions = !individualActions && solidButtons && getActionModeFactor() > 0 && actionMode != null
+                && app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
         boolean grouped = false;
         if (groupActions || individualActions) {
             headerButtonPills.reset();
@@ -707,7 +707,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 if (groupActions) headerButtonPills.add(cx, radius, item.getAlpha());
                 else drawSolidCircle(canvas, cx, cy, radius, radius, item.getAlpha() * getActionModeFactor());
             }
-            grouped = groupActions && (individualActions || headerButtonPills.size() > 1);
+            grouped = groupActions && headerButtonPills.size() > 1;
             if (grouped) headerButtonPills.draw(canvas, cy, getActionModeFactor(), resourcesProvider);
         }
         if (!grouped && !individualActions && glassMenu != null && !(solidButtons && getActionModeFactor() == 0)) {

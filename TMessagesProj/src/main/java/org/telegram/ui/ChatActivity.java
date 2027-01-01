@@ -1693,6 +1693,112 @@ public class ChatActivity extends BaseFragment implements
     private boolean isBottomAvatarPreview() {
         return bottomAvatarPreview;
     }
+
+    // Visual state only: bottomAvatarPreview/inPreviewMode stay true until
+    // ActionBarLayout commits the completed expansion.
+    private boolean bottomPreviewChromeExpanding;
+    private float bottomPreviewChromeProgress;
+    private float bottomPreviewInitialInputHeight, bottomPreviewInitialInputTarget;
+    private int bottomPreviewInitialAvatarLeft, bottomPreviewInitialAvatarRight;
+    private int bottomPreviewHeaderAccessibility, bottomPreviewInputAccessibility;
+
+    public void beginBottomPreviewChromeExpansion() {
+        if (!isBottomAvatarPreview() || !isInPreviewMode() || bottomPreviewChromeExpanding) return;
+        bottomPreviewChromeExpanding = true;
+        bottomPreviewChromeProgress = 0f;
+        bottomPreviewInitialInputHeight = inputIslandHeightCurrent;
+        bottomPreviewInitialInputTarget = inputIslandHeightTarget;
+        if (avatarContainer != null) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams();
+            bottomPreviewInitialAvatarLeft = lp.leftMargin;
+            bottomPreviewInitialAvatarRight = lp.rightMargin;
+        }
+        if (actionBar != null) {
+            bottomPreviewHeaderAccessibility = actionBar.getImportantForAccessibility();
+            actionBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            actionBar.setBottomPreviewChromeProgress(0f);
+            actionBar.setBackButtonDrawable(new BackDrawable(false));
+            actionBar.createMenu().setVisibility(View.VISIBLE);
+            if (headerItem != null) headerItem.setAlpha(1f);
+            if (attachItem != null) attachItem.setAlpha(1f);
+        }
+        if (chatInputViewsContainer != null) {
+            bottomPreviewInputAccessibility = chatInputViewsContainer.getImportantForAccessibility();
+            chatInputViewsContainer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            chatInputViewsContainer.setAlpha(0f);
+        }
+        // Resolve the real native footer (composer, join/mute, restriction, etc.)
+        // now, but keep the whole island invisible and noninteractive at progress 0.
+        updateBottomOverlay(false);
+        setBottomPreviewChromeProgress(0f);
+    }
+
+    public void setBottomPreviewChromeProgress(float progress) {
+        if (!bottomPreviewChromeExpanding) return;
+        bottomPreviewChromeProgress = Utilities.clamp01(progress);
+        if (actionBar != null) actionBar.setBottomPreviewChromeProgress(bottomPreviewChromeProgress);
+        if (avatarContainer != null) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams();
+            int left = Math.round(lerp(bottomPreviewInitialAvatarLeft, dp(52), bottomPreviewChromeProgress));
+            if (lp.leftMargin != left) lp.leftMargin = left;
+            avatarContainer.requestLayout();
+        }
+        if (chatInputViewsContainer != null) {
+            chatInputViewsContainer.setAlpha(bottomPreviewChromeProgress);
+            chatInputViewsContainer.setTranslationY(dp(32) * (1f - bottomPreviewChromeProgress));
+        }
+        checkUi_inputIslandHeight();
+    }
+
+    public void finishBottomPreviewChromeExpansion() {
+        if (!bottomPreviewChromeExpanding) return;
+        bottomPreviewChromeExpanding = false;
+        bottomPreviewChromeProgress = 1f;
+        if (actionBar != null) {
+            actionBar.setBottomPreviewChromeProgress(-1f);
+            actionBar.setImportantForAccessibility(bottomPreviewHeaderAccessibility);
+        }
+        if (chatInputViewsContainer != null) {
+            chatInputViewsContainer.setAlpha(1f);
+            chatInputViewsContainer.setTranslationY(0f);
+            chatInputViewsContainer.setImportantForAccessibility(bottomPreviewInputAccessibility);
+        }
+        checkUi_inputIslandHeight();
+    }
+
+    public void cancelBottomPreviewChromeExpansion() {
+        if (!bottomPreviewChromeExpanding) return;
+        finishBottomPreviewChromeExpansion();
+        if (isBottomAvatarPreview() && isInPreviewMode()) {
+            if (actionBar != null) {
+                actionBar.setBackButtonDrawable(null);
+                actionBar.createMenu().setVisibility(View.GONE);
+                if (headerItem != null) headerItem.setAlpha(0f);
+                if (attachItem != null) attachItem.setAlpha(0f);
+            }
+            if (avatarContainer != null) {
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams();
+                lp.leftMargin = bottomPreviewInitialAvatarLeft;
+                lp.rightMargin = bottomPreviewInitialAvatarRight;
+                avatarContainer.requestLayout();
+            }
+            // The preview has no active bottom action. Snap its native visibility
+            // controller back before restoring views, avoiding a trailing ghost plate.
+            bottomViewsVisibilityController.setViewVisible(MESSAGE_INPUT_CONTAINER, false, false);
+            bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_CHAT_CONTAINER, false, false);
+            bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_TEXT_CONTAINER, false, false);
+            bottomViewsVisibilityController.setViewVisible(MESSAGE_SEARCH_CONTAINER, false, false);
+            bottomViewsVisibilityController.setViewVisible(MESSAGE_ACTION_CONTAINER, false, false);
+            updateBottomOverlay(false);
+            checkUi_inputIslandHeight();
+        }
+    }
+
+    private int bottomPreviewAvatarRightMargin(int normalMargin) {
+        return bottomPreviewChromeExpanding
+                ? Math.round(lerp(bottomPreviewInitialAvatarRight, normalMargin, bottomPreviewChromeProgress)) : normalMargin;
+    }
+
     private boolean showSearchAsIcon;
     private boolean showAudioCallAsIcon;
     public MessageEnterTransitionContainer messageEnterTransitionContainer;
@@ -4172,6 +4278,7 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        cancelBottomPreviewChromeExpansion();
         if (interactiveKeyboardDismissHelper != null) {
             interactiveKeyboardDismissHelper.cancel();
             interactiveKeyboardDismissHelper = null;
@@ -9173,6 +9280,8 @@ public class ChatActivity extends BaseFragment implements
         }
         headerPlate = null;
         if ((app.exteraless.appearance.HeaderPlate.enabled()
+                || app.exteraless.features.BuiltInFeatures.headerSurface()
+                || app.exteraless.features.BuiltInFeatures.headerPlateBlur()
                 || app.exteraless.features.BuiltInFeatures.chatHeaderStackBlur()) && parentChatActivity == null && !isInsideContainer && (!inPreviewMode || chatMode == MODE_PINNED) && !inBubbleMode) {
             // materialless: одна подложка с блюром под всей шапкой, под панелью закрепа и кнопками;
             // берём «матовый» источник (как подложка под клавиатурой): у стеклянного блюр почти не виден
@@ -9257,7 +9366,7 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public void setVisibility(int visibility) {
                 super.setVisibility(visibility);
-                bottomViewsVisibilityController.setViewVisible(MESSAGE_INPUT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0 && !restoringFirstViewPageVisibility);
+                bottomViewsVisibilityController.setViewVisible(MESSAGE_INPUT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0 && !restoringFirstViewPageVisibility && !bottomPreviewChromeExpanding);
                 updateEnterViewGestureExclusionRects();
             }
 
@@ -9372,7 +9481,8 @@ public class ChatActivity extends BaseFragment implements
         // materialless: подложка панели ввода размывается матовым источником, как подложка шапки
         final var plateFactory = app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
         app.exteraless.appearance.InputPlate.setGlassFactory(chatActivityEnterView, plateFactory);
-        if (app.exteraless.appearance.InputPlate.enabled()) chatInputViewsContainer.setActionPlate(plateFactory);
+        if (app.exteraless.appearance.InputPlate.enabled() || app.exteraless.features.BuiltInFeatures.bottomSurface()
+                || app.exteraless.features.BuiltInFeatures.inputPlateBlur()) chatInputViewsContainer.setActionPlate(plateFactory);
         if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             chatActivityEnterView.setDelegate(new ChatActivityEnterView.ChatActivityEnterViewDelegate() {
                 @Override
@@ -9818,7 +9928,7 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public void setVisibility(int visibility) {
                 super.setVisibility(visibility);
-                bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_TEXT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0);
+                bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_TEXT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0 && !bottomPreviewChromeExpanding);
             }
         };
         bottomOverlay.setVisibility(View.INVISIBLE);
@@ -9842,7 +9952,7 @@ public class ChatActivity extends BaseFragment implements
             @Override
             public void setVisibility(int visibility) {
                 super.setVisibility(visibility);
-                bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_CHAT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0);
+                bottomViewsVisibilityController.setViewVisible(BOTTOM_OVERLAY_CHAT_CONTAINER, visibility == VISIBLE, getMeasuredWidth() > 0 && !bottomPreviewChromeExpanding);
             }
         };
         bottomChannelButtonsLayout.setVisibility(View.INVISIBLE);
@@ -17014,6 +17124,7 @@ public class ChatActivity extends BaseFragment implements
     private boolean removingFromParent;
     @Override
     public void onRemoveFromParent() {
+        cancelBottomPreviewChromeExpansion();
         removingFromParent = true;
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
         if (messageObject != null && messageObject.isVideo()) {
@@ -22309,7 +22420,7 @@ public class ChatActivity extends BaseFragment implements
                 globalIgnoreLayout = false;
                 lastWidth = widthSize;
                 lastAudioCallAsIcon = showAudioCallAsIcon;
-                if (!inPreviewMode && currentUser != null && currentUser.self) {
+                if ((!inPreviewMode || bottomPreviewChromeExpanding) && currentUser != null && currentUser.self) {
                     SimpleTextView textView = avatarContainer.getTitleTextView();
                     int textWidth = (int) textView.getPaint().measureText(textView.getText(), 0, textView.getText().length());
                     if (widthSize - AndroidUtilities.dp(96 + 56) > textWidth + AndroidUtilities.dp(10)) {
@@ -22329,11 +22440,11 @@ public class ChatActivity extends BaseFragment implements
                     if (avatarContainer != null && avatarContainer.getLayoutParams() != null) {
                         // a saved chat has no menu button, but may have the sidebar's button next to the search
                         final boolean oneIcon = chatMode == MODE_SAVED && (topicsPanelItem == null || topicsPanelItem.getVisibility() != View.VISIBLE);
-                        ((ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams()).rightMargin = isTitleCentered() ? 0 : AndroidUtilities.dp(oneIcon ? 52 : 92);
+                        ((ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams()).rightMargin = bottomPreviewAvatarRightMargin(isTitleCentered() ? 0 : AndroidUtilities.dp(oneIcon ? 52 : 92));
                     }
                 } else {
                     if (avatarContainer != null && avatarContainer.getLayoutParams() != null) {
-                        ((ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams()).rightMargin = isTitleCentered() ? 0 : AndroidUtilities.dp(52);
+                        ((ViewGroup.MarginLayoutParams) avatarContainer.getLayoutParams()).rightMargin = bottomPreviewAvatarRightMargin(isTitleCentered() ? 0 : AndroidUtilities.dp(52));
                     }
                 }
                 if (showSearchAsIcon) {
@@ -22423,10 +22534,10 @@ public class ChatActivity extends BaseFragment implements
             int childCount = getChildCount();
             measureChildWithMargins(chatActivityEnterView, widthMeasureSpec, 0, heightMeasureSpec, 0);
 
-            if (inPreviewMode || isInsideContainer || shouldHideBottomFor3ButtonNav() || shouldHideBottomForGesture()) {
+            if ((inPreviewMode && !bottomPreviewChromeExpanding) || isInsideContainer || shouldHideBottomFor3ButtonNav() || shouldHideBottomForGesture()) {
                 inputFieldHeight = 0;
             } else {
-                inputFieldHeight = chatActivityEnterView.getMeasuredHeight();
+                inputFieldHeight = Math.round(chatActivityEnterView.getMeasuredHeight() * (bottomPreviewChromeExpanding ? bottomPreviewChromeProgress : 1f));
             }
 
             blurredViewTopOffset = 0;
@@ -32983,7 +33094,7 @@ public class ChatActivity extends BaseFragment implements
             showGiftButton = false;
             showSuggestButton = false;
         }
-        if (inPreviewMode) {
+        if (inPreviewMode && !bottomPreviewChromeExpanding) {
             bottomViewsVisibilityController.setViewVisible(MESSAGE_SEARCH_CONTAINER, false, false);
             bottomChannelButtonsLayout.setVisibility(View.INVISIBLE);
             chatActivityEnterView.setFieldFocused(false);
@@ -33099,7 +33210,7 @@ public class ChatActivity extends BaseFragment implements
             } else if (chatMode == MODE_PINNED ||
                     currentChat != null && (!ChatObject.isMonoForum(currentChat) || !isSubscriberSuggestions) && ((ChatObject.isNotInChat(currentChat) && !UserObject.isBotForum(currentUser) || !ChatObject.canWriteToChat(currentChat)) && (currentChat.join_to_send || !isThreadChat() || ChatObject.isForum(currentChat)) || forumTopic != null && forumTopic.closed && !ChatObject.canManageTopic(currentAccount, currentChat, forumTopic) || shouldDisplaySwipeToLeftToReplyInForum()) ||
                     currentUser != null && (UserObject.isDeleted(currentUser) || userBlocked || UserObject.isReplyUser(currentUser))) {
-                if (chatActivityEnterView.isEditingMessage()) {
+                if (chatActivityEnterView.isEditingMessage() && !bottomPreviewChromeExpanding) {
                     chatActivityEnterView.setVisibility(View.VISIBLE);
                     // AndroidUtilities.updateViewShow(bottomChannelButtonsLayout, false, false, true);
                     bottomChannelButtonsLayout.setVisibility(View.INVISIBLE);
@@ -33151,7 +33262,7 @@ public class ChatActivity extends BaseFragment implements
         bottomChannelButtonsLayout.setCenterAccentBackground(accentTextButton, animated);
         bottomChannelButtonsLayout.updateWrappingVisible(animated);
         // [CHANNEL-BAR] a button that comes or goes after the chat is open slides in while the others make room
-        final boolean barAnimated = animated || openAnimationEnded && bottomChannelButtonsLayout.isLaidOut();
+        final boolean barAnimated = !bottomPreviewChromeExpanding && (animated || openAnimationEnded && bottomChannelButtonsLayout.isLaidOut());
         bottomChannelButtonsLayout.showButton(ChatActivityChannelButtonsLayout.BUTTON_SEARCH, showSearchButton && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE, barAnimated);
         bottomChannelButtonsLayout.showButton(ChatActivityChannelButtonsLayout.BUTTON_DIRECT, showSuggestButton && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE, barAnimated);
         bottomChannelButtonsLayout.showButton(ChatActivityChannelButtonsLayout.BUTTON_GIFT, !showSuggestButton && showGiftButton && !NaConfig.INSTANCE.getHideGiftButtonInChannel().Bool() && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE, barAnimated);
@@ -34876,7 +34987,7 @@ public class ChatActivity extends BaseFragment implements
             avatarContainer.setOccupyStatusBar(!value);
             avatarContainer.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, !inPreviewMode ? 52 : 0, 0, isTitleCentered() ? 0 : 52, 0));
         }
-        if (chatActivityEnterView != null) {
+        if (chatActivityEnterView != null && !bottomPreviewChromeExpanding) {
             chatActivityEnterView.setVisibility(!value ? View.VISIBLE : View.INVISIBLE);
         }
         if (suggestEmojiPanel != null) {
@@ -34886,7 +34997,7 @@ public class ChatActivity extends BaseFragment implements
             mentionContainer.animate().alpha(chatActivityEnterView.isStickersExpanded() || isInPreviewMode() ? 0 : 1f).setInterpolator(CubicBezierInterpolator.DEFAULT).start();
         }
         if (actionBar != null) {
-            actionBar.setBackButtonDrawable(!value ? new BackDrawable(false) : null);
+            if (!bottomPreviewChromeExpanding) actionBar.setBackButtonDrawable(!value ? new BackDrawable(false) : null);
             if (headerItem != null) {
                 headerItem.setAlpha(!value ? 1.0f : 0.0f);
             }
@@ -54815,7 +54926,7 @@ public class ChatActivity extends BaseFragment implements
     private boolean canShowDirectAudioCall(TLRPC.UserFull full) {
         return audioCallIconItem != null && currentUser != null && full != null && full.phone_calls_available
                 && chatMode == MODE_DEFAULT && (threadMessageId == 0 || isTopic)
-                && !UserObject.isReplyUser(currentUser) && !isReport() && !inPreviewMode
+                && !UserObject.isReplyUser(currentUser) && !isReport() && (!inPreviewMode || bottomPreviewChromeExpanding)
                 && !isTitleCentered() && !ChatsConfig.hideCallButton.Bool()
                 && !app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
                 && (actionBar == null || !actionBar.hasSeparateGlassButtons());
@@ -55093,11 +55204,15 @@ public class ChatActivity extends BaseFragment implements
             pollAddVisibility = animatorPollAddAnswerVisibility.getFloatValue();
         }
 
-        if (!isInsideContainer && !isInPreviewMode() && !isFeedSearch() && !shouldHideBottomFor3ButtonNav() && !shouldHideBottomForGesture()) {
-            return lerp(Math.max(lerp(defaultIslandHeight, enterViewIslandHeight, enterViewFactor) * visibility, dp(44)), -dp(7), pollAddVisibility);
+        final float height;
+        if (!isInsideContainer && (!isInPreviewMode() || bottomPreviewChromeExpanding) && !isFeedSearch() && !shouldHideBottomFor3ButtonNav() && !shouldHideBottomForGesture()) {
+            height = lerp(Math.max(lerp(defaultIslandHeight, enterViewIslandHeight, enterViewFactor) * visibility, dp(44)), -dp(7), pollAddVisibility);
         } else {
-            return lerp(defaultIslandHeight, enterViewIslandHeight, enterViewFactor) * visibility;
+            height = lerp(defaultIslandHeight, enterViewIslandHeight, enterViewFactor) * visibility;
         }
+        return bottomPreviewChromeExpanding
+                ? lerp(target ? bottomPreviewInitialInputTarget : bottomPreviewInitialInputHeight, height, bottomPreviewChromeProgress)
+                : height;
     }
 
     private float inputIslandHeightCurrent;
@@ -55184,6 +55299,7 @@ public class ChatActivity extends BaseFragment implements
         float bottom = 0;
         if (actionBar.getVisibility() == View.VISIBLE) {
             bottom = actionBar.getY() + actionBar.getMeasuredHeight();
+            headerPlate.setChatHeaderBottom(bottom + dp(14));
             if (topPanelLayout != null && topPanelLayout.getVisibility() == View.VISIBLE
                     && topPanelLayout.getMetadata().getTotalVisibility() > 0f) {
                 // Measure the actual animated stack, not a guessed pinned-message height.

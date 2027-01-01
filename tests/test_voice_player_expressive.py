@@ -23,8 +23,8 @@ public class VoiceWaveCheck {
     static final float TAU = (float)(Math.PI * 2);
     float wavelengthDp=34f, phaseSpeed=6f, maxAmplitude=dp(4);
     float amplitude, phase, progress, dragProgress;
-    boolean playing, dragging, frozen, materialWave, seekAnimating, tapPending;
-    static final long SEEK_DURATION_MS=180; long seekStart; float seekFrom, tapFrom;
+    boolean playing, dragging, frozen, materialWave, seekAnimating, tapPending, messageTransition, hasRenderedProgress, pendingMessageTarget;
+    static final long SEEK_DURATION_MS=180, MESSAGE_TRANSITION_MS=260; long seekStart; float seekFrom, tapFrom, lastRenderedProgress;
     long lastFrame;
     int frames, width=260, height=32;
     static int dp(float v){return Math.round(v);}
@@ -68,6 +68,7 @@ public class VoiceWaveCheck {
         Canvas c=null;
         for(int i=0;i<180;i++)c=p.draw();
         expect(c.waves==1&&c.lines==1&&c.handles==1,"played wave plus unplayed straight track");
+        expect(p.hasRenderedProgress&&Math.abs(p.lastRenderedProgress-.125f)<.0001f,"actual frame remembered");
         expect(c.waveEnd<c.thumbLeft&&c.restStart>c.thumbRight,"gaps and only elapsed wave");
         expect(c.span>0&&c.span<=6.01,"actual moving amplitude");
         p.setPlaying(false);

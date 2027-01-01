@@ -608,6 +608,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     /** Карточка Expressive: ставит адаптер; рисуется скруглённая плитка вместо разделителя. */
     public boolean cardStyle;
+    private ChatCardStyle.Options cardStylePreview;
     private boolean cardFirst, cardLast, cardChecked, forumRailSelected;
     public void setForumRailSelected(boolean selected) {
         if (forumRailSelected != selected) {
@@ -672,8 +673,40 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
     }
 
+    /** Rebind reused list cells after changing the global card setting or spacing. */
+    public void refreshChatCardStyle(boolean enabled) {
+        boolean changed = cardStyle != enabled;
+        cardStyle = enabled;
+        avatarDrawable.setFlat(isCardStyle());
+        ChatCardStyle.applyMargins(this, isCardStyle(), ChatCardStyle.getDensityPreset());
+        if (changed) {
+            updateLayout = true;
+            requestLayout();
+            invalidate();
+        }
+    }
+
+    /** Settings previews use the actual native cell without mutating live chat settings. */
+    public void setChatCardPreview(ChatCardStyle.Options options) {
+        cardStylePreview = options;
+        avatarDrawable.setFlat(isCardStyle());
+        ChatCardStyle.applyMargins(this, options.enabled(), options.density());
+        updateLayout = true;
+        requestLayout();
+        invalidate();
+    }
+
     public boolean isCardStyle() {
-        return cardStyle && app.exteraless.appearance.ChatCardStyle.enabled();
+        return cardStylePreview != null ? cardStylePreview.enabled()
+                : cardStyle && app.exteraless.appearance.ChatCardStyle.enabled();
+    }
+
+    private int cardBackdropPreset() {
+        return cardStylePreview != null ? cardStylePreview.backdrop() : ChatCardStyle.getBackdropPreset();
+    }
+
+    private int cardRadiusPreset() {
+        return cardStylePreview != null ? cardStylePreview.radius() : ChatCardStyle.getRadiusPreset();
     }
 
     private boolean useMeForMyMessages;
@@ -1203,7 +1236,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
+        if (cardStylePreview == null) SharedLocalPremium.loadNameDecoration(user, onNameDecorationLoaded);
         avatarImage.onAttachedToWindow();
         for (int i = 0; i < thumbImage.length; ++i) {
             thumbImage[i].onAttachedToWindow();
@@ -4144,7 +4177,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (!isTopic && (getMeasuredWidth() != 0 || getMeasuredHeight() != 0)) {
             rebuildLayout = true;
         }
-        if (!invalidate) {
+        if (!invalidate && cardStylePreview == null) {
             boolean currentStoriesIsEmpty = storyParams.currentState == StoriesUtilities.STATE_EMPTY;
             boolean newStateStoriesIsEmpty = StoriesUtilities.getPredictiveUnreadState(MessagesController.getInstance(currentAccount).getStoriesController(), getDialogId()) == StoriesUtilities.STATE_EMPTY;
             if (!newStateStoriesIsEmpty || (!currentStoriesIsEmpty && newStateStoriesIsEmpty)) {
@@ -4480,8 +4513,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             rect.set(0, 0, rowWidth, AndroidUtilities.lerp(getMeasuredHeight(), getCollapsedHeight(), rightFragmentOpenedProgress));
             rect.offset(0, -translateY + collapseOffset);
             float selected = cardSelection.set(cardChecked);
-            final int cardColor = hasCardPin() ? ChatCardStyle.pinnedCardColor(resourcesProvider)
-                    : ChatCardStyle.cardColor(resourcesProvider);
+            final int backdrop = cardBackdropPreset();
+            final int cardColor = hasCardPin() ? ChatCardStyle.pinnedCardColor(resourcesProvider, backdrop)
+                    : ChatCardStyle.cardColor(resourcesProvider, backdrop);
             final int selectedColor = selected == 0 ? cardColor : hasCardPin()
                     ? ChatCardStyle.pinnedSelectionColor(cardColor, resourcesProvider)
                     : ColorUtils.blendARGB(cardColor,
@@ -4490,7 +4524,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (forumRailSelected && inForumRail) {
                 selected = Math.max(selected, rightFragmentOpenedProgress);
                 cardRenderedColor = ColorUtils.blendARGB(cardRenderedColor,
-                        ChatCardStyle.pinnedSelectionColor(ChatCardStyle.pinnedCardColor(resourcesProvider), resourcesProvider), rightFragmentOpenedProgress);
+                        ChatCardStyle.pinnedSelectionColor(ChatCardStyle.pinnedCardColor(resourcesProvider, backdrop), resourcesProvider), rightFragmentOpenedProgress);
             }
             if (cardSelectorOutline == null) cardSelectorOutline = new Path();
             cardSelectorClipTop = clipArchive ? getMeasuredHeight() * (1f - archivePullProgress) : 0;
@@ -4500,7 +4534,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 cardSelectorClipBottom -= (int) (bottomClip * clipProgress);
             }
             ChatCardStyle.drawCard(canvas, rect, cardFirst ? 1f : cardLeadingRoundness,
-                    cardLast ? 1f : 0f, cardRenderedColor, selected, cardSelectorOutline);
+                    cardLast ? 1f : 0f, cardRenderedColor, selected, cardSelectorOutline, cardRadiusPreset());
         }
 
         float cornersRadius = dp(8) * cornerProgress;
@@ -5249,7 +5283,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         if (drawAvatar && (!(isTopic && forumTopic != null && forumTopic.id == 1) || archivedChatsDrawable == null || !archivedChatsDrawable.isDraw())) {
-            if (drawMonoforumAvatar) {
+            if (cardStylePreview != null) {
+                // Synthetic editor samples have no real peer/story identity.
+                avatarImage.setImageCoords(storyParams.originalAvatarRect);
+                avatarImage.draw(canvas);
+            } else if (drawMonoforumAvatar) {
                 if (bubbleClip == null) {
                     bubbleClip = new PhotoBubbleClip();
                 }
@@ -5935,7 +5973,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     if (cardCounterPaint == null) {
                         cardCounterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                     }
-                    final long colors = ChatCardStyle.counterColors(cardMuted, resourcesProvider);
+                    final long colors = cardStylePreview == null ? ChatCardStyle.counterColors(cardMuted, resourcesProvider)
+                            : ChatCardStyle.counterColors(cardMuted, resourcesProvider, cardStylePreview.backdrop());
                     cardCounterPaint.setColor((int) (colors >>> 32));
                     paint = cardCounterPaint;
                     Theme.dialogs_countTextPaint2.setColor((int) colors);

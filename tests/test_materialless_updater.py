@@ -649,6 +649,8 @@ public class AlertsCreator {
             rows = rows.replace("new app.exteraless.onboarding.MateriallessOnboardingActivity(true)", "new SetupWizard(true)")
             rows = rows.replace("app.exteraless.appearance.FloatingDockStudio", "FloatingDockStudio")
             rows = rows.replace("app.exteraless.appearance.HeaderStylePicker", "HeaderStylePicker")
+            for picker in ("SurfaceControlsPicker", "SurfaceStylePicker", "ChatCardStylePicker"):
+                rows = rows.replace("app.exteraless.appearance." + picker, picker)
             rows = rows.replace("app.exteraless.appearance.LaunchAnimationPicker", "LaunchAnimationPicker")
             rows = rows.replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
             rows = rows.replace("app.exteraless.camera.LongRoundConfig", "LongRoundConfig")

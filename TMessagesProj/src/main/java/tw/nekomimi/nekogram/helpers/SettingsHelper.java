@@ -609,6 +609,7 @@ public class SettingsHelper {
                 case "headerPlate" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 27;
                 case "headerPlateBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 28;
                 case "chatHeaderStackBlur" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 29;
+                // Reserved legacy history ID; the removed row is no longer included in search results.
                 case "groupHeaderButtons" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 30;
                 case "bottomSurface" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 31;
                 case "inputPlate" -> MATERIALLESS_APPEARANCE_HISTORY_V1 | 32;

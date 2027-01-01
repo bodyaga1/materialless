@@ -3831,6 +3831,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private ValueAnimator bottomPreviewExpandAnimator;
+    private Runnable bottomPreviewExpandCancel;
     private float bottomPreviewExpandProgress;
 
     /** The bottom preview grows from its current drag geometry, without scaling the chat text. */
@@ -3854,6 +3855,29 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final int targetHeight = Math.max(height, owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop);
         final int dim = previewBackgroundDrawable.getAlpha();
         final float ownerY = owner.getTranslationY();
+        final ChatActivity expandingChat = fragment instanceof ChatActivity ? (ChatActivity) fragment : null;
+        if (expandingChat != null) expandingChat.beginBottomPreviewChromeExpansion();
+        final ViewOutlineProvider previousOutline = live.getOutlineProvider();
+        final boolean previousClipToOutline = live.getClipToOutline();
+        final float menuY = menu.getTranslationY(), menuAlpha = menu.getAlpha();
+        bottomPreviewExpandCancel = () -> {
+            bottomPreviewExpandProgress = 0f;
+            previewOpenAnimationInProgress = false;
+            lp.topMargin = top;
+            lp.height = height;
+            lp.leftMargin = left;
+            lp.rightMargin = right;
+            if (live.getParent() == owner) live.setLayoutParams(lp);
+            live.setOutlineProvider(previousOutline);
+            live.setClipToOutline(previousClipToOutline);
+            owner.setTranslationY(ownerY);
+            menu.setTranslationY(menuY);
+            menu.setAlpha(menuAlpha);
+            previewBackgroundDrawable.setAlpha(dim);
+            if (expandingChat != null) expandingChat.cancelBottomPreviewChromeExpansion();
+            owner.invalidate();
+            invalidate();
+        };
         // Round corners morph with the expanding card; its child content is measured at its real size.
         bottomPreviewExpandProgress = 0f;
         live.setOutlineProvider(new ViewOutlineProvider() {
@@ -3864,11 +3888,17 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         bottomPreviewExpandAnimator = ValueAnimator.ofFloat(0f, 1f);
         // A quintic deceleration crosses most of the viewport in the first few frames.
         // Use the gentler native curve so the reveal remains legible at full speed.
-        bottomPreviewExpandAnimator.setDuration(MaterialMotion.duration(440));
-        bottomPreviewExpandAnimator.setInterpolator(MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT));
+        bottomPreviewExpandAnimator.setDuration(MaterialMotion.duration(560));
+        bottomPreviewExpandAnimator.setInterpolator(MaterialMotion.easing(CubicBezierInterpolator.EASE_BOTH));
         bottomPreviewExpandAnimator.addUpdateListener(animator -> {
+            if (bottomPreviewExpandAnimator != animator) return;
+            if (containerView != owner || getLastFragment() != fragment || live.getParent() != owner) {
+                cancelBottomPreviewExpansion();
+                return;
+            }
             float f = (float) animator.getAnimatedValue();
             bottomPreviewExpandProgress = f;
+            if (expandingChat != null) expandingChat.setBottomPreviewChromeProgress(f);
             final int newTop = Math.round(lerp(top, targetTop, f));
             final int newHeight = Math.round(lerp(height, targetHeight, f));
             final int newLeft = Math.round(left * (1f - f));
@@ -3892,6 +3922,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             @Override public void onAnimationEnd(Animator animation) {
                 if (bottomPreviewExpandAnimator != animation) return;
                 bottomPreviewExpandAnimator = null;
+                bottomPreviewExpandCancel = null;
                 bottomPreviewExpandProgress = 0f;
                 AndroidUtilities.removeFromParent(menu);
                 previewMenu = null;
@@ -3912,6 +3943,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 presentFragmentInternalRemoveOld(false, previous);
                 fragment.setInPreviewMode(false);
                 fragment.setInMenuMode(false);
+                if (expandingChat != null) expandingChat.finishBottomPreviewChromeExpansion();
                 fragment.onPreviewOpenAnimationEnd();
                 invalidate();
             }
@@ -3921,6 +3953,16 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     }
 
     private SpringAnimation previewExpandAnimation;
+
+    private void cancelBottomPreviewExpansion() {
+        if (bottomPreviewExpandAnimator == null) return;
+        final ValueAnimator cancelled = bottomPreviewExpandAnimator;
+        final Runnable reset = bottomPreviewExpandCancel;
+        bottomPreviewExpandAnimator = null; // cancel invokes onAnimationEnd; never commit a cancelled preview
+        bottomPreviewExpandCancel = null;
+        cancelled.cancel();
+        if (reset != null) reset.run();
+    }
 
     private void endPreviewExpandAnimation() {
         if (bottomPreviewExpandAnimator != null) bottomPreviewExpandAnimator.end();
@@ -4841,6 +4883,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelBottomPreviewExpansion();
         super.onDetachedFromWindow();
         attached = false;
     }
@@ -4858,6 +4901,8 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean tabsEvents;
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // Both preview and incoming chrome are read-only until the full chat commits.
+        if (bottomPreviewExpandAnimator != null) return true;
         final boolean tabs = ev.getY() > getHeight() - getBottomTabsHeight(true) - systemAndDisplayInsets.bottom;
 
         BaseFragment.AttachedSheet lastSheet = null;

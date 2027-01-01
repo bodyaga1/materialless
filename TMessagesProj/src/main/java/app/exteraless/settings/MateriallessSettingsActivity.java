@@ -84,7 +84,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     private boolean material;
     private int groupStyle, groupIndex;
     private final ArrayList<Row> rows = new ArrayList<>();
-    private enum AppearanceGroup { MOTION, SURFACES, LAUNCH }
+    private enum AppearanceGroup { MOTION, SURFACES, COMPOSER, CHAT_LIST, LAUNCH }
     private final EnumSet<AppearanceGroup> expandedAppearanceGroups = EnumSet.noneOf(AppearanceGroup.class);
     private final HashMap<String, String> searchTitles = new HashMap<>();
     private final LongConsumer premiumStateChanged = this::onPremiumStateChanged;
@@ -311,31 +311,33 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             }
         }
 
-        header("Подложки и чаты", "Surfaces and chats");
-        if (advancedAppearance(AppearanceGroup.SURFACES, tr("Настроить панели и карточки", "Customize surfaces and cards"),
-                tr("Фон, размытие, шапка и поле ввода", "Background, blur, header and composer"), R.drawable.msg_theme)) {
+        header("Шапки", "Headers");
+        if (advancedAppearance(AppearanceGroup.SURFACES, tr("Настроить шапки", "Customize headers"),
+                tr("Стиль, фон и размытие", "Style, backdrop and blur"), R.drawable.msg_theme)) {
             link("headerStyle", app.exteraless.appearance.HeaderStylePicker.title(),
                     app.exteraless.appearance.HeaderStylePicker.name(BuiltInFeatures.headerStyle()), R.drawable.msg_customize,
                     () -> {
                         if (getParentActivity() != null) showDialog(app.exteraless.appearance.HeaderStylePicker.create(
                                 getParentActivity(), getResourceProvider(), this::refreshDesign));
                     });
+            link("headerSurface", tr("Фон и размытие шапок", "Header backdrop and blur"),
+                    app.exteraless.appearance.SurfaceControlsPicker.headerSummary(), R.drawable.msg_theme,
+                    () -> {
+                        if (getParentActivity() != null) showDialog(app.exteraless.appearance.SurfaceControlsPicker.header(
+                                getParentActivity(), getResourceProvider(), this::refreshDesign));
+                    });
+        }
+
+        header("Подложки и ввод", "Surfaces and composer");
+        if (advancedAppearance(AppearanceGroup.COMPOSER, tr("Настроить подложки и ввод", "Customize surfaces and composer"),
+                tr("Материал, фон, форма кнопок", "Material, backdrop, button shapes"), R.drawable.msg_theme)) {
             link("plateStyle", tr("Стиль подложек", "Surface style"), plateNames()[BuiltInFeatures.plateStyle()],
                     R.drawable.msg_theme, this::choosePlateStyle);
-            toggle("headerSurface", tr("Общий фон шапок", "Header backdrop"), R.drawable.msg_customize,
-                    BuiltInFeatures::headerSurface, () -> changePlate(BuiltInFeatures.HEADER_SURFACE, !BuiltInFeatures.headerSurface()));
-            toggle("headerPlate", tr("Подложка шапки чата", "Chat header plate"), R.drawable.msg_customize,
-                    BuiltInFeatures::headerPlate, () -> changePlate(BuiltInFeatures.HEADER_PLATE, !BuiltInFeatures.headerPlate()));
-            toggle("headerPlateBlur", tr("Размытие под шапкой", "Blur behind the header"), R.drawable.msg_customize,
-                    BuiltInFeatures::headerPlateBlur, () -> changePlate(BuiltInFeatures.HEADER_PLATE_BLUR, !BuiltInFeatures.headerPlateBlur()));
-            toggle("chatHeaderStackBlur", tr("Размытие всей шапки чата", "Blur the entire chat header"), R.drawable.msg_customize,
-                    BuiltInFeatures::chatHeaderStackBlur, () -> changePlate(BuiltInFeatures.CHAT_HEADER_STACK_BLUR, !BuiltInFeatures.chatHeaderStackBlur()));
-            toggle("groupHeaderButtons", tr("Объединять кнопки шапки", "Group header buttons"), R.drawable.msg_customize,
-                    BuiltInFeatures::groupHeaderButtons, () -> changePlate(BuiltInFeatures.GROUP_HEADER_BUTTONS, !BuiltInFeatures.groupHeaderButtons()));
-            toggle("bottomSurface", tr("Общий фон нижних панелей", "Bottom bar backdrop"), R.drawable.msg_customize,
-                    BuiltInFeatures::bottomSurface, () -> changePlate(BuiltInFeatures.BOTTOM_SURFACE, !BuiltInFeatures.bottomSurface()));
-            toggle("inputPlate", tr("Подложка панели ввода", "Input plate"), R.drawable.msg_customize,
-                    BuiltInFeatures::inputPlate, () -> changePlate(BuiltInFeatures.INPUT_PLATE, !BuiltInFeatures.inputPlate()));
+            link("inputPlate", tr("Фон панели ввода", "Composer surface"),
+                    app.exteraless.appearance.SurfaceControlsPicker.composerSummary(), R.drawable.msg_customize, () -> {
+                        if (getParentActivity() != null) showDialog(app.exteraless.appearance.SurfaceControlsPicker.composer(
+                                getParentActivity(), getResourceProvider(), this::refreshDesign));
+                    });
             link("composerButtonShape", ComposerButtonShape.title(),
                     ComposerButtonShape.name(BuiltInFeatures.composerButtonShape()), R.drawable.msg_customize,
                     () -> {
@@ -343,19 +345,20 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                             showDialog(ComposerButtonShape.create(getParentActivity(), getResourceProvider(), this::refreshDesign));
                         }
                     });
-            toggle("inputPlateBlur", tr("Размытие под панелью ввода", "Blur behind the composer"), R.drawable.msg_customize,
-                    BuiltInFeatures::inputPlateBlur, () -> changePlate(BuiltInFeatures.INPUT_PLATE_BLUR, !BuiltInFeatures.inputPlateBlur()));
-            toggle("separateMediaActions", tr("Раздельные кнопки выбора медиа", "Separate media selection buttons"), R.drawable.msg_customize,
+            toggle("separateMediaActions", tr("Отдельные кнопки при выборе медиа", "Separate buttons when selecting media"), R.drawable.msg_customize,
                     BuiltInFeatures::separateMediaActions, () -> changePlate(BuiltInFeatures.SEPARATE_MEDIA_ACTIONS, !BuiltInFeatures.separateMediaActions()));
-            toggle("chatCards", tr("Карточки чатов", "Chat cards"), R.drawable.msg_discussion,
-                    ChatCardStyle::enabled, () -> {
-                        ChatCardStyle.setEnabled(!ChatCardStyle.enabled());
-                        refreshDesign();
+        }
+
+        header("Список чатов", "Chat list");
+        if (advancedAppearance(AppearanceGroup.CHAT_LIST, tr("Настроить список чатов", "Customize chat list"),
+                tr("Карточки, плотность и фон", "Cards, density and background"), R.drawable.msg_discussion)) {
+            link("chatCards", tr("Карточки чатов", "Chat cards"), ChatCardStyle.enabled()
+                            ? tr("Включены", "On") + " · " + app.exteraless.appearance.ChatCardStylePicker.summary()
+                            : tr("Выключены · Настроить карточки", "Off · Customize cards"), R.drawable.msg_discussion,
+                    () -> {
+                        if (getParentActivity() != null) showDialog(app.exteraless.appearance.ChatCardStylePicker.create(
+                                getParentActivity(), getResourceProvider(), this::refreshDesign));
                     });
-            if (ChatCardStyle.enabled()) {
-                link("chatBackdrop", tr("Фон списка чатов", "Chat list background"),
-                        chatBackdropNames()[ChatCardStyle.getBackdropPreset()], R.drawable.msg_theme, this::chooseChatBackdrop);
-            }
         }
 
         header("Запуск и украшения", "Launch and decoration");
@@ -945,85 +948,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 });
     }
 
-    private String[] chatBackdropNames() {
-        return new String[]{tr("Как в теме", "Theme default"), tr("Нейтральный", "Neutral"),
-                tr("Тональный", "Tonal"), tr("Контрастный", "High separation")};
-    }
-
-    private void chooseChatBackdrop() {
-        if (getParentActivity() == null) return;
-        Activity context = getParentActivity();
-        String title = tr("Фон списка чатов", "Chat list background");
-        String[] names = chatBackdropNames();
-        int selected = ChatCardStyle.getBackdropPreset();
-        java.util.function.IntConsumer choose = preset -> {
-            ChatCardStyle.setBackdropPreset(preset);
-            updateRows();
-            if (listAdapter != null) listAdapter.notifyDataSetChanged();
-        };
-        if (!BuiltInFeatures.expressiveSettings()) {
-            showDialog(org.telegram.ui.Components.AlertsCreator.createSingleChoiceDialog(context, names,
-                    title, selected, (dialog, preset) -> choose.accept(preset)));
-            return;
-        }
-        Theme.ResourcesProvider provider = getResourceProvider();
-        ExpressiveActionSheet sheet = new ExpressiveActionSheet(context, provider, title);
-        ExpressiveStyle colors = new ExpressiveStyle(provider);
-        for (int i = 0; i < names.length; i++) {
-            final int preset = i;
-            boolean active = selected == i;
-            int fill = active ? colors.primary : ExpressiveStyle.mix(colors.surface, colors.primary, .09f);
-            int ink = active ? ExpressiveStyle.ink(fill) : colors.text;
-            LinearLayout row = new LinearLayout(context);
-            row.setLayoutDirection(org.telegram.messenger.LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(AndroidUtilities.dp(64));
-            row.setPaddingRelative(AndroidUtilities.dp(12), AndroidUtilities.dp(8), AndroidUtilities.dp(12), AndroidUtilities.dp(8));
-            row.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(fill, 24, 24), ink));
-            row.setSelected(active);
-            row.setContentDescription(names[i]);
-
-            LinearLayout preview = new LinearLayout(context);
-            preview.setOrientation(LinearLayout.VERTICAL);
-            preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            preview.setPadding(AndroidUtilities.dp(5), AndroidUtilities.dp(5), AndroidUtilities.dp(5), AndroidUtilities.dp(5));
-            preview.setBackground(ExpressiveStyle.shape(ChatCardStyle.backdropColor(provider, preset), 12, 12));
-            for (int card = 0; card < 2; card++) {
-                View sample = new View(context);
-                sample.setBackground(ExpressiveStyle.shape(ChatCardStyle.cardColor(provider, preset), card == 0 ? 8 : 3, card == 0 ? 3 : 8));
-                preview.addView(sample, ExpressiveStyle.row(-1, 0, 1, card == 0 ? 0 : 2));
-            }
-            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(AndroidUtilities.dp(70), AndroidUtilities.dp(44));
-            previewParams.setMarginEnd(AndroidUtilities.dp(12));
-            row.addView(preview, previewParams);
-            TextView label = ExpressiveStyle.label(context, names[i], 16, ink, true);
-            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            if (active) {
-                android.graphics.drawable.Drawable check = context.getResources().getDrawable(R.drawable.baseline_check_24).mutate();
-                check.setTint(ink);
-                check.setBounds(0, 0, AndroidUtilities.dp(24), AndroidUtilities.dp(24));
-                label.setCompoundDrawablesRelative(null, null, check, null);
-                label.setCompoundDrawablePadding(AndroidUtilities.dp(8));
-            }
-            row.setOnClickListener(v -> {
-                if (sheet.isDismissed()) return;
-                sheet.dismiss();
-                choose.accept(preset);
-            });
-            sheet.addContentView(row);
-        }
-        sheet.addCenteredChoice(org.telegram.messenger.LocaleController.getString(R.string.Cancel), false, true, null);
-        showDialog(sheet);
-    }
-
     private void choosePlateStyle() {
-        showInterfaceChoice(tr("Стиль подложек", "Surface style"), plateNames(),
-                BuiltInFeatures.plateStyle(), which -> {
-                    if (BuiltInFeatures.plateStyle() == which) return;
-                    BuiltInFeatures.setInt(BuiltInFeatures.PLATE_STYLE, which);
-                    refreshDesign();
-                });
+        if (getParentActivity() != null) showDialog(app.exteraless.appearance.SurfaceStylePicker.create(
+                getParentActivity(), getResourceProvider(), this::refreshDesign));
     }
 
     private void chooseSplashStyle() {
@@ -1167,6 +1094,18 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         HashMap<Integer, String> stable = new HashMap<>();
         HashSet<String> remaining = new HashSet<>(actual.values());
         HashSet<String> retiredSlots = new HashSet<>();
+        // Preserve the deleted header setting's old positional search slot, without exposing it.
+        if (remaining.contains("headerSurface")) {
+            for (String key : new String[]{"groupHeaderButtons", "headerPlate", "headerPlateBlur"}) {
+                if (remaining.add(key)) retiredSlots.add(key);
+            }
+        }
+        if (remaining.contains("inputPlate")) {
+            for (String key : new String[]{"bottomSurface", "inputPlateBlur"}) {
+                if (remaining.add(key)) retiredSlots.add(key);
+            }
+        }
+        if (remaining.contains("chatCards") && remaining.add("chatBackdrop")) retiredSlots.add("chatBackdrop");
         if (remaining.contains("profileStudio")) {
             for (String key : new String[]{"centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"}) {
                 if (remaining.add(key)) retiredSlots.add(key);
@@ -1220,6 +1159,15 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     @Override
     protected String resolveRowKey(String key) {
+        if (key != null && page == PAGE_INTERFACE) {
+            String movedSurface = switch (key.toLowerCase(java.util.Locale.ROOT)) {
+                case "headerplate", "headerplateblur", "chatheaderstackblur" -> "headerSurface";
+                case "bottomsurface", "inputplateblur" -> "inputPlate";
+                case "chatbackdrop" -> "chatCards";
+                default -> null;
+            };
+            if (movedSurface != null && super.resolveRowKey(movedSurface) != null) return movedSurface;
+        }
         if (key != null && page == PAGE_INTERFACE
                 && super.resolveRowKey("profileStudio") != null) {
             for (String moved : new String[]{"centeredProfile", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette"}) {

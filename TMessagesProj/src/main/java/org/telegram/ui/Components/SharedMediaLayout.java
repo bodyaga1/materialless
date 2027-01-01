@@ -316,7 +316,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 View view = (View) getParent();
                 // float x = ev.getX() - view.getX() - getX() - mediaPages[0].getX();
                 float y = ev.getY() - view.getY() - getY() - mediaPages[0].getY();
-                if (y > (hasSeparatedStoryGrid(selectedType) ? mediaPages[0].listView.getTop() : pagesTabsTop)) {
+                if (y > (hasSeparatedStoryGrid(selectedType)
+                        ? getStoryGridClipTop(selectedType) - mediaPages[0].getY() : pagesTabsTop)) {
                     maybePinchToZoomTouchMode = true;
                 }
             }
@@ -2464,6 +2465,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                         for (MediaPage mp : mediaPages) {
                             if (mp != null && mp.listView != null) {
                                 final int paddingTopOld = mp.listView.getPaddingTop();
+                                setPageOverscan(mp.listView, mp.selectedType);
+                                setPageOverscan(mp.animationSupportingListView, mp.selectedType);
                                 mp.listView.setPadding(
                                     mp.listView.getPaddingLeft(),
                                     getPagePaddingTop(mp.selectedType),
@@ -5731,7 +5734,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     fwdRestrictedHint.hide();
                 }
             }
-            if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN && !startedTracking && !maybeStartTracking && ev.getY() >= pagesTabsTop + dp(48 + 42)) {
+            final int type = mediaPages[0].selectedType;
+            final float swipeTop = hasSeparatedStoryGrid(type) ? getStoryGridClipTop(type) : pagesTabsTop + dp(48 + 42);
+            if (ev != null && ev.getAction() == MotionEvent.ACTION_DOWN && !startedTracking && !maybeStartTracking && ev.getY() >= swipeTop) {
                 startedTrackingPointerId = ev.getPointerId(0);
                 maybeStartTracking = true;
                 startedTrackingX = (int) ev.getX();
@@ -5957,6 +5962,15 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         scrollSlidingTextTabStrip.setMaterialProfile();
         for (MediaPage page : mediaPages) {
             if (page == null || page.emptyView == null) continue;
+            if (pagesFullscreen) {
+                setPageOverscan(page.listView, page.selectedType);
+                setPageOverscan(page.animationSupportingListView, page.selectedType);
+                page.listView.setPadding(page.listView.getPaddingLeft(),
+                        page.listView.hintPaddingTop = getPagePaddingTop(page.selectedType),
+                        page.listView.getPaddingRight(), page.listView.getPaddingBottom());
+                updateEmptyViewport(page);
+                if (page.progressView != null) updateProgressViewLayout(page);
+            }
             page.emptyView.title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
             page.emptyView.title.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         }
@@ -11650,6 +11664,17 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
     @Override
     protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        if (child instanceof MediaPage && hasSeparatedStoryGrid(((MediaPage) child).selectedType)) {
+            // The profile pill is opaque and must never sit on top of a thumbnail.
+            // Clip against its real translated bottom as well as the new requested
+            // viewport: either can lead briefly during player show/hide relayout.
+            final int type = ((MediaPage) child).selectedType;
+            final int save = canvas.save();
+            canvas.clipRect(0, getStoryGridClipTop(type), getWidth(), getHeight() + pagesOverscanBottom);
+            final boolean drawn = super.drawChild(canvas, child, drawingTime);
+            canvas.restoreToCount(save);
+            return drawn;
+        }
         if (pagesFullscreen && child instanceof MediaPage && pagesVisibleOverscanTop < pagesOverscanTop) {
             canvas.save();
             canvas.clipRect(0, -pagesVisibleOverscanTop, getWidth(), getHeight() + pagesOverscanBottom);
@@ -12346,7 +12371,18 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     }
 
     private int getPageListTopMargin(int type) {
-        return hasSeparatedStoryGrid(type) ? getTabsContentTop(type) : -pagesOverscanTop;
+        // Album tabs are a viewport boundary too, not scrollable top padding.
+        // Otherwise RecyclerView (clipToPadding=false) draws stories through them.
+        return hasSeparatedStoryGrid(type) ? getTabsContentTop(type) + getStoriesTabsPadding(type) : -pagesOverscanTop;
+    }
+
+    private float getStoryGridClipTop(int type) {
+        float top = getPageListTopMargin(type);
+        if (scrollSlidingTextTabStrip != null && scrollSlidingTextTabStrip.getHeight() > 0) {
+            top = Math.max(top, scrollSlidingTextTabStrip.getY() + scrollSlidingTextTabStrip.getHeight()
+                    + dp(8) + getStoriesTabsPadding(type));
+        }
+        return top;
     }
 
     private void setPageOverscan(InternalListView listView, int type) {
@@ -12425,7 +12461,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
     private void updateEmptyViewport(MediaPage page) {
         if (pagesFullscreen && page.emptyView != null) {
-            page.emptyView.setPadding(0, hasSeparatedStoryGrid(page.selectedType) ? getTabsContentTop(page.selectedType)
+            page.emptyView.setPadding(0, hasSeparatedStoryGrid(page.selectedType) ? getPageListTopMargin(page.selectedType)
                     : pagesTabsTop + (materialProfile ? dp(54) : 0), 0, pagesPaddingBottom);
         }
     }
@@ -12434,8 +12470,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         final boolean photos = page.selectedType == TAB_PHOTOVIDEO || isAnyStoryPageType(page.selectedType);
         final FrameLayout.LayoutParams lp = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, photos ? 0 : 12, 48 + (photos ? 8 : 12), photos ? 0 : 12, photos ? 0 : 12);
         if (hasSeparatedStoryGrid(page.selectedType)) {
-            // Its parent already reserves the complete player + tabs viewport.
-            lp.topMargin = getPagePaddingTop(page.selectedType);
+            // The progress view is the list's sibling, so it needs the same absolute viewport origin.
+            lp.topMargin = getPageListTopMargin(page.selectedType) + getPagePaddingTop(page.selectedType);
         } else {
             lp.topMargin += getStoriesTabsPadding(page.selectedType) + topLayoutPadding;
         }

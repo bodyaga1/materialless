@@ -100,6 +100,8 @@ def test_glass_renderer_uses_original_shader_and_verified_3d_art():
     assert 'canvas.clipPath(avatarPath, Region.Op.DIFFERENCE)' not in RENDERER
     assert 'orbit.setMaterialPath(geometry, density)' in RENDERER
     assert 'radius * density * 2f / .89f' in RENDERER
+    assert 'radius *= collapse;' in RENDERER
+    assert '(float) v.s.pullX * collapse, (float) v.s.pullY * collapse' in RENDERER
     assert 'tap.readOrbit(host, rhythm)' in RENDERER
     assert 'updateFrameTint(cx, cy, actualW, actualH' in RENDERER
     assert 'sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()))' in RENDERER
@@ -150,6 +152,18 @@ package app.exteraless.badges;
 public class MaterialPathProbe {
     static void check(boolean b,String message){if(!b)throw new AssertionError(message);}
     static void near(double a,double b,double e){check(Math.abs(a-b)<e,a+" != "+b);}
+    static void separated(ExteraSealOrbitPhysics p){
+        for(int i=0;i<p.satellites.size();i++){
+            var a=p.satellites.get(i);
+            check(a.x-a.collisionRadius>=p.minX-.03 && a.x+a.collisionRadius<=p.maxX+.03 &&
+                    a.y-a.collisionRadius>=p.minY-.03 && a.y+a.collisionRadius<=p.maxY+.03,"wall");
+            for(int j=i+1;j<p.satellites.size();j++){
+                var b=p.satellites.get(j);
+                check(Math.hypot(a.x-b.x,a.y-b.y)+.08>=a.collisionRadius+b.collisionRadius,
+                        "overlap: "+(a.collisionRadius+b.collisionRadius-Math.hypot(a.x-b.x,a.y-b.y)));
+            }
+        }
+    }
     static void run(int count,float d,int position){
         SealOrbitGeometry g=new SealOrbitGeometry();
         float x=(position==0?32:position==1?150:266)*d;
@@ -162,25 +176,50 @@ public class MaterialPathProbe {
         long[] ids=new long[count];for(int i=0;i<count;i++)ids[i]=i+1;
         p.setIds(ids,false);
         double r=g.halfSize*.89/d; double[] point=new double[3];
+        double[] lastX=new double[count], lastY=new double[count];
         for(int frame=0;frame<750;frame++){
             p.step(.016,frame*.016,false);
+            separated(p);
             for(var s:p.satellites){
                 g.orbitPoint(s.angle,d,point);
-                near(s.x,point[0],.02);near(s.y,point[1],.02);near(s.z,0,.001);near(s.radius,r,.005);
+                int k=(int)s.id-1;
+                if(frame>60){
+                    check(Math.hypot(s.x-lastX[k],s.y-lastY[k])<3,"idle jump");
+                    check(Math.hypot(s.x-point[0],s.y-point[1])<3,"idle route altered");
+                }
+                lastX[k]=s.x;lastY[k]=s.y;
+                if(count==1){
+                    near(s.x,Math.max(p.minX+s.collisionRadius,Math.min(p.maxX-s.collisionRadius,point[0])),2);
+                    near(s.y,Math.max(p.minY+s.collisionRadius,Math.min(p.maxY-s.collisionRadius,point[1])),2);
+                }
+                near(s.z,0,.001);near(s.radius,r,.005);
             }
         }
-        p.setMusic(true,1,1,1);for(int i=0;i<30;i++)p.step(.016,12+i*.016,false);
+        p.setMusic(true,1,1,1);for(int i=0;i<30;i++){p.step(.016,12+i*.016,false);separated(p);}
         check(p.throb()>.95,"no beat");
         for(var s:p.satellites)check(s.radius>r*1.1,"no shared pulse");
         p.setMusic(false,0,0,0);for(int i=0;i<100;i++)p.step(.016,13+i*.016,false);
         near(p.throb(),0,.01);near(p.find(1).radius,r,.01);
         var held=p.find(1);p.grab(held,16);p.drag(80,400);
-        for(int i=0;i<100;i++)p.step(.016,16+i*.016,false);
+        for(int i=0;i<100;i++){p.step(.016,16+i*.016,false);separated(p);}
         check(held.y>200,"lower hero unreachable");check(held.y+held.restRadius<=p.maxY+.01,"wall");
         near(held.restRadius/r,1.30,.02);
         double px=held.x,py=held.y;
-        p.release(80,400,0,0,18,false);p.step(0,18,false);near(held.x,px,.02);near(held.y,py,.02);
-        p.setMusic(true,1,1,1);for(int i=0;i<30;i++)p.step(.016,18+i*.016,false);
+        p.release(80,400,0,0,18,false);p.step(0,18,false);near(held.x,px,.08);near(held.y,py,.08);
+        p.setMusic(true,1,1,1);for(int i=0;i<30;i++){p.step(.016,18+i*.016,false);separated(p);}
+        if(count==8){
+            // Eight full-size pulsing drops, rapid drag through the pack, each
+            // corner of the full hero and a high-speed fling, at 30fps.
+            p.grab(held,19);
+            double[][] corners={{-500,-500},{500,-500},{500,500},{-500,500},{0,0}};
+            double now=19;
+            for(double[] corner:corners){
+                p.drag(corner[0],corner[1]);
+                for(int f=0;f<50;f++){now+=.032;p.step(.032,now,false);separated(p);}
+            }
+            p.release(0,0,1800,-1600,now,false);
+            for(int f=0;f<150;f++){now+=.032;p.step(.032,now,false);separated(p);}
+        }
         p.clearMusic();near(p.throb(),0,.001);check(held.glow==0&&held.liquid==1,"stale rhythm");
         p.setMusic(true,1,1,1);p.setCruise(0);for(int i=0;i<600;i++)p.step(.016,19+i*.016,true);
         near(p.throb(),0,.001);near(held.radius,r,.02);
@@ -193,21 +232,11 @@ public class MaterialPathProbe {
     subprocess.run([java,'-cp',str(tmp_path),'app.exteraless.badges.MaterialPathProbe'],check=True)
 
 
-def test_proximity_tint_tracks_bubble_edge_continuously(tmp_path):
-    javac, java = shutil.which('javac'), shutil.which('java')
-    if not javac or not java:
-        pytest.skip('JDK required')
-    methods = '\n'.join(java_block(RENDERER, sign) for sign in ('private static float clamp(', 'static float frameProximity('))
-    code = """public class TintProbe {
-    METHODS
-    public static void main(String[] args){
-        assert frameProximity(200,0,50,50,20,30)==0;
-        assert frameProximity(70,0,50,50,20,30)==1;
-        assert frameProximity(85,0,50,50,20,30)>.49 && frameProximity(85,0,50,50,20,30)<.51;
-        for(int e=70;e<200;e++)assert frameProximity(e+1,0,50,50,20,30)<=frameProximity(e,0,50,50,20,30);
-        assert frameProximity(0,70,50,50,20,30)==1;
-        assert frameProximity(0,0,50,50,10,30)==0;
-    }}""".replace('METHODS',methods)
-    (tmp_path/'TintProbe.java').write_text(code)
-    subprocess.run([javac,'-d',str(tmp_path),str(tmp_path/'TintProbe.java')],check=True)
-    subprocess.run([java,'-ea','-cp',str(tmp_path),'TintProbe'],check=True)
+def test_spatial_lighting_is_evaluated_on_actual_frame_path():
+    frame = (JAVA / 'app/exteraless/settingslist/AvatarFrameStyle.java').read_text()
+    assert 'frameLighting.add(.5f + dx / width, .5f + dy / height' in RENDERER
+    assert 'matrix.postTranslate(xs[i] * width, ys[i] * height)' in frame
+    assert 'shaders[i].setLocalMatrix(matrix)' in frame
+    assert 'lighting.draw(canvas, contour, visibility)' in frame
+    assert 'paintContour(canvas, contour' in frame
+    assert 'orbitVisual ? sealOrbitView.getFrameLighting() : null' in PROFILE

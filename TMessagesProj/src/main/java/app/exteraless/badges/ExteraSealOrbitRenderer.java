@@ -22,6 +22,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 import app.exteraless.settingslist.ProfileAvatarShape;
+import app.exteraless.settingslist.AvatarFrameStyle;
 import com.exteragram.messenger.player.rhythm.RhythmTap;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.SharedConfig;
@@ -57,8 +58,8 @@ final class ExteraSealOrbitRenderer {
     private final Region avatarRegion = new Region(), clipRegion = new Region();
     private final RhythmTap.State rhythm = new RhythmTap.State();
     private boolean rhythmConsumerActive;
-    private float beatEnvelope, avatarPulse, frameTintAmount;
-    private int frameTintColor;
+    private float beatEnvelope, avatarPulse;
+    private final AvatarFrameStyle.Lighting frameLighting = new AvatarFrameStyle.Lighting();
     private ProfileAvatarShape.Morph shape;
     private View background;
     private ExteraSealDropShader.Backdrop backBackdrop, frontBackdrop;
@@ -112,8 +113,7 @@ final class ExteraSealOrbitRenderer {
     }
 
     float getAvatarPulse() { return avatarPulse; }
-    float getFrameTintAmount() { return frameTintAmount; }
-    int getFrameTintColor() { return frameTintColor; }
+    AvatarFrameStyle.Lighting getFrameLighting() { return frameLighting; }
 
     private void invalidateAvatar() {
         avatar.invalidate();
@@ -140,8 +140,9 @@ final class ExteraSealOrbitRenderer {
         setRhythmActive(false);
         orbit.clearMusic();
         beatEnvelope = 0f;
-        if (avatarPulse != 0f || frameTintAmount != 0f) {
-            avatarPulse = frameTintAmount = 0f;
+        boolean hadLights = frameLighting.clear();
+        if (avatarPulse != 0f || hadLights) {
+            avatarPulse = 0f;
             invalidateAvatar();
         }
         cancelTouch();
@@ -232,7 +233,7 @@ final class ExteraSealOrbitRenderer {
             float gx = (float) s.x * density, gy = (float) s.y * density, radius = (float) s.radius;
             gx = SealOrbitGeometry.collapseCoordinate(cx, geometry.centerX, gx, collapse);
             gy = SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, gy, collapse);
-            radius *= .35f + .65f * collapse;
+            radius *= collapse; // positions and solid glass shrink in the same proportion
             visual.x = gx;
             visual.y = gy;
             visual.radius = radius;
@@ -251,7 +252,7 @@ final class ExteraSealOrbitRenderer {
             sorted.add(visual);
         }
         sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()));
-        if (updateFrameTint(cx, cy, actualW, actualH, density, collapse, dt, motion) || pulseChanged) invalidateAvatar();
+        if (updateFrameTint(cx, cy, actualW, actualH, density, collapse) || pulseChanged) invalidateAvatar();
         boolean liquid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && canvas.isHardwareAccelerated() && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
         if (liquid && background != null) prepareBackdrops();
@@ -268,7 +269,7 @@ final class ExteraSealOrbitRenderer {
                 float dim = 0f;
                 float wobble = WOBBLE * (1f - .45f * clamp(grow)) * (float) v.s.liquid;
                 shader.set(v.radius, 1f / density, time, flow, wobble, dim, (float) v.s.glow,
-                        1f + grow, (float) v.s.pullX, (float) v.s.pullY, (float) v.s.squashX, (float) v.s.squashY, v.alpha);
+                        1f + grow, (float) v.s.pullX * collapse, (float) v.s.pullY * collapse, (float) v.s.squashX, (float) v.s.squashY, v.alpha);
                 ExteraSealDropShader.Backdrop backdrop = frontBackdrop;
                 if (backdrop != null) shader.drawLens(canvas, backdrop.node, v.x, v.y, v.radius, density, 0);
                 drawShader(canvas, v, density, shader.body, shader.bodyReach());
@@ -302,43 +303,24 @@ final class ExteraSealOrbitRenderer {
     private static float clamp(float x) {
         return Float.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0f;
     }
-    private static float lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-    static float frameProximity(float dx, float dy, float halfW, float halfH, float radius, float range) {
-        if (halfW <= 0 || halfH <= 0 || radius <= 0 || range <= 0) return 0;
-        double distance = Math.hypot(dx, dy);
-        double edge = distance < .001 ? Math.min(halfW, halfH) : distance / Math.hypot(dx / halfW, dy / halfH);
-        float t = clamp(1f - (float) Math.max(0, Math.abs(distance - edge) - radius) / range);
-        return t * t * (3f - 2f * t);
-    }
-
     private boolean updateFrameTint(float cx, float cy, float width, float height, float density,
-                                    float collapse, double dt, boolean motion) {
-        float red = 0, green = 0, blue = 0, weight = 0, strongest = 0;
+                                    float collapse) {
+        frameLighting.beginUpdate();
+        if (width <= 0 || height <= 0 || collapse <= 0) return frameLighting.finishUpdate();
+        final float range = 30f * density;
         for (Visual v : sorted) {
-            float closeness = frameProximity(v.x - cx, v.y - cy, width / 2f, height / 2f,
-                    v.radius * density, 30f * density) * v.alpha;
-            if (closeness <= 0) continue;
-            int color = colors.applyAsInt(v.seal.kind);
-            red += Color.red(color) * closeness;
-            green += Color.green(color) * closeness;
-            blue += Color.blue(color) * closeness;
-            weight += closeness;
-            strongest = Math.max(strongest, closeness);
+            float radius = (float) v.s.collisionRadius * density * collapse;
+            float dx = v.x - cx, dy = v.y - cy;
+            // Keep only lights whose halo can reach the avatar's bounding rectangle.
+            // Unlike the previous global color, the gradient is evaluated against the
+            // real frame path, so every custom shape keeps its unlit sections intact.
+            float ex = Math.max(0, Math.abs(dx) - width * .5f);
+            float ey = Math.max(0, Math.abs(dy) - height * .5f);
+            if (Math.hypot(ex, ey) >= radius + range || v.alpha <= 0) continue;
+            frameLighting.add(.5f + dx / width, .5f + dy / height, radius / width,
+                    (radius + range) / width, colors.applyAsInt(v.seal.kind), v.alpha * collapse);
         }
-        float previous = frameTintAmount;
-        int oldColor = frameTintColor;
-        float k = motion ? (float) (1 - Math.exp(-dt / .10)) : 1f;
-        if (weight > 0) {
-            int target = Color.rgb(Math.round(red / weight), Math.round(green / weight), Math.round(blue / weight));
-            frameTintColor = previous <= .001f ? target : Color.rgb(
-                    Math.round(lerp(Color.red(oldColor), Color.red(target), k)),
-                    Math.round(lerp(Color.green(oldColor), Color.green(target), k)),
-                    Math.round(lerp(Color.blue(oldColor), Color.blue(target), k)));
-        }
-        frameTintAmount = clamp(lerp(previous, strongest * collapse, k));
-        if (frameTintAmount < .001f) frameTintAmount = 0f;
-        return Math.abs(frameTintAmount - previous) > .0001f || (frameTintAmount > 0f && frameTintColor != oldColor);
+        return frameLighting.finishUpdate();
     }
 
     private static void drawShader(Canvas canvas, Visual v, float density, Paint paint, float radius) {

@@ -46,8 +46,10 @@ public class WavySeekBar extends View {
     private boolean frozen;
     private boolean materialWave;
     private static final long SEEK_DURATION_MS = 180;
-    private boolean animateNextSeek, seekAnimating, tapPending;
-    private float seekFrom, tapFrom, downX;
+    private static final long MESSAGE_TRANSITION_MS = 260;
+    private boolean animateNextSeek, seekAnimating, tapPending, messageTransition;
+    private boolean hasRenderedProgress, pendingMessageTarget;
+    private float seekFrom, tapFrom, downX, lastRenderedProgress;
     private long seekStart;
     private final int touchSlop;
     private float maxAmplitude = dp(4);
@@ -94,8 +96,10 @@ public class WavySeekBar extends View {
         }
         frozen = value;
         lastFrame = 0;
-        if (value) clearSeekAnimation();
-        else invalidate();
+        if (value) {
+            clearSeekAnimation();
+            hasRenderedProgress = false;
+        } else invalidate();
     }
 
     public void setMaxAmplitude(float px) {
@@ -119,6 +123,8 @@ public class WavySeekBar extends View {
         animateNextSeek = false;
         seekAnimating = false;
         tapPending = false;
+        messageTransition = false;
+        pendingMessageTarget = false;
     }
 
     public void resetProgress(float value) {
@@ -127,12 +133,38 @@ public class WavySeekBar extends View {
         invalidate();
     }
 
+    /**
+     * Bind another voice note without using a stale playback notification as
+     * the visual starting point. In particular MediaController can publish a
+     * reset of the old note synchronously before publishing the new note.
+     */
+    public void bindMessageProgress(float value) {
+        long now = SystemClock.elapsedRealtime();
+        final boolean wasRendered = hasRenderedProgress;
+        final float from = wasRendered ? lastRenderedProgress : renderedProgress(now);
+        // Release the old pointer with commit=false before adopting another note.
+        cancelDrag();
+        clearSeekAnimation();
+        if (wasRendered) {
+            beginSeek(from, value, now);
+            messageTransition = seekAnimating;
+            // A just-bound note may publish its saved fraction only after the
+            // player becomes ready, including when both initial positions are zero.
+            pendingMessageTarget = canAnimateSeek();
+        } else {
+            // The first appearance of the player, or a hidden/downloaded view.
+            resetProgress(value);
+        }
+    }
+
     private boolean canAnimateSeek() {
         return materialWave && !frozen && app.exteraless.appearance.MaterialMotion.enabled();
     }
 
     private void beginSeek(float from, float target, long now) {
         progress = clampProgress(target);
+        messageTransition = false;
+        pendingMessageTarget = false;
         seekFrom = from;
         seekStart = now;
         seekAnimating = canAnimateSeek() && Math.abs(progress - from) > .0001f;
@@ -145,15 +177,21 @@ public class WavySeekBar extends View {
         if (dragging) return tapPending ? tapFrom : dragProgress;
         if (!seekAnimating || !canAnimateSeek()) {
             seekAnimating = false;
+            messageTransition = false;
             return progress;
         }
-        float t = Math.max(0f, Math.min(1f, (now - seekStart) / (float) SEEK_DURATION_MS));
+        long duration = messageTransition ? MESSAGE_TRANSITION_MS : SEEK_DURATION_MS;
+        float t = Math.max(0f, Math.min(1f, (now - seekStart) / (float) duration));
         if (t >= 1f) {
             seekAnimating = false;
+            messageTransition = false;
             return progress;
         }
         float remaining = 1f - t;
-        float eased = 1f - remaining * remaining * remaining;
+        // A message switch starts and ends at rest; direct seeking keeps its
+        // existing responsive fast-out feel.
+        float eased = messageTransition ? t * t * (3f - 2f * t)
+                : 1f - remaining * remaining * remaining;
         return seekFrom + (progress - seekFrom) * eased;
     }
 
@@ -166,10 +204,23 @@ public class WavySeekBar extends View {
             long now = SystemClock.elapsedRealtime();
             beginSeek(renderedProgress(now), value, now);
         } else if (progress != value) {
-            // Normal playback updates are immediate. During a discrete seek,
-            // keep aiming at the actual live position, not a stale target.
-            progress = value;
-            invalidate();
+            // A reset of the old message may arrive before the new message's
+            // bind. A late resume fraction can also change the destination
+            // substantially during the morph. Rebase those discontinuities
+            // from the last drawn frame instead of replacing its position.
+            boolean rebase = materialWave && (value == 0f && progress > 0f
+                    || (pendingMessageTarget || messageTransition && seekAnimating) && Math.abs(progress - value) > .05f);
+            pendingMessageTarget = false;
+            if (rebase) {
+                long now = SystemClock.elapsedRealtime();
+                beginSeek(hasRenderedProgress ? lastRenderedProgress : renderedProgress(now), value, now);
+                messageTransition = seekAnimating;
+            } else {
+                // Ordinary playback ticks track the real target, including
+                // ticks received while an animated transition is running.
+                progress = value;
+                invalidate();
+            }
         }
     }
 
@@ -271,8 +322,16 @@ public class WavySeekBar extends View {
 
     @Override public void setEnabled(boolean enabled) {
         if (!enabled) {
+            // Downloading can temporarily hide/disable the seek control.
+            // Revoke touch ownership, but keep the message's visual binding.
             cancelDrag();
-            clearSeekAnimation();
+            cancelNextSeekAnimation();
+        } else if (!isEnabled() && hasRenderedProgress && materialWave && !frozen) {
+            // When the transfer plate gives way to the waveform, time may
+            // have elapsed off-screen. Start from the last visible thumb.
+            beginSeek(lastRenderedProgress, progress, SystemClock.elapsedRealtime());
+            messageTransition = seekAnimating;
+            pendingMessageTarget = canAnimateSeek();
         }
         super.setEnabled(enabled);
     }
@@ -280,6 +339,7 @@ public class WavySeekBar extends View {
     @Override protected void onDetachedFromWindow() {
         cancelDrag();
         clearSeekAnimation();
+        hasRenderedProgress = false;
         lastFrame = 0;
         super.onDetachedFromWindow();
     }
@@ -304,6 +364,10 @@ public class WavySeekBar extends View {
         float left = left();
         float right = right();
         float p = renderedProgress(now);
+        if (!frozen) {
+            lastRenderedProgress = p;
+            hasRenderedProgress = true;
+        }
         float thumbW = dragging ? dp(3) : dp(5);
         float x = left + p * (right - left);
         float gap = dp(6);

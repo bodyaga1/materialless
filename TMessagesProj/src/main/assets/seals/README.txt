@@ -12,3 +12,12 @@ Tools/pack_claude_mesh.py, with every original triangle, node transform, UV,
 material factor and embedded PNG preserved. Full-size viewing uses continuous
 real-time GLES rotation and stable studio shading; the original viewpoint
 atlas is retained for small orbit seals and as a fallback if GLES is unavailable.
+
+New model seals: end_crystal, totem, skippy and golden_apple use the
+project owner's supplied 3D models. The front/back PNGs and alpha WebP
+atlases retain the original shape and materials. Each yaw atlas has
+24 viewpoints (15-degree yaw), 6 columns by 4 rows; intrinsic loop
+atlases have 24 or 48 evenly sampled frames, 6 columns by 4 or 8 rows.
+The Android renderer interpolates neighbouring frames, decodes atlases
+off the UI thread, shares a byte-bounded cache, and uses static artwork if
+motion is disabled or an atlas cannot be read. Art is cosmetic only.

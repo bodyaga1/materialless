@@ -21,7 +21,7 @@ def test_picker_is_staged_and_uses_actual_rendering_roles():
     assert "for (int id = 0; id < 3; id++)" in PICKER
     for method in ("getEdgeMargin(style)", "getHeaderGap(style)",
                    "getHeaderButtonFillColor(provider, style)",
-                   "getHeaderPositiveFillColor(provider, style)",
+                   "getHeaderButtonIconColor(provider, style)",
                    "getHeaderOutlineColor(provider, style)"):
         assert method in PICKER
     assert "LocaleController.isRTL" in PICKER
@@ -144,3 +144,25 @@ def test_ios_header_places_avatar_and_title_in_independent_touchable_plates():
     assert "getCenteredChatTitleWidth(getWidth()) - subtitleTextView.getMeasuredWidth()" in layout
     assert "menuItem.setAnchor(avatarImageView);" in java_block(avatar, "public void setAvatarOptionsMenuItem(")
     assert "item.getAnchor() == avatarView" in java_block(bar, "public boolean getMenuItemGlassRect(")
+
+
+def test_live_header_preview_is_reusable_theme_aware_and_draft_only():
+    factory = java_block(PICKER, "public static Preview createPreview(")
+    assert "new Preview(context, provider, style, backdrop, blurMode, chatPlate)" in factory
+    state = java_block(PICKER, "public void setState(")
+    assert "invalidate();" in state and "BuiltInFeatures.set" not in state
+    assert "livePreview.setState(choice, backdrop, blurMode, chatPlate)" in PICKER
+    assert "BuiltInFeatures.headerBlurMode()" in PICKER
+    assert "new IconsResources(resources)" in PICKER
+    for icon in ("ic_ab_back", "outline_header_search", "ic_ab_other", "msg_pinnedlist"):
+        assert "R.drawable." + icon in PICKER
+    assert "R.drawable.ic_ab_done" not in PICKER
+    assert "new AvatarDrawable(provider)" in PICKER
+    assert "Theme.getCachedWallpaperNonBlocking()" in PICKER
+    assert "getConstantState().newDrawable(resources).mutate()" in PICKER
+    for key in ("chat_wallpaper", "chat_inBubble", "chat_outBubble",
+                "chat_messageTextIn", "chat_messageTextOut"):
+        assert "Theme.key_" + key in PICKER
+    assert "blurMode == 2 ? pinBottom" in PICKER
+    assert "AppearancePreviewScene.blurAvailable() && canvas.isHardwareAccelerated()" in PICKER
+    assert "RenderEffect.createBlurEffect" in PICKER

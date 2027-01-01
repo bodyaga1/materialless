@@ -158,7 +158,7 @@ class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
                 if (!redesign && !key.equals("materiallessRedesigns") && !key.equals("tapVibration")) continue;
                 if (!sdk && Arrays.asList("customAccents","scrollBlur","scrollBlurStrength").contains(key)) continue;
                 if (!expressive && Arrays.asList("centeredProfile","hideUnusedSettings").contains(key)) continue;
-                if (!cards && key.equals("chatBackdrop")) continue;
+                if(List.of("groupHeaderButtons","headerPlate","headerPlateBlur","bottomSurface","inputPlateBlur","chatBackdrop").contains(key)) { offset++; continue; }
                 expected.put(offset++,key); visible.add(key);
             }
         }

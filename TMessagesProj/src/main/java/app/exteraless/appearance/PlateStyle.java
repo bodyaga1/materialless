@@ -64,7 +64,9 @@ public final class PlateStyle {
         return new Drawable() {
             private int alpha = 255;
             @Override public void draw(Canvas canvas) {
-                if (alpha == 0 || !BuiltInFeatures.headerSurface()) return;
+                final boolean surface = BuiltInFeatures.headerSurface();
+                final boolean blur = BuiltInFeatures.headerPlateBlur();
+                if (alpha == 0 || !surface && (!blur || factory == null)) return;
                 int save = alpha < 255 ? canvas.saveLayerAlpha(getBounds().left, getBounds().top,
                         getBounds().right, getBounds().bottom, alpha) : -1;
                 try {
@@ -73,9 +75,12 @@ public final class PlateStyle {
                         paintCorners(canvas, getBounds(), Theme.getColor(Theme.key_windowBackgroundGray, colors));
                         plate.draw(canvas, getBounds().left, getBounds().top, getBounds().right, getBounds().bottom,
                                 0, ChatHeaderUiHelper.getPlateBottomRadius(), Theme.getColor(Theme.key_windowBackgroundWhite, colors), 211, false);
+                    } else if (surface) {
+                        plate.draw(canvas, getBounds().left, getBounds().top, getBounds().right, getBounds().bottom,
+                                0, ChatHeaderUiHelper.getPlateBottomRadius(), Theme.getColor(Theme.key_windowBackgroundWhite, colors), 211, blur);
                     } else {
                         plate.drawEdgeBlur(canvas, getBounds().left, getBounds().top, getBounds().right, getBounds().bottom,
-                                false, BuiltInFeatures.headerPlateBlur());
+                                false, blur);
                     }
                 } finally {
                     if (save != -1) canvas.restoreToCount(save);

@@ -29,6 +29,49 @@ public final class ChatCardStyle {
     private static final float SMALL_RADIUS_DP = 10f;
     private static final float GAP_DP = 1.5f;
 
+    public static final String DENSITY_PREF_KEY = "materialless_chat_card_density";
+    public static final String RADIUS_PREF_KEY = "materialless_chat_card_radius";
+    public static final int DENSITY_COMPACT = 0, DENSITY_STANDARD = 1, DENSITY_SPACIOUS = 2;
+    public static final int RADIUS_SUBTLE = 0, RADIUS_STANDARD = 1, RADIUS_ROUND = 2;
+
+    /** Draft values for a real list preview. They never alter global preferences. */
+    public record Options(boolean enabled, int backdrop, int density, int radius) {
+        public Options {
+            backdrop = Math.max(BACKDROP_THEME, Math.min(BACKDROP_CONTRAST, backdrop));
+            density = validPreset(density, DENSITY_STANDARD);
+            radius = validPreset(radius, RADIUS_STANDARD);
+        }
+    }
+
+    private static int validPreset(int value, int fallback) {
+        return value >= 0 && value <= 2 ? value : fallback;
+    }
+
+    /** Density is list spacing rather than shrinking native avatars or touch targets. */
+    public static float gapDp(int density) {
+        switch (density) {
+            case DENSITY_COMPACT: return .5f;
+            case DENSITY_SPACIOUS: return 5.5f;
+            default: return GAP_DP;
+        }
+    }
+
+    public static float outerRadiusDp(int preset) {
+        switch (preset) {
+            case RADIUS_SUBTLE: return 16f;
+            case RADIUS_ROUND: return 36f;
+            default: return BIG_RADIUS_DP;
+        }
+    }
+
+    public static float innerRadiusDp(int preset) {
+        switch (preset) {
+            case RADIUS_SUBTLE: return 5f;
+            case RADIUS_ROUND: return 16f;
+            default: return SMALL_RADIUS_DP;
+        }
+    }
+
     public static final int BACKDROP_THEME = 0;
     public static final int BACKDROP_NEUTRAL = 1;
     public static final int BACKDROP_TONAL = 2;
@@ -50,6 +93,41 @@ public final class ChatCardStyle {
             enabled = MessagesController.getGlobalMainSettings().getBoolean(PREF_KEY, true);
         }
         return enabled;
+    }
+
+    private static boolean storedEnabled() {
+        // Unlike enabled(), the editor may inspect its dormant saved choice.
+        return MessagesController.getGlobalMainSettings().getBoolean(PREF_KEY, true);
+    }
+
+    private static int readPreset(String key, int fallback) {
+        try {
+            return validPreset(MessagesController.getGlobalMainSettings().getInt(key, fallback), fallback);
+        } catch (ClassCastException malformed) {
+            return fallback;
+        }
+    }
+
+    public static int getDensityPreset() {
+        return readPreset(DENSITY_PREF_KEY, DENSITY_STANDARD);
+    }
+    public static int getRadiusPreset() {
+        return readPreset(RADIUS_PREF_KEY, RADIUS_STANDARD);
+    }
+
+    public static Options options() {
+        return new Options(storedEnabled(), getBackdropPreset(), getDensityPreset(), getRadiusPreset());
+    }
+
+    /** Commit the entire staged editor in one preference transaction. Cancel never calls this. */
+    public static void applyOptions(Options options) {
+        MessagesController.getGlobalMainSettings().edit()
+                .putBoolean(PREF_KEY, options.enabled())
+                .putInt(BACKDROP_PREF_KEY, options.backdrop())
+                .putInt(DENSITY_PREF_KEY, options.density())
+                .putInt(RADIUS_PREF_KEY, options.radius()).apply();
+        enabled = options.enabled();
+        backdropPreset = options.backdrop();
     }
 
     public static void setEnabled(boolean value) {
@@ -128,13 +206,22 @@ public final class ChatCardStyle {
         }
     }
 
-    /** Боковые отступы и зазор между плитками: ставится на LayoutParams ячейки один раз при создании. */
+    /** The same row spacing for real RecyclerView cells and staged native previews. */
     public static void applyMargins(View view) {
+        applyMargins(view, enabled(), getDensityPreset());
+    }
+
+    public static void applyMargins(View view, boolean cards, int density) {
         final ViewGroup.LayoutParams lp = view.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
-            final int side = ChatHeaderUiHelper.getInputEdgeMargin();
-            final int gap = AndroidUtilities.dp(GAP_DP);
-            ((ViewGroup.MarginLayoutParams) lp).setMargins(side, gap, side, gap);
+            final int side = cards ? ChatHeaderUiHelper.getInputEdgeMargin() : 0;
+            final int gap = cards ? Math.max(1, AndroidUtilities.dp(gapDp(density))) : 0;
+            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) lp;
+            if (margins.leftMargin != side || margins.rightMargin != side
+                    || margins.topMargin != gap || margins.bottomMargin != gap) {
+                margins.setMargins(side, gap, side, gap);
+                view.setLayoutParams(margins);
+            }
         }
     }
 
@@ -156,7 +243,11 @@ public final class ChatCardStyle {
 
     /** Tonal pinned surface, constrained by the real theme's text contrast. */
     public static int pinnedCardColor(Theme.ResourcesProvider provider) {
-        final int base = cardColor(provider);
+        return pinnedCardColor(provider, getBackdropPreset());
+    }
+
+    public static int pinnedCardColor(Theme.ResourcesProvider provider, int preset) {
+        final int base = cardColor(provider, preset);
         final int accent = Theme.getColor(Theme.key_chats_unreadCounter, provider);
         final int toned = contrastSafeTone(base, accent, provider, PINNED_TONE_STRENGTHS);
         if (toned != base) return toned;
@@ -296,11 +387,16 @@ public final class ChatCardStyle {
     /** Retain the exact rendered outline when a dialog's parent also draws its touch ripple. */
     public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
                                 float selection, Path outline) {
-        final float big = AndroidUtilities.dp(BIG_RADIUS_DP);
-        final float small = AndroidUtilities.dp(SMALL_RADIUS_DP);
+        drawCard(canvas, rect, first, last, color, selection, outline, getRadiusPreset());
+    }
+
+    public static void drawCard(Canvas canvas, RectF rect, float first, float last, int color,
+                                float selection, Path outline, int radiusPreset) {
+        final float target = Math.max(0, Math.min(rect.width(), rect.height()) / 2f);
+        final float big = AndroidUtilities.dp(outerRadiusDp(radiusPreset));
+        final float small = AndroidUtilities.dp(innerRadiusDp(radiusPreset));
         final float top = small + (big - small) * first;
         final float bottom = small + (big - small) * last;
-        final float target = Math.min(rect.width(), rect.height()) / 2f;
         for (int corner = 0; corner < 4; corner++) {
             float base = corner < 2 ? top : bottom;
             float radius = AndroidUtilities.lerp(base, target, selection);
@@ -314,9 +410,12 @@ public final class ChatCardStyle {
 
     /** Returns the fill (high 32 bits) and ink (low 32 bits) from the same live palette. */
     public static long counterColors(boolean muted, Theme.ResourcesProvider resourcesProvider) {
+        return counterColors(muted, resourcesProvider, muted ? getBackdropPreset() : BACKDROP_THEME);
+    }
+
+    public static long counterColors(boolean muted, Theme.ResourcesProvider resourcesProvider, int preset) {
         final int fill, ink;
         if (muted) {
-            final int preset = getBackdropPreset();
             final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
             final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
             final int card = cardColorFromResolvedColors(bg, fg, preset);

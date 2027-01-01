@@ -45,6 +45,14 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 0));
         yes(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 3));
         no(SettingsBackupPolicy.validCloudInt("materialless_chat_backdrop", 4));
+        for(String key : new String[]{"materialless_chat_card_density","materialless_chat_card_radius"}) {
+            yes(SettingsBackupPolicy.allowsKey("mainconfig",key,true));
+            yes(SettingsBackupPolicy.allowsKey("mainconfig",key,false));
+            yes(SettingsBackupPolicy.expectedKind("mainconfig",key)==SettingsBackupPolicy.Kind.INT);
+            for(int i=0;i<3;i++) yes(SettingsBackupPolicy.validCloudInt(key,i));
+            no(SettingsBackupPolicy.validCloudInt(key,-1));no(SettingsBackupPolicy.validCloudInt(key,3));
+            no(SettingsBackupPolicy.inNumericDomain("mainconfig",key,new java.math.BigDecimal("3")));
+        }
         no(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", true));
         yes(SettingsBackupPolicy.allowsKey("mainconfig", "autoNightLocationLatitude3_long", false));
         yes(SettingsBackupPolicy.expectedKind("mainconfig", "autoNightLocationLatitude3_long") == SettingsBackupPolicy.Kind.LONG);
@@ -64,6 +72,8 @@ public class BackupPolicyHarness {
         yes(SettingsBackupPolicy.cloudKind("nkmrcfg", "OEAppearanceExteraMusicPlayer", false) == SettingsBackupPolicy.Kind.BOOL);
         no(SettingsBackupPolicy.allowsKey("nkmrcfg", "OEAppearanceExteraMusicPlayer_long", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "materialless_redesigns", true));
+        no(SettingsBackupPolicy.allowsKey("materialless_features", "group_header_buttons", true));
+        no(SettingsBackupPolicy.allowsKey("materialless_features", "group_header_buttons", false));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "expressive_settings", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "material_motion", true));
         yes(SettingsBackupPolicy.allowsKey("materialless_features", "large_settings_cards", true));

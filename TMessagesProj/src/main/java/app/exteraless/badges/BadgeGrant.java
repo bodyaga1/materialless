@@ -240,6 +240,11 @@ public final class BadgeGrant {
             case GUITAR_AZUSA -> tr("Номер гитары Адзусы", "Azusa's guitar number");
             case PIONEER -> tr("Номер «Первопроходца»", "Pioneer seal number");
             case CLAUDE_ORANGE -> tr("Номер печати Claude Orange", "Claude Orange seal number");
+            case END_CRYSTAL -> tr("Номер печати", "Seal number");
+            case TOTEM -> tr("Номер печати", "Seal number");
+            case SKIPPY -> tr("Номер печати", "Seal number");
+            case GOLDEN_APPLE -> tr("Номер печати", "Seal number");
+
             case SUPPORTER_SILVER -> tr("Номер серебряной печати", "Silver supporter seal number");
             case SUPPORTER_GOLD -> tr("Номер золотой печати", "Gold supporter seal number");
             case SUPPORTER_DIAMOND -> tr("Номер алмазной печати", "Diamond supporter seal number");

@@ -1,0 +1,12 @@
+Golden Apple (Enchanted Apple) seal art
+Source: user-provided Orchard.zip, EnchantedApple.blend (packed Gold.png texture).
+Archive SHA-256: ff5f57d52505f7791b802e60a06ec503af53fa6b2309a036f82c1bd1ab2a18a2
+Blend SHA-256: 29bcc6da21934b643a0bac35b79ea29badfa02a69fee701788e6e9d35ac34588
+Rendered directly from the six authored meshes and their original pixel texture, using the
+native Enchanted gold material including its 72-frame procedural purple shimmer driver.
+Only the studio camera/lighting and render transforms were added. Front/back are 512x512;
+yaw and loop atlases are 6 columns x 4 rows, 192x192 RGBA per tile, row-major, 24 tiles.
+Yaw: 15 degrees per frame. Loop: source animation sampled every third frame over 3 seconds
+(72 frames at 24fps), with one revolution and a small periodic vertical float.
+No author name or license was bundled in the source archive. Do not infer publication rights
+from this provenance record; obtain appropriate permission before public distribution.

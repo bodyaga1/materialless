@@ -1,6 +1,7 @@
 """Exercise the shared NFT spring/collision solver and the actual profile entry point."""
 from pathlib import Path
 import shutil
+import re
 import subprocess
 import pytest
 from java_source import java_block
@@ -259,7 +260,10 @@ def test_bubbles_tinted_and_drawn_below_unmodified_models():
     assert draw.index('canvas.clipRect(left, top, right, bottom)') < draw.index('drawBubble(canvas, body,') < draw.index('super.dispatchDraw(canvas)')
     assert 'model.setScaleX(scale)' in draw and 'model.setScaleY(scale)' in draw
     color = java_block(RENDERER, 'private static int bubbleColor(')
-    assert color.count('case ') == 11
+    kinds = java_block((JAVA / 'app/exteraless/badges/SupporterBadge.java').read_text(), 'public enum Kind')
+    expected = set(re.findall(r'^        ([A-Z_]+)\(', kinds, re.M))
+    assert set(re.findall(r'case ([A-Z_]+) ->', color)) == expected
+    assert {'END_CRYSTAL', 'TOTEM', 'SKIPPY', 'GOLDEN_APPLE'} <= expected
     bubble = java_block(RENDERER, 'private void drawBubble(')
     assert 'canvas.translate(x, y)' in bubble and 'canvas.scale(scale, scale)' in bubble
     assert 'canvas.rotate(bubble.angle)' in bubble and 'bubble.along()' in bubble and 'bubble.across()' in bubble

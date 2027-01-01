@@ -1039,6 +1039,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     cell.setChecked(selectedDialogs.contains(cell.getDialogId()), oldDialogId == cell.getDialogId());
                 } else {
                     DialogCell cell = (DialogCell) holder.itemView;
+                    cell.refreshChatCardStyle(app.exteraless.appearance.ChatCardStyle.enabled());
                     cell.isHiddenInCommunity = communityId != 0 && ChatObject.isHiddenInCommunity(currentAccount, dialog.id);
                     cell.setCardPosition(!(getItem(i - 1) instanceof TLRPC.Dialog), nextDialog == null);
                     cell.useSeparator = false; // nextDialog != null;

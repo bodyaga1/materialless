@@ -28,9 +28,13 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     assert "if (voiceSave != -1) canvas.restoreToCount(voiceSave)" in voice
     assert "hasChatVoicePill() ? 14 : 15" in voice
     assert "hasIndependentPlate(entry.item.view)" in stack
-    assert "Размытие всей шапки чата" in settings
-    assert "CHAT_HEADER_STACK_BLUR" in settings and '"chat_header_stack_blur"' in backup
-    assert "chatHeaderStack ? BuiltInFeatures.chatHeaderStackBlur()" in header
+    assert "SurfaceControlsPicker.header(" in settings
+    controls = (ROOT / "app/exteraless/appearance/SurfaceControlsPicker.java").read_text()
+    assert "Шапка и панели" in controls and "setHeaderSurfaceOptions" in controls
+    assert '"chat_header_stack_blur"' in backup
+    assert "chatHeaderStack && BuiltInFeatures.chatHeaderStackBlur()" in header
+    assert "stackBlur || BuiltInFeatures.headerPlateBlur()" in header
+    assert "headerPlate.setChatHeaderBottom" in chat
     assert "bottom - fadeTail" in plate
     assert "topPanelLayout.getY() + topPanelLayout.getPaddingTop()" in java_block(chat, "private void checkUi_headerPlate()")
     assert "HeaderPlate.chatStackFadeTail()" in chat

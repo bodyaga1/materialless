@@ -7,6 +7,16 @@ import org.telegram.ui.Components.AlertsCreator;
 
 public class SettingsNavigationTest {
     static class HeaderStylePicker { static String title(){return "Header style";} static String name(int s){return "Materialless";} static Object create(Object a,Object b,Runnable r){return new Object();} }
+    record SurfaceEditor(String area) {}
+    static class SurfaceControlsPicker {
+        static String headerSummary(){return "Header options";}
+        static String composerSummary(){return "Composer options";}
+        static Object header(Object a,Object b,Runnable r){return new SurfaceEditor("header");}
+        static Object composer(Object a,Object b,Runnable r){return new SurfaceEditor("composer");}
+    }
+    static class SurfaceStylePicker {static Object create(Object a,Object b,Runnable r){return new SurfaceEditor("material");}}
+    static class ChatCardStylePicker {static String summary(){return "Standard · Standard";} static Object create(Object a,Object b,Runnable r){return new SurfaceEditor("cards");}}
+
     static class Fragment { int page; boolean isFinished; }
     static class Adapter { int notifications; void notifyDataSetChanged() { notifications++; } }
     static class BaseNekoSettingsActivity extends Fragment {
@@ -70,8 +80,6 @@ public class SettingsNavigationTest {
     static class MslConfig { static final String KEY_ENABLED="list"; static boolean value; static boolean enabled(){return value;} static void setBool(String k,boolean v){value=v;} }
     static class BuiltInFeatures {
         static final String MATERIAL_MOTION="material_motion",PROFILE_DROPDOWN_MOTION="profile_dropdown_motion",SCROLL_APPEAR="scroll_appear",SCROLL_BLUR="scroll_blur",GARLAND="garland";
-        static final String GROUP_HEADER_BUTTONS="group_header_buttons";
-        static boolean groupHeaderButtons(){return redesignsEnabled() && bool(GROUP_HEADER_BUTTONS);}
         static final String MATERIALLESS_REDESIGNS="materialless_redesigns";
         static boolean redesignsEnabled(){return values.getOrDefault(MATERIALLESS_REDESIGNS,true);}
         static final String SEARCH_LEFT="dialogs_search_left", GHOST_BUTTON="dialogs_ghost_button", DOCK_SEARCH_ONLY="dialogs_dock_search_only";
@@ -305,7 +313,7 @@ public class SettingsNavigationTest {
     static void verifyInterfaceChoices(MateriallessSettingsActivity screen) {
         screen.activity = new Object();
         int refreshes = screen.listAdapter.notifications;
-        for (String key : List.of("cardSize", "scrollBlurStrength", "plateStyle", "splashSpeed", "musicPlayerStyle")) {
+        for (String key : List.of("cardSize", "scrollBlurStrength", "splashSpeed", "musicPlayerStyle")) {
             for (boolean expressive : new boolean[]{false,true}) {
                 BuiltInFeatures.setBool(BuiltInFeatures.EXPRESSIVE_SETTINGS, expressive);
                 screen.updateRows();
@@ -370,14 +378,12 @@ public class SettingsNavigationTest {
                 if (!redesign && !key.equals("materiallessRedesigns") && !key.equals("tapVibration")) continue;
                 if (sdk < 31 && List.of("customAccents", "scrollBlur", "scrollBlurStrength").contains(key)) continue;
                 if (!expressive && List.of("centeredProfile", "hideUnusedSettings").contains(key)) continue;
-                if (!cards && "chatBackdrop".equals(key)) continue;
-                if ("centeredProfile".equals(key)) { offset++; continue; } // retired but its search ID is not reused
+                if (List.of("centeredProfile","groupHeaderButtons","headerPlate","headerPlateBlur","bottomSurface","inputPlateBlur","chatBackdrop").contains(key)) { offset++; continue; } // retired but its search ID is not reused
                 expected.put(offset++, key);
             }
         }
         // The new chat-only blur row is appended to the stable search IDs, rather than shifting any old result.
         if (redesign) expected.put(offset++, "animationStudio");
-        if (redesign) expected.put(offset++, "chatHeaderStackBlur");
         if (redesign && AppearanceConfig.md3Player()) expected.put(offset++, "musicPlayerStyle");
         if (redesign && expressive) {
             offset += 4; // preserve the removed avatar rows' slots
@@ -422,7 +428,7 @@ public class SettingsNavigationTest {
                 && !screen.rowMap.containsKey("splashSpeed"), "advanced appearance groups must start collapsed");
         var preferences = new HashMap<>(BuiltInFeatures.values);
         screen.buildRowsForSearch();
-        for (String key : List.of("animationStudio", "inputPlate", "splashSpeed")) {
+        for (String key : List.of("animationStudio", "headerSurface", "inputPlate", "chatCards", "splashSpeed")) {
             expect(!screen.rowMap.containsKey(key), "building the search index opened the collapsed UI: " + key);
             expect(screen.getSearchRows().containsValue(key), "collapsed row disappeared from search: " + key);
             expect(screen.getSearchRowTitle(key) != null, "collapsed search row lost its localized title: " + key);
@@ -447,7 +453,7 @@ public class SettingsNavigationTest {
 
     static void expandAllAppearance(MateriallessSettingsActivity screen) {
         screen.buildRowsForSearch();
-        for (String key : List.of("animationStudio", "inputPlate", "splashSpeed")) {
+        for (String key : List.of("animationStudio", "headerSurface", "inputPlate", "chatCards", "splashSpeed")) {
             if (screen.getSearchRows().containsValue(key)) {
                 expect(screen.expandGroupFor(key), "cannot expand available group: " + key);
             }
@@ -494,10 +500,9 @@ public class SettingsNavigationTest {
                                 expected.addAll(List.of("@Motion and transitions", "animationStudio", "materialMotion", "springNavigation",
                                         "sectionAnimationEditor", "profileDropdownMotion", "settingsCardCollapse", "scrollAppear", "scrollAnimationEditor"));
                                 if (sdk >= 31) expected.addAll(List.of("scrollBlur", "scrollBlurStrength"));
-                                expected.addAll(List.of("@Surfaces and chats", "headerStyle", "plateStyle", "headerSurface", "headerPlate",
-                                        "headerPlateBlur", "chatHeaderStackBlur", "groupHeaderButtons", "bottomSurface", "inputPlate", "composerButtonShape", "inputPlateBlur",
-                                        "separateMediaActions", "chatCards"));
-                                if (cards) expected.add("chatBackdrop");
+                                expected.addAll(List.of("@Headers", "headerStyle", "headerSurface",
+                                        "@Surfaces and composer", "plateStyle", "inputPlate", "composerButtonShape", "separateMediaActions",
+                                        "@Chat list", "chatCards"));
                                 expected.addAll(List.of("@Launch and decoration", "newLoginDesign", "splashStyle", "splashSpeed",
                                         "newYearHat", "hatTilt", "selectionGarland"));
                                 if (AppearanceConfig.md3Player()) expected.addAll(List.of("@Music", "musicPlayerStyle"));
@@ -506,9 +511,15 @@ public class SettingsNavigationTest {
                                     + ", expressive=" + expressive + ", cards=" + cards + ": " + actual);
                             // Direct case-insensitive links must resolve before presentation, but never invent a gated row.
                             for (String key : List.of("inputPlate", "customAccents", "centeredProfile", "chatBackdrop",
+                                    "headerPlate", "headerPlateBlur", "chatHeaderStackBlur", "bottomSurface", "inputPlateBlur",
                                     "scrollBlur", "hideUnusedSettings", "musicPlayerStyle", "profileAvatarShape", "profileAvatarFrame", "profileAvatarCrop", "profileAvatarPalette", "profileStudio", "dialogsDockSearchOnly", "settingsCardCollapse")) {
                                 boolean relocated = List.of("centeredProfile","profileAvatarShape","profileAvatarFrame","profileAvatarCrop","profileAvatarPalette").contains(key);
-                                String target = relocated ? "profileStudio" : key;
+                                String target = relocated ? "profileStudio" : switch(key) {
+                                    case "chatBackdrop" -> "chatCards";
+                                    case "headerPlate", "headerPlateBlur", "chatHeaderStackBlur" -> "headerSurface";
+                                    case "bottomSurface", "inputPlateBlur" -> "inputPlate";
+                                    default -> key;
+                                };
                                 boolean available = screen.rowMap.containsKey(target);
                                 MateriallessSettingsActivity destination =
                                         MateriallessSettingsActivity.forRow(key.toUpperCase(Locale.ROOT));
@@ -659,7 +670,7 @@ public class SettingsNavigationTest {
             expect(appearance.find("cardSize").subtitle.equals("Large"),"restored card size");
             BuiltInFeatures.style = (BuiltInFeatures.style + 1) % 3;
         }
-        for(String key:new String[]{"savedMessagesHeaderButton","pinInSelectionBar","headerSurface","bottomSurface","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton","groupHeaderButtons"}) {
+        for(String key:new String[]{"savedMessagesHeaderButton","pinInSelectionBar","materialMotion","selectionGarland","newYearHat","hatTilt","dialogsSearchLeft","dialogsDockSearchOnly","dialogsGhostButton"}) {
             appearance.open(key); appearance.updateRows();
             expect(appearance.find(key).checked.getAsBoolean(),key+" enabled");
             appearance.open(key); expect(!appearance.find(key).checked.getAsBoolean(),key+" disabled");
@@ -707,15 +718,17 @@ public class SettingsNavigationTest {
         expect(appearance.find("scrollBlurStrength").subtitle.equals("Normal"), "motion blur strength defaults to normal");
         appearance.open("scrollBlur");
         expect(!BuiltInFeatures.scrollBlur() && BuiltInFeatures.scrollAppear(), "motion blur is independent");
-        expect(appearance.find("chatCards").checked.getAsBoolean(), "chat cards are enabled by default");
-        expect(appearance.find("chatBackdrop").subtitle.equals("Theme default"), "shows the current card backdrop");
-        appearance.open("chatCards");
-        expect(!ChatCardStyle.enabled(), "switch disables chat cards");
-        expect(appearance.rows.stream().noneMatch(row -> "chatBackdrop".equals(row.key)), "backdrop setting requires cards");
-        expect(!appearance.find("chatCards").checked.getAsBoolean(), "switch reads the disabled state after rebuilding");
-        appearance.open("chatCards");
-        expect(ChatCardStyle.enabled(), "switch re-enables chat cards");
-        expect(appearance.find("chatCards").checked.getAsBoolean(), "switch reads the restored state after rebuilding");
+        expect(appearance.find("chatCards").subtitle.startsWith("On"), "chat cards are enabled by default");
+        appearance.activity = new Object();
+        for(String key:List.of("headerSurface","plateStyle","inputPlate","chatCards")) {
+            appearance.open(key);
+            expect(appearance.dialog instanceof SurfaceEditor, "editor route lost: "+key);
+        }
+        ChatCardStyle.setEnabled(false); appearance.updateRows();
+        expect(appearance.find("chatCards").subtitle.startsWith("Off"), "disabled cards still have editor");
+        expect("chatCards".equals(appearance.resolveRowKey("chatBackdrop")), "old backdrop link must open unified editor");
+        ChatCardStyle.setEnabled(true); appearance.updateRows();
+        appearance.activity = null;
         appearance.open("materiallessRedesigns");
         expect(!appearance.find("materiallessRedesigns").checked.getAsBoolean(), "classic appearance keeps its toggle visible");
         expect(appearance.rows.stream().noneMatch(row -> "profileDropdownMotion".equals(row.key)), "redesign controls are hidden in classic mode");

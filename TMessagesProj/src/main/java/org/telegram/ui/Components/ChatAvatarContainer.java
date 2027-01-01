@@ -681,12 +681,23 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 width += child.getMeasuredWidth();
             }
         }
-        return width;
+        final float progress = ((ActionBar) parent).getBottomPreviewChromeProgress();
+        return progress >= 0f ? Math.round(width * progress) : width;
     }
 
     protected boolean isPreviewMode() {
         return false;
     }
+
+    private float previewHeaderRevealFraction() {
+        if (!isPreviewMode()) return 1f;
+        if (getParent() instanceof ActionBar) {
+            float progress = ((ActionBar) getParent()).getBottomPreviewChromeProgress();
+            if (progress >= 0f) return progress;
+        }
+        return 0f;
+    }
+
 
     protected boolean canSearch() {
         return false;
@@ -918,7 +929,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final boolean splitHeader = hasSeparatedCenteredHeader();
-        int padding = isCentered() ? dp(isPreviewMode() ? 35 : 10) : 0;
+        int padding = isCentered() ? dp(35 - 25 * previewHeaderRevealFraction()) : 0;
         final int width = MeasureSpec.getSize(widthMeasureSpec);
         // Ширина под текст считается от размера аватарки,
         // сама аватарка меряется с отступом ChatHeaderUiHelper.getAvatarInsetPx (при 42dp — как было)
@@ -1096,10 +1107,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 : (isCentered() ? 0 : dp((glassMode ? 12 : 0) + avatarInsetPx))) + (isCentered() ? 0 : rightAvatarPadding);
         if (splitHeader) {
             l = Math.max(0, (ChatHeaderUiHelper.getCenteredChatTitleWidth(getWidth()) - titleTextView.getMeasuredWidth()) / 2);
-        } else if (isPreviewMode() && isCentered()) {
-            l += dp(AndroidUtilities.isTablet() ? 80 : 72) / 2;
         } else if (isCentered()) {
-            l += dp(6);
+            final int previewOffset = dp(AndroidUtilities.isTablet() ? 80 : 72) / 2;
+            l += Math.round(previewOffset + (dp(6) - previewOffset) * previewHeaderRevealFraction());
         }
         SimpleTextView titleTextLargerCopyView = this.titleTextLargerCopyView.get();
         if (getSubtitleTextView().getVisibility() != GONE) {

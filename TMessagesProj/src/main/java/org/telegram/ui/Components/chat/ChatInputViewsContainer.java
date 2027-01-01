@@ -328,10 +328,11 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
         blurredBackgroundDrawable.setBounds(tmpRect);
         // materialless: пока работает своя подложка панели ввода, родной «остров» ввода не рисуем
-        final boolean drawSurface = drawInputBackground && !composerEdgeDim
+        final boolean drawSurface = drawInputBackground
                 && app.exteraless.features.BuiltInFeatures.bottomSurface();
         final boolean drawNativeIsland = drawInputBackground && !app.exteraless.appearance.InputPlate.enabled();
-        if (composerEdgeDim && drawInputBackground && !drawSurface) {
+        if (composerEdgeDim && drawInputBackground && !drawSurface
+                && (app.exteraless.appearance.InputPlate.enabled() || app.exteraless.features.BuiltInFeatures.inputPlateBlur())) {
             int bottom = getHeight() - Math.round(imeBottomInset);
             int top = Math.max(0, tmpRect.top - dp(36));
             if (top < bottom && actionPlate != null) {
@@ -339,16 +340,20 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
                         app.exteraless.features.BuiltInFeatures.inputPlateBlur());
             }
         }
-        if (drawSurface && !drawNativeIsland && actionPlate != null && actionPlateVisibility > 0) {
-            int top = actionPlateTop();
+        if (drawSurface && actionPlate != null) {
+            final float composer = getInputBubbleHeight() > 0 ? inputBubbleBaseAlpha * inputBubbleExtraAlpha / 255f : 0f;
+            final float opacity = Math.max(actionPlateVisibility, composer);
+            int top = Math.max(0, actionPlateTop());
             int bottom = getHeight() - Math.round(imeBottomInset);
-            int save = actionPlateVisibility < 1 ? canvas.saveLayerAlpha(0, top, getWidth(), bottom,
-                    Math.round(255 * actionPlateVisibility)) : -1;
-            try {
-                actionPlate.draw(canvas, 0, top, getWidth(), bottom, dp(32), 0,
-                        app.exteraless.appearance.InputPlate.surfaceColor(), 199, app.exteraless.features.BuiltInFeatures.inputPlateBlur());
-            } finally {
-                if (save != -1) canvas.restoreToCount(save);
+            if (opacity > 0f && top < bottom) {
+                int save = opacity < 1 ? canvas.saveLayerAlpha(0, top, getWidth(), bottom,
+                        Math.round(255 * opacity)) : -1;
+                try {
+                    actionPlate.draw(canvas, 0, top, getWidth(), bottom, dp(32), 0,
+                            app.exteraless.appearance.InputPlate.surfaceColor(), 199, app.exteraless.features.BuiltInFeatures.inputPlateBlur());
+                } finally {
+                    if (save != -1) canvas.restoreToCount(save);
+                }
             }
         }
         if (drawNativeIsland && separateSearchVisibility < 1f) {

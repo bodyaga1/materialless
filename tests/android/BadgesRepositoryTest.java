@@ -143,6 +143,7 @@ class BadgesRepositoryTest {
         java.time.LocalDate date = java.time.LocalDate.parse("2026-12-29");
         ArrayList<BadgesRepository.Badge> source = new ArrayList<>();
         for (SupporterBadge.Kind kind : SupporterBadge.Kind.values()) {
+            if (kind.isModelCollectible()) continue; // existing transfer fixture covers the original eleven kinds
             source.add(new BadgesRepository.Badge(0,new SupporterBadge(kind,1,date).caption()));
         }
         entries.put(10L,new BadgesRepository.Entry(10,source));
@@ -690,7 +691,7 @@ class BadgesRepositoryTest {
         }
         if (scenario.equals("guitar-catalogue")) {
             var date = java.time.LocalDate.parse("2026-12-29");
-            var owned = Arrays.stream(SupporterBadge.Kind.values()).filter(kind -> kind != SupporterBadge.Kind.PIONEER && kind != SupporterBadge.Kind.CLAUDE_ORANGE && !kind.isSupporterTier()).map(kind -> new SupporterBadge(kind, 42, date)).toList();
+            var owned = Arrays.stream(SupporterBadge.Kind.values()).filter(kind -> kind != SupporterBadge.Kind.PIONEER && kind != SupporterBadge.Kind.CLAUDE_ORANGE && !kind.isSupporterTier() && !kind.isModelCollectible()).map(kind -> new SupporterBadge(kind, 42, date)).toList();
             assert owned.size() == 6;
             for (SupporterBadge badge : owned) {
                 assert badge.equals(SupporterBadge.parse(0, badge.caption()));
@@ -868,7 +869,7 @@ class BadgesRepositoryTest {
             owner.set(null, true);
             BadgesConfig.setRepo("bodyaga1/materialless-badges");
             var all = Arrays.stream(SupporterBadge.Kind.values()).map(kind -> new SupporterBadge(kind, 0, date)).toList();
-            assert all.size() == 11;
+            assert all.size() == 15;
             assert SupporterBadge.Kind.fromDisplayId(Long.MIN_VALUE + 204) == SupporterBadge.Kind.CLAUDE_ORANGE;
             assert SupporterBadge.Kind.fromDisplayId(Long.MIN_VALUE + 203) == SupporterBadge.Kind.SUPPORTER_SILVER;
             org.telegram.messenger.UserConfig.clientUserId = 15;
@@ -884,7 +885,7 @@ class BadgesRepositoryTest {
             assert repo.grantPioneerAfterVerification(15, pioneer, 0);
             assert !repo.grantPioneerAfterVerification(15, new SupporterBadge(pioneer.kind, 72, date));
             assert !repo.grantPioneerAfterVerification(16, pioneer);
-            for (SupporterBadge badge : all.subList(7, 11)) {
+            for (SupporterBadge badge : all.subList(7, 15)) {
                 assert badge.label().equals("#0000");
                 assert badge.equals(SupporterBadge.parse(0, badge.caption()));
                 assert !repo.addBadge(16, 0, badge.caption());
@@ -897,7 +898,7 @@ class BadgesRepositoryTest {
             assert !repo.grantSupporter(17, silverOne, 0);
             assert !repo.grantSupporter(16, all.get(9), 0);
             assert repo.removeBadge(repo.get(16), 0);
-            assert repo.get(15).badges.size() == 11;
+            assert repo.get(15).badges.size() == 15;
             assert BadgesRepository.legacyBadgeCount(repo.get(15)) == 3;
             assert repo.collectionOf(15).isEmpty(); // unpublished draft is not proof
             repo.setClientAccessDenied(15, true);
@@ -917,6 +918,7 @@ class BadgesRepositoryTest {
             long claudeRow = Long.MIN_VALUE + 5 * (1L << 52) + 15;
             StringBuilder legacy = new StringBuilder("materialless-badges-v1\n200\n");
             boolean foundPioneer = false, foundGuitar = false, foundTier = false, foundClaude = false;
+            int modelRows = 0;
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.getJSONObject(i);
                 long id = row.getLong("id");
@@ -943,12 +945,18 @@ class BadgesRepositoryTest {
                     foundClaude = true;
                     assert badges.length() == 1 && badges.getJSONObject(0).getString("text").endsWith("ClaudeOrange");
                 }
+                if (id >= Long.MIN_VALUE + 6 * (1L << 52) + 15 && id <= Long.MIN_VALUE + 9 * (1L << 52) + 15) {
+                    int slot = (int) ((id - (Long.MIN_VALUE + 6 * (1L << 52))) / (1L << 52));
+                    assert badges.length() == 1 && badges.getJSONObject(0).getString("text").equals(all.get(11 + slot).caption());
+                    assert repo.get(id) == null && !repo.addBadge(id, 123, "fake");
+                    modelRows++;
+                }
                 if (id == guitarRow) {
                     foundGuitar = true;
                     assert badges.length() == 3;
                 }
             }
-            assert foundPioneer && foundGuitar && foundTier && foundClaude;
+            assert foundPioneer && foundGuitar && foundTier && foundClaude && modelRows == 4;
             assert BadgesCrypto.verify(keys[0], legacy.toString(), root.getString("sig"));
             assert repo.get(pioneerRow) == null && !repo.addBadge(pioneerRow, 123, "fake");
             var parse = BadgesRepository.class.getDeclaredMethod("parse", String.class);
@@ -958,7 +966,7 @@ class BadgesRepositoryTest {
             var parsedEntries = clazz.getDeclaredField("entries");
             parsedEntries.setAccessible(true);
             var merged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(snapshot);
-            assert merged.get(15L).badges.size() == 11 && !merged.containsKey(tierRow) && !merged.containsKey(pioneerRow) && !merged.containsKey(guitarRow) && !merged.containsKey(claudeRow);
+            assert merged.get(15L).badges.size() == 15 && !merged.containsKey(tierRow) && !merged.containsKey(pioneerRow) && !merged.containsKey(guitarRow) && !merged.containsKey(claudeRow);
             var ctor = clazz.getDeclaredConstructor(String.class, long.class, int.class, boolean.class, TreeMap.class);
             ctor.setAccessible(true);
             var install = BadgesRepository.class.getDeclaredMethod("install", clazz);
@@ -989,7 +997,7 @@ class BadgesRepositoryTest {
             String republished = (String) buildSigned.invoke(null, publicationCtor.newInstance(entriesField.get(repo), 2L, null), 201L);
             Object republishedSnapshot = parse.invoke(null, republished);
             var roundTrip = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(republishedSnapshot);
-            assert roundTrip.get(15L).badges.size() == 11;
+            assert roundTrip.get(15L).badges.size() == 15;
             assert roundTrip.containsKey(Long.MIN_VALUE + 15);
             // Wrong typed rows must not confer a Pioneer award.
             long malformedRow = Long.MIN_VALUE + 3 * (1L << 52) + 99;
@@ -1006,6 +1014,21 @@ class BadgesRepositoryTest {
                     .put("users", malformedRows).put("sig", BadgesCrypto.sign(keys[1], malformed)).toString());
             var badMerged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(badSnapshot);
             assert badMerged.size() == 1 && badMerged.get(99L).badges.size() == 1 && badMerged.get(99L).documentId == 51;
+            // Model captions cannot bypass typed signed records or appear under the wrong type.
+            long wrongModelRow = Long.MIN_VALUE + 6 * (1L << 52) + 99;
+            String wrongModel = all.get(12).caption(); // TOTEM in crystal record
+            String badModelCanonical = "materialless-badges-v1\n204\n" + wrongModelRow + "|0|" + wrongModel
+                    + "\n99|0|" + all.get(11).caption() + "|51|legacy\n";
+            JSONArray modelRowsMalformed = new JSONArray()
+                    .put(new JSONObject().put("id", wrongModelRow).put("badges", new JSONArray()
+                        .put(new JSONObject().put("doc", 0).put("text", wrongModel))))
+                    .put(new JSONObject().put("id", 99).put("badges", new JSONArray()
+                        .put(new JSONObject().put("doc", 0).put("text", all.get(11).caption()))
+                        .put(new JSONObject().put("doc", 51).put("text", "legacy"))));
+            Object badModelSnapshot = parse.invoke(null, new JSONObject().put("v", 1).put("updated", 204)
+                    .put("users", modelRowsMalformed).put("sig", BadgesCrypto.sign(keys[1], badModelCanonical)).toString());
+            var badModelMerged = (TreeMap<Long, BadgesRepository.Entry>) parsedEntries.get(badModelSnapshot);
+            assert badModelMerged.size() == 1 && badModelMerged.get(99L).badges.size() == 1 && badModelMerged.get(99L).documentId == 51;
             merged.put(16L, new BadgesRepository.Entry(16, 0, pioneer.caption()));
             install.invoke(repo, ctor.newInstance(json, 202L, 15, true, merged));
             assert repo.collectibleOf(15, pioneer.kind.displayId) == null;

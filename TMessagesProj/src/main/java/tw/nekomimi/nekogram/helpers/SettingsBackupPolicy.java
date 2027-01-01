@@ -11,6 +11,8 @@ final class SettingsBackupPolicy {
     enum Kind { ANY, BOOL, INT, LONG, FLOAT, STRING }
     private static Set<String> keys(String... entries) { return new HashSet<>(Arrays.asList(entries)); }
     static final String CHAT_BACKDROP = "materialless_chat_backdrop";
+    static final String CHAT_CARD_DENSITY = "materialless_chat_card_density";
+    static final String CHAT_CARD_RADIUS = "materialless_chat_card_radius";
     static final String PROFILE_AVATAR_SHAPE = "profile_avatar_shape";
     static final String PROFILE_AVATAR_FRAME = "profile_avatar_frame";
     static final String PROFILE_AVATAR_CROP = "profile_avatar_photo_crop";
@@ -33,7 +35,7 @@ final class SettingsBackupPolicy {
             "stickersReorderingHintUsed", "textSelectionHintShows", "scheduledOrNoSoundHintShows", "lockRecordAudioVideoHint", "disableVoiceAudioEffects",
             "chatSwipeAction", "theme", "selectedAutoNightType", "autoNightScheduleByLocation", "autoNightBrighnessThreshold",
             "autoNightDayStartTime", "autoNightDayEndTime", "autoNightSunriseTime", "autoNightCityName", "autoNightSunsetTime",
-            "autoNightLocationLatitude3", "autoNightLocationLongitude3", "autoNightLastSunCheckDay", "lang_code", "web_restricted_domains2", "exteraless_chat_cards", CHAT_BACKDROP);
+            "autoNightLocationLatitude3", "autoNightLocationLongitude3", "autoNightLastSunCheckDay", "lang_code", "web_restricted_domains2", "exteraless_chat_cards", CHAT_BACKDROP, CHAT_CARD_DENSITY, CHAT_CARD_RADIUS);
     // Cloud import AND export use exact, typed portable keys, never a prefix-based
     // export or the much broader local config registry.
     static final String[] CLOUD_SECTIONS = {
@@ -55,7 +57,7 @@ final class SettingsBackupPolicy {
             "materialless_redesigns", "expressive_settings", "material_motion", "large_settings_cards",
             "spring_navigation", "profile_dropdown_motion", "centered_profile", "scroll_appear", "scroll_blur",
             "header_surface", "bottom_surface", "input_plate", "input_plate_blur", "header_plate_blur", "chat_header_stack_blur",
-            "separate_media_actions", "group_header_buttons", "header_plate", "dialogs_search_left", "dialogs_dock_search_only",
+            "separate_media_actions", "header_plate", "dialogs_search_left", "dialogs_dock_search_only",
             "selection_garland", "next_chat_preview", PROFILE_AVATAR_PALETTE, "compact_seal_showcase", "settings_card_collapse", "round_recorder_panel");
     private static final Set<String> CLOUD_FEATURE_INT = keys(
             "plate_style", "scroll_blur_strength", "splash_speed", "scroll_appear_speed",
@@ -71,7 +73,7 @@ final class SettingsBackupPolicy {
             case "mainconfig":
                 if (CLOUD_MAIN_BOOL.contains(key)) return Kind.BOOL;
                 if ("fons_size".equals(key) || "iv_font_size".equals(key) || "bubbleRadius".equals(key)
-                        || CHAT_BACKDROP.equals(key)) return Kind.INT;
+                        || CHAT_BACKDROP.equals(key) || CHAT_CARD_DENSITY.equals(key) || CHAT_CARD_RADIUS.equals(key)) return Kind.INT;
                 return null;
             case "nkmrcfg":
                 if (CLOUD_NEKO_BOOL.contains(key)) return Kind.BOOL;
@@ -92,6 +94,7 @@ final class SettingsBackupPolicy {
             case "fons_size": case "iv_font_size": return value >= 8 && value <= 40;
             case "bubbleRadius": return value >= 0 && value <= 32;
             case CHAT_BACKDROP: return value >= 0 && value <= 3;
+            case CHAT_CARD_DENSITY: case CHAT_CARD_RADIUS: return value >= 0 && value <= 2;
             case COMPOSER_BUTTON_SHAPE: return app.exteraless.features.AvatarShapeIds.composerAvailable(value);
             case PROFILE_AVATAR_SHAPE: return app.exteraless.features.AvatarShapeIds.available(value);
             case PROFILE_AVATAR_FRAME: return app.exteraless.settingslist.AvatarFrameValues.validPreference(value);
@@ -119,7 +122,7 @@ final class SettingsBackupPolicy {
     private static final Set<String> MAIN_INT = keys("mapPreviewType", "repeatMode", "fontSize", "bubbleRadius", "ivFontSize", "suggestStickers",
             "distanceSystemType", "keepMedia", "lastKeepMediaCheckTime", "searchMessagesAsListHintShows", "textSelectionHintShows",
             "scheduledOrNoSoundHintShows", "lockRecordAudioVideoHint", "chatSwipeAction", "selectedAutoNightType", "autoNightDayStartTime",
-            "autoNightDayEndTime", "autoNightSunriseTime", "autoNightSunsetTime", "autoNightLastSunCheckDay", CHAT_BACKDROP);
+            "autoNightDayEndTime", "autoNightSunriseTime", "autoNightSunsetTime", "autoNightLastSunCheckDay", CHAT_BACKDROP, CHAT_CARD_DENSITY, CHAT_CARD_RADIUS);
     private static final Set<String> AI_BOOL = keys("saveHistory", "responseStreaming", "showResponseOnly", "insertAsQuote", "disableTools", "replaceTelegramEditor", "replaceTelegramSummaries");
     private static final Set<String> AI_INT = keys("temperature", "selectedService");
     private static final Set<String> AI_STRING = keys("roles", "services", "selectedServiceId", "selectedRole");
@@ -189,6 +192,7 @@ final class SettingsBackupPolicy {
                 case "autoNightDayEndTime": return within(value, 0, 24 * 60 - 1);
                 case "autoNightBrighnessThreshold": return within(value, 0, 1);
                 case "bubbleRadius": return within(value, 0, 17);
+                case CHAT_CARD_DENSITY: case CHAT_CARD_RADIUS: return within(value, 0, 2);
                 default: return true;
             }
         }

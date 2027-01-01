@@ -72,10 +72,18 @@ public final class HeaderPlate extends View {
     private boolean drawBackdrop = true;
     private boolean edgeOnly;
     private boolean chatHeaderStack;
+    private float chatHeaderBottom;
 
     public void setChatHeaderStack(boolean value) {
         chatHeaderStack = value;
         invalidate();
+    }
+
+    public void setChatHeaderBottom(float value) {
+        if (chatHeaderBottom != value) {
+            chatHeaderBottom = value;
+            invalidate();
+        }
     }
 
     public static int chatStackFadeTail() {
@@ -99,20 +107,25 @@ public final class HeaderPlate extends View {
         if (w <= 0 || plateBottom <= 0) {
             return;
         }
-        if (edgeOnly || (roundedTop ? !BuiltInFeatures.bottomSurface() : !BuiltInFeatures.headerSurface())) {
-            final boolean blur = roundedTop ? BuiltInFeatures.inputPlateBlur()
-                    : chatHeaderStack ? BuiltInFeatures.chatHeaderStackBlur() : BuiltInFeatures.headerPlateBlur();
-            plate.drawEdgeBlur(canvas, 0, 0, w, (int) Math.ceil(plateBottom), roundedTop, blur,
-                    chatHeaderStack && blur ? chatStackFadeTail() : 0);
+        final boolean stackBlur = chatHeaderStack && BuiltInFeatures.chatHeaderStackBlur();
+        final boolean blur = roundedTop ? BuiltInFeatures.inputPlateBlur()
+                : stackBlur || BuiltInFeatures.headerPlateBlur();
+        final boolean surface = roundedTop ? BuiltInFeatures.bottomSurface() : BuiltInFeatures.headerSurface();
+        // Just the header can blur even when the pinned/player/translation stack is disabled.
+        final float bottom = chatHeaderStack && !stackBlur && chatHeaderBottom > 0
+                ? Math.min(chatHeaderBottom, plateBottom) : plateBottom;
+        if (!surface) {
+            if (blur || edgeOnly && BuiltInFeatures.headerPlate()) {
+                plate.drawEdgeBlur(canvas, 0, 0, w, (int) Math.ceil(bottom), roundedTop, blur,
+                        stackBlur ? chatStackFadeTail() : 0);
+            }
             return;
         }
         final float r = roundedTop ? org.telegram.messenger.AndroidUtilities.dp(28) + ChatHeaderUiHelper.getInputEdgeMargin()
                 : ChatHeaderUiHelper.isSeparateButtonsStyle() ? ChatHeaderUiHelper.getPlateBottomRadius()
                 : BOTTOM_RADIUS_PX_1080 * w / 1080f;
-        final float radius = Math.min(r, plateBottom / 2f);
-        plate.draw(canvas, 0, 0, w, (int) Math.ceil(plateBottom), roundedTop ? radius : 0,
-                roundedTop ? 0 : radius, InputPlate.surfaceColor(), fillAlpha, roundedTop
-                        ? app.exteraless.features.BuiltInFeatures.inputPlateBlur()
-                        : app.exteraless.features.BuiltInFeatures.headerPlateBlur());
+        final float radius = Math.min(r, bottom / 2f);
+        plate.draw(canvas, 0, 0, w, (int) Math.ceil(bottom), roundedTop ? radius : 0,
+                roundedTop ? 0 : radius, InputPlate.surfaceColor(), fillAlpha, blur);
     }
 }
