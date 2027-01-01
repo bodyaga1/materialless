@@ -37,6 +37,7 @@ class EditTextBoldCursor extends EditText {
 public class TypingTest extends Instrumentation {
     public static class Host extends Activity {}
     int count;
+    String movingProbe="";
     final ArrayList<String> failures = new ArrayList<>();
     final Bitmap bitmap = Bitmap.createBitmap(820,280,Bitmap.Config.ARGB_8888);
     final int[] pixels = new int[bitmap.getWidth()*bitmap.getHeight()];
@@ -128,7 +129,10 @@ public class TypingTest extends Instrumentation {
         float target=field.getPaddingLeft()+field.getLayout().getPrimaryHorizontal(field.length());
         check(x16>field.getPaddingLeft()&&x16<target,"no smooth movement");
         state=new AnimationState();field.setSelection(0);draw(state,3000);field.setSelection(field.length());
-        int movingAlpha=draw(state,3016);
+        int movingAlpha=draw(state,3016), legacyAlpha=0;
+        for(int y=0;y<bitmap.getHeight();y+=2) for(int x=0;x<bitmap.getWidth();x+=2)
+            legacyAlpha=Math.max(legacyAlpha,Color.alpha(pixels[y*bitmap.getWidth()+x]));
+        movingProbe="; moving cursor actual alpha="+movingAlpha+", stride2 alpha="+legacyAlpha+", nextFrame="+field.nextFrame+", rect="+state.cursorRect;
         check(movingAlpha>220,"moving cursor not opaque: alpha="+movingAlpha+", rect="+state.cursorRect);
         check(field.nextFrame==1,"moving cursor not scheduled: nextFrame="+field.nextFrame+", rect="+state.cursorRect);
         for(int t=32;t<=768;t+=16)draw(state,3000+t);
@@ -183,7 +187,7 @@ public class TypingTest extends Instrumentation {
     public void onStart(){
         Host host=(Host)startActivitySync(new Intent(getTargetContext(),Host.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         runOnMainSync(()->{try{run(host);}catch(Throwable t){failures.add(android.util.Log.getStackTraceString(t));}finally{host.finish();}});
-        Bundle result=new Bundle();result.putString("stream",failures.isEmpty()?count+" Android typing checks passed":failures.toString());
+        Bundle result=new Bundle();result.putString("stream",(failures.isEmpty()?count+" Android typing checks passed":failures.toString())+movingProbe);
         finish(failures.isEmpty()?-1:0,result);
     }
 }
