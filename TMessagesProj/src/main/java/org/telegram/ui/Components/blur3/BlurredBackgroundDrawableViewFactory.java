@@ -88,6 +88,14 @@ public class BlurredBackgroundDrawableViewFactory {
         }
     }
 
+    /** Unregister a short-lived drawable as well as its source-position subscription. */
+    public void unsubscribe(View view, BlurredBackgroundDrawable drawable) {
+        unsubscribe(view);
+        if (linkedViews != null && view != null) linkedViews.remove(view);
+        if (linkedDrawables != null && drawable != null) linkedDrawables.remove(drawable);
+        if (engine != null && drawable != null) engine.unregisterDrawable(drawable);
+    }
+
     public void setLinkedDrawablesRef(@Nullable ReferenceList<BlurredBackgroundDrawable> linkedDrawables) {
         this.linkedDrawables = linkedDrawables;
     }

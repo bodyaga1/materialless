@@ -2111,9 +2111,45 @@ public class ChatActivityEnterView extends FrameLayout implements
 
         private AnimatedFloat hidePauseT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
 
+        private void drawIosRoundPreviewControls(Canvas canvas) {
+            // iOS places the two 40dp controls in a separate trailing column.
+            // Use the existing hit rectangles and native recording delegates.
+            float cx = getMeasuredWidth() - dp(36);
+            float bottom = getMeasuredHeight() - textFieldContainer.getMeasuredHeight() - dp(12);
+            boolean more = millisecondsRecorded < (parentFragment == null ? 59_000L
+                    : parentFragment.roundRecordingPolicy().limitMs - 1000L);
+            pauseRect.setEmpty();
+            onceRect.setEmpty();
+            float reveal = roundRecorderPanelActive ? iosRoundPreviewReveal : 1f;
+            int layer = canvas.saveLayerAlpha(cx - dp(32), bottom - dp(106), cx + dp(32), bottom + dp(12),
+                    Math.round(255f * reveal));
+            canvas.scale(.88f + .12f * reveal, .88f + .12f * reveal, cx, bottom - dp(48));
+            onceVisible = delegate != null && delegate.onceVoiceAvailable();
+            if (more) {
+                pauseRect.set(cx - dp(20), bottom - dp(40), cx + dp(20), bottom);
+                drawFloatPill(canvas, pauseRect, dp(20), 0, 0, 0, 1f);
+                vidDrawable.setBounds((int) (cx - dp(12)), (int) (pauseRect.centerY() - dp(12)),
+                        (int) (cx + dp(12)), (int) (pauseRect.centerY() + dp(12)));
+                vidDrawable.setAlpha(255);
+                vidDrawable.draw(canvas);
+            }
+            if (onceVisible) {
+                float onceBottom = bottom - (more ? dp(54) : 0);
+                onceRect.set(cx - dp(20), onceBottom - dp(40), cx + dp(20), onceBottom);
+                drawFloatPill(canvas, onceRect, dp(20), 0, 0, 0, 1f, floatGlass(1));
+                periodDrawable.setBounds((int) onceRect.left, (int) onceRect.top, (int) onceRect.right, (int) onceRect.bottom);
+                periodDrawable.draw(canvas);
+            }
+            canvas.restoreToCount(layer);
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             ensureIslandGlass(); // [DICTATION]
+            if (drawIosRoundPreviewControlsNow()) {
+                drawIosRoundPreviewControls(canvas);
+                return;
+            }
             float sc;
             if (scale <= 0.5f) {
                 sc = scale / 0.5f;
@@ -3169,14 +3205,14 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             }
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                if (sendButtonVisible) {
+                if (sendButtonVisible || isIosRoundPreviewControlsActive()) {
                     // [DICTATION] the whole visual pill + 10 dp slop is the pause target, and it consumes the touch, so a tap
                     // on it never falls through to the message list underneath
                     AndroidUtilities.rectTmp.set(pauseRect);
                     AndroidUtilities.rectTmp.inset(-dp(10), -dp(10));
                     pausePressed = !pauseRect.isEmpty() && AndroidUtilities.rectTmp.contains(x, y);
                 }
-                if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f)) {
+                if (onceVisible && (isIosRoundPreviewControlsActive() || recordCircle != null && snapAnimationProgress > .1f)) {
                     oncePressed = onceRect.contains(x, y);
                 }
             } else if (event.getAction() == MotionEvent.ACTION_UP) {
@@ -3189,10 +3225,12 @@ public class ChatActivityEnterView extends FrameLayout implements
                         return true;
                     }
                     if (isInVideoMode()) {
-                        if (slideText != null) {
-                            slideText.setEnabled(false);
+                        if (isIosRoundPreviewControlsActive()) {
+                            tryResumeIosRoundPreview();
+                        } else {
+                            if (slideText != null) slideText.setEnabled(false);
+                            delegate.toggleVideoRecordingPause();
                         }
-                        delegate.toggleVideoRecordingPause();
                     } else {
                         final Runnable resume = () -> {
                             if (!MediaController.getInstance().isRecordingPaused()) {
@@ -3283,10 +3321,10 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected int getVirtualViewAt(float x, float y) {
-                if (sendButtonVisible && recordCircle != null && pauseRect.contains(x, y)) {
+                if ((isIosRoundPreviewControlsActive() || sendButtonVisible && recordCircle != null) && pauseRect.contains(x, y)) {
                     return 2;
                 }
-                if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f) && onceRect.contains(x, y)) {
+                if (onceVisible && (isIosRoundPreviewControlsActive() || recordCircle != null && snapAnimationProgress > .1f) && onceRect.contains(x, y)) {
                     return 4;
                 }
                 return HOST_ID;
@@ -3294,10 +3332,10 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected void getVisibleVirtualViews(List<Integer> list) {
-                if (sendButtonVisible) {
+                if (isIosRoundPreviewControlsActive() ? !pauseRect.isEmpty() : sendButtonVisible) {
                     list.add(2);
                 }
-                if (onceVisible && (recordCircle != null && snapAnimationProgress > .1f)) {
+                if (onceVisible && (isIosRoundPreviewControlsActive() || recordCircle != null && snapAnimationProgress > .1f)) {
                     list.add(4);
                 }
             }
@@ -3317,6 +3355,23 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean onPerformActionForVirtualView(int id, int action, @Nullable Bundle args) {
+                if (isIosRoundPreviewControlsActive() && action == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) {
+                    if (id == 2) return tryResumeIosRoundPreview();
+                    if (id == 4 && onceVisible && !onceRect.isEmpty()) {
+                        // Invoke the same native handler and policy as a real tap.
+                        long now = SystemClock.uptimeMillis();
+                        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, onceRect.centerX(), onceRect.centerY(), 0);
+                        MotionEvent up = MotionEvent.obtain(now, now, MotionEvent.ACTION_UP, onceRect.centerX(), onceRect.centerY(), 0);
+                        try {
+                            ControlsView.this.onTouchEvent(down);
+                            return ControlsView.this.onTouchEvent(up);
+                        } finally {
+                            down.recycle();
+                            up.recycle();
+                        }
+                    }
+                    return false;
+                }
                 return true;
             }
         }
@@ -6149,6 +6204,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         videoTimelineView.setVisibility(INVISIBLE);
         videoTimelineView.useClip = !shouldDrawBackground;
         videoTimelineView.setRoundFrames(true);
+        videoTimelineView.setIosRecorderPreview(roundRecorderIosSession);
         videoTimelineView.setDelegate(new VideoTimelineView.VideoTimelineViewDelegate() {
             @Override
             public void onLeftProgressChanged(float progress) {
@@ -10644,7 +10700,44 @@ public class ChatActivityEnterView extends FrameLayout implements
         return recordingAudioVideo && recordCircle.isSendButtonVisible();
     }
 
-    private boolean roundRecorderPanelActive;
+    private boolean roundRecorderPanelActive, roundRecorderIosSession;
+    private float iosRoundPreviewReveal;
+    private long iosRoundResumeTap;
+
+    public void setRoundRecorderIosSession(boolean ios) {
+        roundRecorderIosSession = ios;
+        iosRoundResumeTap = 0;
+        iosRoundPreviewReveal = 0;
+        if (videoTimelineView != null) videoTimelineView.setIosRecorderPreview(ios);
+    }
+
+    private boolean isIosRoundPreviewControlsActive() {
+        return roundRecorderIosSession && !roundRecorderPanelActive && isRoundRecorderPreviewReady();
+    }
+
+    private boolean drawIosRoundPreviewControlsNow() {
+        return isIosRoundPreviewControlsActive() || roundRecorderIosSession
+                && roundRecorderPanelActive && iosRoundPreviewReveal > 0f && isRoundRecorderPreviewReady();
+    }
+
+    public boolean shouldDrawIosRoundPreviewControls(View child) {
+        return child == controlsView && drawIosRoundPreviewControlsNow();
+    }
+
+    public void setIosRoundPreviewReveal(float reveal) {
+        iosRoundPreviewReveal = Math.max(0f, Math.min(1f, reveal));
+        if (controlsView != null) controlsView.invalidate();
+    }
+
+    private boolean tryResumeIosRoundPreview() {
+        if (!isIosRoundPreviewControlsActive() || delegate == null || pauseRect.isEmpty()) return false;
+        long now = SystemClock.uptimeMillis();
+        if (iosRoundResumeTap != 0 && now - iosRoundResumeTap < 1000L) return true;
+        iosRoundResumeTap = now;
+        if (slideText != null) slideText.setEnabled(false);
+        delegate.toggleVideoRecordingPause();
+        return true;
+    }
     private int roundRecorderOldControlsAccess, roundRecorderOldCircleAccess, roundRecorderOldPanelAccess, roundRecorderOldSendAccess;
 
     public boolean canDisplayRoundRecorderPanel() {
@@ -10659,6 +10752,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (controlsView != null) {
             if (active) roundRecorderOldControlsAccess = controlsView.getImportantForAccessibility();
             controlsView.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldControlsAccess);
+            controlsView.invalidate();
         }
         if (recordCircle != null) {
             if (active) roundRecorderOldCircleAccess = recordCircle.getImportantForAccessibility();
@@ -16173,6 +16267,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                                 botCommandsMenuButton.setScaleY(0f);
                             }
 
+                            if (controlsView != null && roundRecorderIosSession) controlsView.invalidate();
                             if (controlsView != null && onceVisible && !voiceOnce && (MessagesController.getGlobalMainSettings().getInt("voiceoncehint", 0) < 3)) {
                                 controlsView.showOnceHint();
                             }
@@ -20963,6 +21058,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }, wait + 16);
             }
         } else if (id == NotificationCenter.recordResumed) {
+            iosRoundResumeTap = 0;
             pausePreviewPendingUntil = 0; // [VOICE-PAUSE-FLICKER]
             audioToSend = null;
             videoToSendMessageObject = null;
@@ -20981,6 +21077,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             millisecondsRecorded = 0;
             Object audio = args[1];
             if (audio instanceof VideoEditedInfo) {
+                iosRoundResumeTap = 0;
                 videoToSendMessageObject = (VideoEditedInfo) audio;
 
                 audioToSendPath = (String) args[2];
@@ -20988,6 +21085,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 millisecondsRecorded = videoToSendMessageObject.estimatedDuration;
 
                 if (videoTimelineView != null) {
+                    videoTimelineView.setIosRecorderPreview(roundRecorderIosSession);
                     videoTimelineView.setVideoPath(audioToSendPath);
                     videoTimelineView.setKeyframes(keyframes);
                     videoTimelineView.setVisibility(VISIBLE);

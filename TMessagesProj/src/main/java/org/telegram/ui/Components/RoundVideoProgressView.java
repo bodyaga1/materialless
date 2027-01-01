@@ -31,6 +31,8 @@ public final class RoundVideoProgressView extends FrameLayout {
     private float progress;
     private boolean recording;
     private boolean recorderPanel;
+    private boolean iosStyle;
+    private final Paint iosProgressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Theme.ResourcesProvider resourcesProvider;
     private RoundVideoPlaybackProgress expressiveRing;
 
@@ -42,6 +44,8 @@ public final class RoundVideoProgressView extends FrameLayout {
         ringInset = AndroidUtilities.dp(5) + strokeWidth * 0.5f;
         configureStroke(backgroundPaint, 0.20f);
         configureStroke(progressPaint, 1f);
+        configureStroke(iosProgressPaint, .6f);
+        iosProgressPaint.setStrokeWidth(AndroidUtilities.dp(4));
         setWillNotDraw(false);
     }
 
@@ -71,6 +75,12 @@ public final class RoundVideoProgressView extends FrameLayout {
         invalidate();
     }
 
+    public void setIosStyle(boolean iosStyle) {
+        this.iosStyle = iosStyle;
+        if (expressiveRing != null) expressiveRing.resetMotion();
+        invalidate();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
@@ -86,7 +96,14 @@ public final class RoundVideoProgressView extends FrameLayout {
                 getWidth() - ringInset,
                 getHeight() - ringInset
         );
-        if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
+        if (iosStyle) {
+            // Reference RecordingProgressView.swift: no background track, 4pt round-capped
+            // white arc, starting at 12 o'clock. Drive it with the real recorded duration.
+            float inset = AndroidUtilities.dp(4);
+            arcBounds.set(inset, inset, getWidth() - inset, getHeight() - inset);
+            iosProgressPaint.setAlpha(Math.round(progressPaint.getAlpha() * .6f));
+            canvas.drawArc(arcBounds, -90f, progress * 360f, false, iosProgressPaint);
+        } else if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
             if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
             expressiveRing.drawShapedRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
                     Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));

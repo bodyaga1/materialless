@@ -44,6 +44,16 @@ public final class BuiltInFeatures {
     public static boolean roundRecorderPanel() {
         return ApplicationLoader.applicationContext != null && bool(ROUND_RECORDER_PANEL, false);
     }
+    /** Independent opt-in style; turning redesign off keeps the legacy recorder. */
+    public static int roundRecorderStyle() {
+        if (ApplicationLoader.applicationContext == null) return app.exteraless.camera.RoundRecorderStyle.MATERIAL;
+        try {
+            return app.exteraless.camera.RoundRecorderStyle.normalize(integer(app.exteraless.camera.RoundRecorderStyle.KEY, 0));
+        } catch (ClassCastException malformed) {
+            return app.exteraless.camera.RoundRecorderStyle.MATERIAL;
+        }
+    }
+
     /** Блюр под прозрачной подложкой панели ввода (по умолчанию включён). */
     public static final String INPUT_PLATE_BLUR = "input_plate_blur";
     public static final String HEADER_PLATE_BLUR = "header_plate_blur";

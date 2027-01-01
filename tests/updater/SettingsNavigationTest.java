@@ -109,6 +109,8 @@ public class SettingsNavigationTest {
         static int blur=1; static int scrollBlurStrength(){return blur;}
         static final String NEXT_CHAT_PREVIEW="next_chat_preview", ROUND_RECORDER_PANEL="round_recorder_panel";
         static boolean roundRecorderPanel(){return bool(ROUND_RECORDER_PANEL);}
+        static int recorderStyle;
+        static int roundRecorderStyle(){return recorderStyle;}
         static boolean nextChatPreview(){return values.getOrDefault(NEXT_CHAT_PREVIEW, true);}
         static final String EXPRESSIVE_SETTINGS="expressive",INPUT_PLATE="input",INPUT_PLATE_BLUR="blur",HEADER_PLATE="header",HIDE_SHORTCUTS="shortcuts",UNLINKED_STICKERS="unlinked",IN_APP="notifications",HIDE_UNUSED_SETTINGS="unused",HIDE_VIA_BOT="via_bot";
         static final Map<String,Boolean> values=new HashMap<>();
@@ -116,7 +118,7 @@ public class SettingsNavigationTest {
         static boolean bool(String k,boolean fallback){return values.getOrDefault(k,fallback);}
         static final String LARGE_CARDS="large_cards", SCROLL_BLUR_STRENGTH="scroll_blur_strength", PLATE_STYLE="plate_style", SPLASH_SPEED="splash_speed";
         static void setBool(String k,boolean v){values.put(k,v);if(k.equals(LARGE_CARDS))large=v;}
-        static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else throw new AssertionError(k);}
+        static void setInt(String k,int v){if(k.equals(SCROLL_BLUR_STRENGTH))blur=v;else if(k.equals(PLATE_STYLE))style=v;else if(k.equals(SPLASH_SPEED))splash=v;else if(k.equals("round_recorder_style"))recorderStyle=v;else throw new AssertionError(k);}
         static final String HEADER_PLATE_BLUR="header_blur", CHAT_HEADER_STACK_BLUR="chat_header_stack_blur", SEPARATE_MEDIA_ACTIONS="media_actions";
         static final String HEADER_SURFACE="header_surface", BOTTOM_SURFACE="bottom_surface";
         static boolean headerSurface(){return bool(HEADER_SURFACE);}

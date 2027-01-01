@@ -133,6 +133,14 @@ public class VideoTimelineView extends View {
     }
 
     private int stripHeightPx = -1;
+    private boolean iosRecorderPreview;
+
+    public void setIosRecorderPreview(boolean ios) {
+        if (iosRecorderPreview == ios) return;
+        iosRecorderPreview = ios;
+        requestLayout();
+        invalidate();
+    }
 
     /** Высота полосы кадров в px; -1 вернёт родные 32dp. Нужна, чтобы полоса вставала под размер подложки. */
     public void setStripHeight(int px) {
@@ -144,7 +152,8 @@ public class VideoTimelineView extends View {
     }
 
     private int stripH() {
-        return stripHeightPx > 0 ? stripHeightPx : AndroidUtilities.dp(32);
+        return iosRecorderPreview ? AndroidUtilities.dp(36)
+                : stripHeightPx > 0 ? stripHeightPx : AndroidUtilities.dp(32);
     }
 
     public void setRoundFrames(boolean value) {
@@ -429,21 +438,22 @@ public class VideoTimelineView extends View {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-        if (useClip) {
+        if (useClip || iosRecorderPreview) {
             if (path == null) {
                 path = new Path();
             }
             path.rewind();
             int topOffset = (getMeasuredHeight() - stripH()) >> 1;
             AndroidUtilities.rectTmp.set(0, topOffset, getMeasuredWidth(), getMeasuredHeight() - topOffset);
-            final float clipR = stripHeightPx > 0 ? stripHeightPx / 2f : AndroidUtilities.dp(7);
+            final float clipR = iosRecorderPreview ? AndroidUtilities.dp(10)
+                    : stripHeightPx > 0 ? stripHeightPx / 2f : AndroidUtilities.dp(7);
             path.addRoundRect(AndroidUtilities.rectTmp, clipR, clipR, Path.Direction.CCW);
         }
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (useClip) {
+        if (useClip || iosRecorderPreview) {
             canvas.save();
             if (path != null) {
                 canvas.clipPath(path);
@@ -469,7 +479,7 @@ public class VideoTimelineView extends View {
                     int x = offset * (isRoundFrames ? frameWidth / 2 : frameWidth);
                     if (isRoundFrames) {
                         rect2.set(x, topOffset, x + AndroidUtilities.dp(28), topOffset + stripH());
-                        if (stripHeightPx > 0) {
+                        if (stripHeightPx > 0 || iosRecorderPreview) {
                             // выше полоса: берём из кадра пропорционально больше по высоте, чтобы не растягивать
                             final int srcH = Math.min(bitmap.getHeight(), Math.round(AndroidUtilities.dp(28) * (stripH() / (float) AndroidUtilities.dp(32))));
                             final int cy = bitmap.getHeight() / 2;
@@ -483,7 +493,7 @@ public class VideoTimelineView extends View {
                 offset++;
             }
         } else {
-            if (useClip) {
+            if (useClip || iosRecorderPreview) {
                 canvas.restore();
             }
             return;
@@ -492,10 +502,15 @@ public class VideoTimelineView extends View {
         canvas.drawRect(0, topOffset, startX, getMeasuredHeight() - topOffset, paint2);
         canvas.drawRect(endX, topOffset, getMeasuredWidth(), getMeasuredHeight() - topOffset, paint2);
 
+        if (iosRecorderPreview) {
+            AndroidUtilities.rectTmp.set(startX - AndroidUtilities.dp(6), topOffset + AndroidUtilities.dp(1),
+                    endX + AndroidUtilities.dp(6), getMeasuredHeight() - topOffset - AndroidUtilities.dp(1));
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(6), AndroidUtilities.dp(6), thumbPaint);
+        }
         canvas.drawLine(startX - AndroidUtilities.dp(4), topOffset + AndroidUtilities.dp(10), startX - AndroidUtilities.dp(4), getMeasuredHeight() - AndroidUtilities.dp(10) - topOffset, thumbPaint);
         canvas.drawLine(endX + AndroidUtilities.dp(4), topOffset + AndroidUtilities.dp(10), endX + AndroidUtilities.dp(4), getMeasuredHeight() - AndroidUtilities.dp(10) - topOffset, thumbPaint);
 
-        if (useClip) {
+        if (useClip || iosRecorderPreview) {
             canvas.restore();
         } else {
             drawCorners(canvas, getMeasuredHeight() - topOffset * 2, getMeasuredWidth(), 0, topOffset);

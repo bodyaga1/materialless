@@ -17,6 +17,7 @@
 - Prevented repeated callbacks when rapidly pressing dismissing action sheets. Text and cards adapt better to narrow displays and larger font sizes.
 
 **Media and mini player**
+- Closed.23: added a separate optional Telegram iOS-inspired round-video recorder style: circular camera, floating 40 dp controls, a white progress arc, short pinch retains zoom and a long pinch resets to 1×. Muting the paused preview does not remove outgoing audio. Native trimming, resumed recording, the send-to-message transition and long video messages remain supported; existing classic and M3 Expressive interfaces are unchanged.
 - The mini player adapts secondary controls to available width while preserving the title and essential controls; wider windows restore user-selected artwork and actions.
 - Fixed round-video preview polling after an error and stale events from a replaced player.
 - Improved local LRC parsing: global timing offsets apply irrespective of tag order, including BOM and zero-time word synchronization.

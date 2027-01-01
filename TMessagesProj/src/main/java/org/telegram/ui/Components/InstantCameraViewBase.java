@@ -68,6 +68,8 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     private boolean recordingUiFrameClockActive;
     private ChatActivityEnterView recorderHost;
     private Theme.ResourcesProvider recorderColors;
+    private BlurredBackgroundDrawableViewFactory recorderGlassFactory;
+    private BlurredBackgroundColorProvider recorderGlassColors;
     private boolean recorderOldClipChildren;
     private RoundRecorderPanel recorderPanel;
     private android.widget.LinearLayout recorderCameraButtons;
@@ -79,6 +81,9 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     private int recorderBottomInset;
     private boolean recorderPanelActive;
     private boolean recorderPanelSession;
+    private boolean recorderIosStyle;
+    private boolean recorderIosPanelPresented;
+    private long recorderLastFlipTime;
     private boolean recorderCameraClosing, recorderPanelTouchActive;
     private long recorderPanelWaitingSince;
     private android.animation.ValueAnimator recorderPanelExit;
@@ -87,9 +92,63 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     /** One opt-in snapshot per recording: never change the gesture target halfway through. */
     protected final void snapshotRecorderPanel() {
         recorderPanelSession = app.exteraless.features.BuiltInFeatures.roundRecorderPanel();
+        recorderIosStyle = recorderPanelSession && app.exteraless.features.BuiltInFeatures.roundRecorderStyle()
+                == app.exteraless.camera.RoundRecorderStyle.IOS;
+        recorderLastFlipTime = 0;
+        recorderIosPanelPresented = false;
+        if (recorderHost != null) recorderHost.setRoundRecorderIosSession(recorderIosStyle);
+        if (recorderPanel != null && !recorderPanel.isBound() && recorderPanel.isIosStyle() != recorderIosStyle) {
+            removeView(recorderPanel);
+            recorderPanel = null;
+        }
         recorderCameraClosing = false;
         finishRecorderShapeMorph();
-        if (recorderShape != null) updateRecorderShapeIcon();
+        if (recorderShape != null) {
+            recorderShape.setVisibility(recorderIosStyle ? GONE : VISIBLE);
+            updateRecorderShapeIcon();
+        }
+    }
+
+    protected final void configureRecorderMuteBadge(android.widget.ImageView badge) {
+        android.view.ViewGroup.LayoutParams lp = badge.getLayoutParams();
+        int size = org.telegram.messenger.AndroidUtilities.dp(recorderIosStyle ? 24 : 48);
+        lp.width = lp.height = size;
+        badge.setLayoutParams(lp);
+        int padding = recorderIosStyle ? org.telegram.messenger.AndroidUtilities.dp(4) : 0;
+        badge.setPadding(padding, padding, padding, padding);
+        badge.setScaleType(recorderIosStyle ? android.widget.ImageView.ScaleType.CENTER_INSIDE
+                : android.widget.ImageView.ScaleType.CENTER);
+        if (recorderIosStyle) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0x4d000000);
+            bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            badge.setBackground(bg);
+        } else {
+            badge.setBackground(null);
+        }
+    }
+
+    protected final boolean usesIosRecorderStyle() { return recorderIosStyle; }
+
+    /** Only the recorder mask is overridden, never the saved local playback shape. */
+    protected final int recorderShapeValue() {
+        return recorderIosStyle ? org.telegram.utils.roundvideo.RoundVideoShapes.CIRCLE
+                : app.exteraless.camera.LocalRoundVideoShape.selected();
+    }
+
+    protected final boolean allowRecorderCameraFlip() {
+        if (!recorderIosStyle) return true;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (recorderLastFlipTime != 0 && now - recorderLastFlipTime < app.exteraless.camera.RoundRecorderStyle.IOS_FLIP_INTERVAL_MS) return false;
+        recorderLastFlipTime = now;
+        return true;
+    }
+
+    protected final void configureRecorderGlass(BlurredBackgroundDrawableViewFactory factory,
+            BlurredBackgroundColorProvider colors) {
+        recorderGlassFactory = factory;
+        recorderGlassColors = colors;
+        if (recorderPanel != null) recorderPanel.setGlassFactory(factory, colors);
     }
 
     protected final void configureRecorderPanelControls(android.widget.LinearLayout controls,
@@ -182,18 +241,21 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         boolean use = recorderPanelSession && visible && fits && !recorderCameraClosing
                 && recorderHost.canDisplayRoundRecorderPanel();
         if (use) {
+            if (recorderIosStyle) recorderHost.setIosRoundPreviewReveal(0f);
             recorderPanelWaitingSince = 0;
             cancelRecorderPanelExit();
             if (!recorderPanelActive) {
                 recorderPanelActive = true;
                 recorderHost.setRoundRecorderPanelActive(true);
                 if (recorderPanel == null) {
-                    recorderPanel = new RoundRecorderPanel(getContext(), recorderColors, recorderHost);
+                    recorderPanel = new RoundRecorderPanel(getContext(), recorderColors, recorderHost, recorderIosStyle);
                     addView(recorderPanel, new LayoutParams(LayoutParams.MATCH_PARENT, 0, android.view.Gravity.BOTTOM));
+                    recorderPanel.setGlassFactory(recorderGlassFactory, recorderGlassColors);
                 }
                 if (!recorderPanel.isBound()) recorderOldClipChildren = getClipChildren();
                 setClipChildren(false);
                 recorderPanel.bind(recorderCameraButtons, recorderSwitch, recorderFlash, recorderShape, recorderZoom);
+                if (recorderIosStyle) recorderIosPanelPresented = true;
                 recorderPanel.updateInsets(recorderBottomInset, getPaddingBottom());
                 recorderPanel.setVisibility(VISIBLE);
                 recorderPanel.bringToFront();
@@ -215,6 +277,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
             return false;
         }
         if (recorderCameraClosing) {
+            if (recorderIosStyle) recorderHost.setIosRoundPreviewReveal(0f);
             cancelRecorderPanelExit();
             // The camera is still visibly closing. Keep layout and draw order
             // stable, following its own native alpha, not the reset lock state.
@@ -235,11 +298,15 @@ public abstract class InstantCameraViewBase extends FrameLayout {
             return false;
         }
         if (recorderPanelExit == null) {
-            final android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(recorderPanel.getAlpha(), 0f);
+            final float startAlpha = recorderPanel.getAlpha();
+            final android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(startAlpha, 0f);
             recorderPanelExit = exit;
             exit.setDuration(app.exteraless.appearance.MaterialMotion.duration(160));
             exit.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT));
-            exit.addUpdateListener(a -> recorderPanel.setAlpha((float)a.getAnimatedValue()));
+            exit.addUpdateListener(a -> {
+                recorderPanel.setAlpha((float)a.getAnimatedValue());
+                if (recorderIosStyle) recorderHost.setIosRoundPreviewReveal(a.getAnimatedFraction());
+            });
             exit.addListener(new android.animation.AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(android.animation.Animator animation) {
                     if (recorderPanelExit != exit || recorderCameraClosing) return;
@@ -334,14 +401,22 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
     /** Keep preview/ring above the panel and out of its hit area on short phones. */
     protected final int recorderPanelPreviewSize(int nativeSize, int width, int height) {
-        if (!hasRecorderPanelControls()) return nativeSize;
+        // Preserve the iOS preview bounds when the panel gives way to the native trim
+        // controls. The send transition measures this same real preview rectangle.
+        if (!hasRecorderPanelControls() && !recorderIosPanelPresented) return nativeSize;
+        if (recorderIosStyle) {
+            return Math.max(org.telegram.messenger.AndroidUtilities.dp(96), Math.min(nativeSize,
+                    Math.min(width - org.telegram.messenger.AndroidUtilities.dp(24),
+                        Math.min(org.telegram.messenger.AndroidUtilities.dp(app.exteraless.camera.RoundRecorderStyle.IOS_PREVIEW_MAX_DP),
+                            height - recorderBottomInset - org.telegram.messenger.AndroidUtilities.dp(210)))));
+        }
         return Math.max(org.telegram.messenger.AndroidUtilities.dp(160), Math.min(nativeSize,
                 Math.min(width - org.telegram.messenger.AndroidUtilities.dp(28),
                         height - recorderBottomInset - org.telegram.messenger.AndroidUtilities.dp(RoundRecorderPanel.HEIGHT + 118))));
     }
 
     protected final float recorderPanelPreviewOffset(int previewSize) {
-        if (!hasRecorderPanelControls()) return 0f;
+        if (!hasRecorderPanelControls() && !recorderIosPanelPresented) return 0f;
         float center = (getMeasuredHeight() - getPaddingBottom()) / 2f;
         float safeCenter = getMeasuredHeight() - recorderBottomInset
                 - org.telegram.messenger.AndroidUtilities.dp(RoundRecorderPanel.HEIGHT + 14) - previewSize / 2f;

@@ -17,3 +17,6 @@ are not bundled or loaded.
 
 The tests exercise the local geometry/partition and source entry paths; actual
 camera, codec, upload and visual checks on an Android device remain necessary.
+
+For the optional iOS-inspired recorder, see [its design reference, implementation
+and compatibility notes](ios-round-recorder.md).

@@ -21773,7 +21773,8 @@ public class ChatActivity extends BaseFragment implements
                 return true;
             }
             if (instantCameraView != null && instantCameraView.isRecorderPanelActive()
-                    && chatActivityEnterView != null && chatActivityEnterView.isRecordCircleOrControlsView(child)) {
+                    && chatActivityEnterView != null && chatActivityEnterView.isRecordCircleOrControlsView(child)
+                    && !chatActivityEnterView.shouldDrawIosRoundPreviewControls(child)) {
                 return true;
             }
 

@@ -22,7 +22,11 @@ def test_explicit_opt_in_and_native_ui_fallback():
     assert "BuiltInFeatures.roundRecorderPanel()" in snap
     for filename in ("InstantCameraView.java", "InstantCameraView2.java"):
         source = (C / filename).read_text()
-        assert "if (!fromPaused) snapshotRecorderPanel()" in source
+        show = java_block(source, "public void showCamera(boolean fromPaused)")
+        start = java_block(show, "if (!fromPaused)")
+        assert "snapshotRecorderPanel();" in start
+        assert "configureRecorderMuteBadge(muteImageView);" in start
+        assert show.count("snapshotRecorderPanel();") == 1
         assert "configureRecorderPanelControls(buttonsLayout, switchCameraButton, flashButton" in source
         assert "recorderPanelPreviewSize(" in source
     sync = java_block(BASE, "private boolean syncRecorderPanel()")
@@ -95,7 +99,7 @@ def test_preview_geometry_and_lock_morph_probe(tmp_path):
     if not javac or not java:
         pytest.skip("JDK required")
     geometry = java_block(BASE, "protected final int recorderPanelPreviewSize(") + java_block(BASE, "protected final float recorderPanelPreviewOffset(")
-    geometry = geometry.replace("org.telegram.messenger.AndroidUtilities.", "AndroidUtilities.")
+    geometry = geometry.replace("org.telegram.messenger.AndroidUtilities.", "AndroidUtilities.").replace("app.exteraless.camera.RoundRecorderStyle.IOS_PREVIEW_MAX_DP", "369")
     lock = java_block(HOST, "public float roundRecorderLockProgress()")
     src = tmp_path / "RecorderPanelProbe.java"
     src.write_text("""
@@ -104,7 +108,7 @@ class RecorderPanelProbe {
     static class AndroidUtilities { static int dp(float v) { return (int)Math.ceil(v*density); } }
     static class RoundRecorderPanel { static final int HEIGHT=140; }
     int recorderBottomInset, width, height, padding;
-    boolean bound, locked;
+    boolean bound, locked, recorderIosStyle, recorderIosPanelPresented;
     float snapAnimationProgress;
     class SlideText { float cancelToProgress; }
     SlideText slideText=new SlideText();
@@ -207,15 +211,18 @@ class RecorderTouchProbe {
         float x,y,alpha=1;
         int w,h,vis=VISIBLE;
         View(float x,float y,int w,int h){this.x=x;this.y=y;this.w=w;this.h=h;}
+        View parent;
+        View getParent(){return parent;}
         float getX(){return x;} float getY(){return y;} float getAlpha(){return alpha;}
         int getWidth(){return w;} int getHeight(){return h;} int getVisibility(){return vis;}
     }
     static class Panel extends View {
         static final int OVERHANG=76;
-        boolean bound=true;
+        boolean bound=true, iosStyle;
+        View cameraRow=new View(16,88,96,44), actions=new View(0,0,220,56), pause=new View(264,88,40,40);
         View onceGlyph=new View(16,28,40,40), lockHint=new View(264,5,40,58), shape=new View(64,24,48,48);
         int downs,ups,cancels,moves;
-        Panel(){super(0,480,320,216);}
+        Panel(){super(0,480,320,216); actions.parent=new View(16,148,288,56);}
         boolean dispatchTouchEvent(MotionEvent ev){
             switch(ev.a){case 0:downs++;break;case 1:ups++;break;case 2:moves++;break;case 3:cancels++;break;}
             return true;

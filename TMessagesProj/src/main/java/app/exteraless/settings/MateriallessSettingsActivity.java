@@ -414,6 +414,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
         toggle("roundRecorderPanel", tr("Новый дизайн видеокружков", "New video message recorder"), R.drawable.msg_media,
                 BuiltInFeatures::roundRecorderPanel,
                 () -> BuiltInFeatures.setBool(BuiltInFeatures.ROUND_RECORDER_PANEL, !BuiltInFeatures.roundRecorderPanel()));
+        link("roundRecorderStyle", tr("Стиль записи видеокружков", "Video message recorder style"),
+                roundRecorderStyleNames()[BuiltInFeatures.roundRecorderStyle()], R.drawable.msg_customize, this::chooseRoundRecorderStyle);
         link("localRoundVideoShape", tr("Форма видеокружков", "Video message shape"),
                 localRoundVideoShapeNames()[app.exteraless.camera.LocalRoundVideoShape.selected()] + tr(" · Только у вас", " · Local only"),
                 R.drawable.msg_media, this::chooseLocalRoundVideoShape);
@@ -699,6 +701,22 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
 
     private static String[] musicPlayerStyleNames() {
         return new String[]{"materialless", tr("В стиле exteraGram", "exteraGram style")};
+    }
+
+    private static String[] roundRecorderStyleNames() {
+        return new String[]{tr("materialless · M3 Expressive", "materialless · M3 Expressive"), "Telegram iOS"};
+    }
+
+    private void chooseRoundRecorderStyle() {
+        showInterfaceChoice(tr("Стиль записи видеокружков", "Video message recorder style"),
+                roundRecorderStyleNames(), BuiltInFeatures.roundRecorderStyle(), which -> {
+                    BuiltInFeatures.setInt(app.exteraless.camera.RoundRecorderStyle.KEY,
+                            app.exteraless.camera.RoundRecorderStyle.normalize(which));
+                    // A deliberate style choice enables the redesigned panel. Existing untouched settings stay unchanged.
+                    BuiltInFeatures.setBool(BuiltInFeatures.ROUND_RECORDER_PANEL, true);
+                    updateRows();
+                    if (listAdapter != null) listAdapter.notifyDataSetChanged();
+                });
     }
 
     private static String longRoundMinuteLabel(int minutes) {

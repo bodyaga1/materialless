@@ -276,6 +276,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     public boolean opened;
 
     float pinchStartDistance;
+    private long pinchStartedAt;
+    private Bitmap iosResumeSnapshot;
+    private boolean iosPreviewTap;
+    private float iosPreviewDownX, iosPreviewDownY;
+    private final Paint iosRecordingProgress = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF iosRecordingRect = new RectF();
     float pinchStartZoom;
 
     float pinchScale;
@@ -347,7 +353,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                final int shape = app.exteraless.camera.LocalRoundVideoShape.selected();
+                final int shape = recorderShapeValue();
                 if (shape == 0 && recorderShapeMorph == null) {
                     super.dispatchDraw(canvas);
                     return;
@@ -412,7 +418,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         int controlSize = separateControls ? 46 : 44;
         buttonsLayout.addView(switchCameraButton, LayoutHelper.createLinear(controlSize, controlSize));
         switchCameraButton.setOnClickListener(v -> {
-            if (flipAnimationInProgress || !cameraReady || !isCameraSessionInitiated() || cameraThread == null) {
+            if (flipAnimationInProgress || !cameraReady || !isCameraSessionInitiated() || cameraThread == null || !allowRecorderCameraFlip()) {
                 return;
             }
             if (!app.exteraless.appearance.MaterialMotion.enabled()) {
@@ -557,7 +563,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             protected void onDraw(Canvas canvas) {
                 int save = canvas.save();
                 if (recorderShapeMorph != null) shapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
-                else shapeMask.clip(canvas, app.exteraless.camera.LocalRoundVideoShape.selected(), 0, 0, getWidth(), getHeight());
+                else shapeMask.clip(canvas, recorderShapeValue(), 0, 0, getWidth(), getHeight());
                 super.onDraw(canvas);
                 if (needDrawFlickerStub) {
                     flickerDrawable.setParentWidth(textureViewSize);
@@ -578,6 +584,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void setButtonsBackground(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundColorProvider colorProvider) {
+        configureRecorderGlass(factory, colorProvider);
         BlurredBackgroundDrawable drawable = factory.create(buttonsLayout, colorProvider);
         drawable.setPadding(dp(6));
         drawable.setRadius(dp(21));
@@ -959,12 +966,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             invalidate();
         }
 
-        if (progress != 0) {
+        if (progress != 0 && !usesIosRecorderStyle()) {
             canvas.save();
             if (!flipAnimationInProgress) {
                 canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(), rect.centerX(), rect.centerY());
             }
-            if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
+            if (recorderShapeValue() != 0) {
                 if (expressiveRecordingRing == null) expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
                 expressiveRecordingRing.drawShapedRecording(canvas, rect, progress, paint.getAlpha() / 255f,
                         Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
@@ -980,6 +987,27 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
             canvas.restore();
         }
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (!usesIosRecorderStyle() || progress <= 0f || cameraContainer.getAlpha() <= 0f) return;
+        // Draw over the actual preview's clipped circle, not behind its texture.
+        float inset = dp(4);
+        float x = cameraContainer.getX(), y = cameraContainer.getY();
+        iosRecordingRect.set(x + inset, y + inset, x + cameraContainer.getWidth() - inset,
+                y + cameraContainer.getHeight() - inset);
+        iosRecordingProgress.setColor(0xffffffff);
+        iosRecordingProgress.setAlpha(Math.round(paint.getAlpha() * .6f));
+        iosRecordingProgress.setStyle(Paint.Style.STROKE);
+        iosRecordingProgress.setStrokeWidth(dp(4));
+        iosRecordingProgress.setStrokeCap(Paint.Cap.ROUND);
+        canvas.save();
+        if (!flipAnimationInProgress) canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(),
+                iosRecordingRect.centerX(), iosRecordingRect.centerY());
+        canvas.drawArc(iosRecordingRect, -90f, 360f * progress, false, iosRecordingProgress);
+        canvas.restore();
     }
 
     private boolean setVisibilityFromPause;
@@ -1038,6 +1066,12 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         } else if (videoEncoder != null) {
             if (longRoundSession.enabled && recordedTime >= longRoundSession.limitMs - 1000) return;
+            if (usesIosRecorderStyle() && textureView != null && textureView.isAvailable()) {
+                try {
+                    iosResumeSnapshot = textureView.getBitmap(96, 96);
+                    if (iosResumeSnapshot != null) Utilities.stackBlurBitmap(iosResumeSnapshot, 8);
+                } catch (RuntimeException ignored) { iosResumeSnapshot = null; }
+            }
             videoEncoder.resume();
             hideCamera(false);
             if (videoPlayer != null) {
@@ -1063,7 +1097,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             return;
         }
         cameraOpenedFromPause = fromPaused;
-        if (!fromPaused) snapshotRecorderPanel();
+        if (!fromPaused) {
+            snapshotRecorderPanel();
+            configureRecorderMuteBadge(muteImageView);
+        }
         if (useCameraX && camLifecycle == null) {
             // CameraX привязывается к чужому жизненному циклу, а у кружка своей
             // Activity нет — держим собственный.
@@ -1087,7 +1124,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             }
         }
-        if (lastBitmap != null) {
+        if (fromPaused && usesIosRecorderStyle() && iosResumeSnapshot != null) {
+            textureOverlayView.setImageBitmap(iosResumeSnapshot);
+            iosResumeSnapshot = null;
+        } else if (lastBitmap != null) {
             textureOverlayView.setImageBitmap(lastBitmap);
         } else {
             textureOverlayView.setImageResource(R.drawable.icplaceholder);
@@ -4535,32 +4575,31 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             return false;
         }
 
-        if (ev.getAction() == MotionEvent.ACTION_DOWN && delegate != null) {
-            if (videoPlayer != null) {
-                boolean mute = !videoPlayer.isMuted();
-                videoPlayer.setMute(mute);
-                if (muteAnimation != null) {
-                    muteAnimation.cancel();
-                }
-                muteAnimation = new AnimatorSet();
-                muteAnimation.playTogether(
-                        ObjectAnimator.ofFloat(muteImageView, View.ALPHA, mute ? 1.0f : 0.0f),
-                        ObjectAnimator.ofFloat(muteImageView, View.SCALE_X, mute ? 1.0f : 0.5f),
-                        ObjectAnimator.ofFloat(muteImageView, View.SCALE_Y, mute ? 1.0f : 0.5f));
-                muteAnimation.addListener(new AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(Animator animation) {
-                        if (animation.equals(muteAnimation)) {
-                            muteAnimation = null;
-                        }
-                    }
-                });
-                muteAnimation.setDuration(180);
-                muteAnimation.setInterpolator(new DecelerateInterpolator());
-                muteAnimation.start();
-            } else {
-                //baseFragment.checkRecordLocked(false);
+        if (usesIosRecorderStyle() && videoPlayer != null) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    iosPreviewDownX = ev.getX();
+                    iosPreviewDownY = ev.getY();
+                    iosPreviewTap = insideIosPreview(iosPreviewDownX, iosPreviewDownY);
+                    return iosPreviewTap;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    iosPreviewTap = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.hypot(ev.getX() - iosPreviewDownX, ev.getY() - iosPreviewDownY)
+                            > android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop()) iosPreviewTap = false;
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (iosPreviewTap && insideIosPreview(ev.getX(), ev.getY())) toggleRecordedPreviewMute();
+                    iosPreviewTap = false;
+                    return true;
+                default:
+                    return true;
             }
+        }
+        if (ev.getAction() == MotionEvent.ACTION_DOWN && delegate != null && videoPlayer != null) {
+            toggleRecordedPreviewMute();
         }
 
         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN || ev.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) {
@@ -4572,6 +4611,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 }
                 cancelZoomAnimations();
                 pinchStartZoom = getCurrentZoom();
+                pinchStartedAt = android.os.SystemClock.elapsedRealtime();
                 pinchScale = pinchStartZoom;
 
                 pointerId1 = ev.getPointerId(0);
@@ -4598,7 +4638,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             if (index1 == -1 || index2 == -1) {
                 isInPinchToZoomTouchMode = false;
 
-                finishZoom();
+                finishZoom(true);
                 return false;
             }
             float scale = (float) Math.hypot(ev.getX(index2) - ev.getX(index1), ev.getY(index2) - ev.getY(index1)) / pinchStartDistance;
@@ -4622,9 +4662,41 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             }
         } else if ((ev.getActionMasked() == MotionEvent.ACTION_UP || (ev.getActionMasked() == MotionEvent.ACTION_POINTER_UP && checkPointerIds(ev)) || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) && isInPinchToZoomTouchMode) {
             isInPinchToZoomTouchMode = false;
-            finishZoom();
+            finishZoom(ev.getActionMasked() == MotionEvent.ACTION_CANCEL);
         }
         return true;
+    }
+
+    private boolean insideIosPreview(float x, float y) {
+        float width = cameraContainer.getWidth();
+        float height = cameraContainer.getHeight();
+        return app.exteraless.camera.RoundRecorderStyle.insideCircle(
+                x - cameraContainer.getX(), y - cameraContainer.getY(), width, height);
+    }
+
+    private void toggleRecordedPreviewMute() {
+        if (videoPlayer == null) return;
+        boolean mute = !videoPlayer.isMuted();
+        videoPlayer.setMute(mute);
+        if (muteAnimation != null) {
+            muteAnimation.cancel();
+        }
+        muteAnimation = new AnimatorSet();
+        muteAnimation.playTogether(
+                ObjectAnimator.ofFloat(muteImageView, View.ALPHA, mute ? 1.0f : 0.0f),
+                ObjectAnimator.ofFloat(muteImageView, View.SCALE_X, mute ? 1.0f : 0.5f),
+                ObjectAnimator.ofFloat(muteImageView, View.SCALE_Y, mute ? 1.0f : 0.5f));
+        muteAnimation.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (animation.equals(muteAnimation)) {
+                    muteAnimation = null;
+                }
+            }
+        });
+        muteAnimation.setDuration(180);
+        muteAnimation.setInterpolator(new DecelerateInterpolator());
+        muteAnimation.start();
     }
 
     ValueAnimator finishZoomTransition;
@@ -4764,10 +4836,19 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void finishZoom() {
+        finishZoom(false);
+    }
+
+    private void finishZoom(boolean cancelled) {
         zoomSlider.endPinchZoomGesture();
+        if (usesIosRecorderStyle() && app.exteraless.camera.RoundRecorderStyle.keepZoom(
+                android.os.SystemClock.elapsedRealtime() - pinchStartedAt, cancelled)) {
+            applyZoomStep(pinchScale, true);
+            return;
+        }
         // exteraGram 12.9.0, InstantCameraView.java:2856-2860 — при staticZoom зум остаётся
         // там, где его оставили пальцы, и не анимируется обратно.
-        if (finishZoomTransition != null || app.exteraless.chats.ChatsConfig.staticZoom.Bool()) {
+        if (finishZoomTransition != null || !usesIosRecorderStyle() && app.exteraless.chats.ChatsConfig.staticZoom.Bool()) {
             return;
         }
 
@@ -4776,10 +4857,16 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (useRatioZoom) {
             if (!hasRatioZoomSession()) return;
             fromZoom = Utilities.clamp(pinchScale, zoomMaxRatio(), zoomMinRatio());
-            toZoom = hasLockedZoom ? getLockedZoomRatio() : defaultZoomRatio();
+            toZoom = usesIosRecorderStyle() ? Utilities.clamp(1f, zoomMaxRatio(), zoomMinRatio())
+                    : hasLockedZoom ? getLockedZoomRatio() : defaultZoomRatio();
         } else {
             fromZoom = Utilities.clamp(pinchScale, 1f, 0f);
-            toZoom = lockedZoom;
+            toZoom = usesIosRecorderStyle() ? 0f : lockedZoom;
+        }
+        if (usesIosRecorderStyle()) {
+            // Long pinch/cancel resets the persistent base as well as the camera.
+            hasLockedZoom = true;
+            lockedZoom = useRatioZoom ? getZoomControlValueFromRatio(toZoom) : toZoom;
         }
 
         if (Math.abs(fromZoom - toZoom) > 0.0001f) {

@@ -154,6 +154,9 @@ public final class RoundVideoSession {
         /** Called after a playable snapshot has been attached to the preview TextureView. */
         default void onPreviewReady(long durationMs, long trimStartMs, long trimEndMs) {}
 
+        /** An empty resumed segment was abandoned; previously committed media is available again. */
+        default void onResumeRecovered() {}
+
         /** Called when recorded-video playback renders its first frame. */
         default void onPreviewFirstFrame() {}
 
@@ -221,6 +224,7 @@ public final class RoundVideoSession {
         private long maximumDurationMs = DEFAULT_MAXIMUM_DURATION_MS;
         private boolean compositionEnabled = true;
         private boolean appendOnlyOutput;
+        private boolean restoreInterruptedResume;
         private Listener listener;
         private OutputListener outputListener;
         private ScreenFlashController screenFlashController;
@@ -264,6 +268,12 @@ public final class RoundVideoSession {
         /** Sets the maximum retained recording duration. */
         public @NonNull Builder setMaximumDurationMs(long durationMs) {
             maximumDurationMs = durationMs;
+            return this;
+        }
+
+        /** Opt-in iOS behaviour: a resumed camera that doesn't start returns to its retained recording. */
+        public @NonNull Builder setRestoreInterruptedResume(boolean enabled) {
+            restoreInterruptedResume = enabled;
             return this;
         }
 
@@ -531,6 +541,8 @@ public final class RoundVideoSession {
     private final FrameRate requestedFrameRate;
     private final boolean compositionEnabled;
     private final boolean appendOnlyOutput;
+    private final boolean restoreInterruptedResume;
+    private boolean restoringFailedSegment;
     private final long maximumDurationMs;
 
     private State state = State.IDLE;
@@ -570,6 +582,17 @@ public final class RoundVideoSession {
     private volatile File previewFile;
     private ExoPlayer player;
 
+    private final Runnable segmentStartWatchdog = () -> {
+        if (state == State.STARTING) {
+            handleCameraError(new IOException("Round video camera or microphone did not start"));
+        }
+    };
+
+    private void armSegmentStartWatchdog() {
+        mainHandler.removeCallbacks(segmentStartWatchdog);
+        if (restoreInterruptedResume) mainHandler.postDelayed(segmentStartWatchdog, 10000L);
+    }
+
     private final Runnable durationLimitRunnable = () -> {
         if (state == State.RECORDING) pauseRecording();
     };
@@ -605,6 +628,7 @@ public final class RoundVideoSession {
         maximumDurationMs = builder.maximumDurationMs;
         compositionEnabled = builder.compositionEnabled;
         appendOnlyOutput = builder.appendOnlyOutput;
+        restoreInterruptedResume = builder.restoreInterruptedResume;
         listener = builder.listener;
         outputListener = builder.outputListener;
         screenFlashController = builder.screenFlashController;
@@ -642,6 +666,7 @@ public final class RoundVideoSession {
             createOutputGeneration(true);
             setState(State.STARTING);
             cameraController.startSegment(writer, 0, requestedFacing);
+            armSegmentStartWatchdog();
             return true;
         } catch (Exception e) {
             fail(asException(e));
@@ -671,6 +696,7 @@ public final class RoundVideoSession {
         requireMainThread();
         if (state != State.PREVIEWING || trimEndMs - trimStartMs >= maximumDurationMs) return false;
         resumeCount++;
+        restoringFailedSegment = false;
         pauseAfterRecordingStarts = false;
         diagnostics.log("resume requested: trim=" + trimStartMs + ".." + trimEndMs
                 + ", sourceDurationMs=" + recordedDurationMs);
@@ -953,7 +979,7 @@ public final class RoundVideoSession {
 
                 @Override
                 public void onError(@NonNull Exception error) {
-                    mainHandler.post(() -> fail(error));
+                    mainHandler.post(() -> handleCameraError(error));
                 }
             };
 
@@ -986,6 +1012,7 @@ public final class RoundVideoSession {
 
     private void handleRecordingStarted() {
         if (state != State.STARTING && state != State.RESUMING) return;
+        mainHandler.removeCallbacks(segmentStartWatchdog);
         recordingStartedAtRealtimeMs = SystemClock.elapsedRealtime();
         diagnostics.log("recording started: retainedDurationMs=" + recordedDurationMs);
         setState(State.RECORDING);
@@ -996,6 +1023,37 @@ public final class RoundVideoSession {
         } else {
             mainHandler.postDelayed(durationLimitRunnable, remaining);
         }
+    }
+
+    private void handleCameraError(@NonNull Exception error) {
+        if (!restoreInterruptedResume) {
+            fail(error);
+            return;
+        }
+        // Camera callbacks queued before a recovery stop must not destroy the preview.
+        if (state == State.PREVIEWING || state == State.COMPLETED
+                || state == State.ERROR || state == State.RELEASED || restoringFailedSegment) return;
+        mainHandler.removeCallbacks(segmentStartWatchdog);
+        // STARTING here means the remux/rebuild has already succeeded. Never try this
+        // recovery while RESUMING (the writer may be undergoing replacement).
+        RoundVideoMp4Writer currentWriter = writer;
+        if (app.exteraless.camera.RoundRecorderStyle.canRestoreSegment(
+                state == State.STARTING, recordedDurationMs, currentWriter != null)
+                && currentWriter.getDurationMs() > 0) {
+            diagnostics.error("resumed video did not start; retaining previous segments", error);
+            restoringFailedSegment = true;
+            pauseAfterRecordingStarts = false;
+            disableCameraEffects();
+            setState(State.PAUSING);
+            cameraStopPending = cameraController.stopSegment();
+            if (!cameraStopPending) {
+                // There cannot be a new writer segment after camera start failed and the
+                // controller is already idle. Generate a verified preview of the retained writer.
+                createPreviewSnapshot();
+            }
+            return;
+        }
+        fail(error);
     }
 
     /** Ends the active segment early and previews what was recorded instead of failing. */
@@ -1072,6 +1130,10 @@ public final class RoundVideoSession {
         diagnostics.log("preview player prepared: durationMs=" + recordedDurationMs
                 + ", trim=" + trimStartMs + ".." + trimEndMs);
         setState(State.PREVIEWING);
+        if (restoringFailedSegment) {
+            restoringFailedSegment = false;
+            listener.onResumeRecovered();
+        }
         listener.onPreviewReady(recordedDurationMs, trimStartMs, trimEndMs);
         playPreview();
     }
@@ -1168,6 +1230,7 @@ public final class RoundVideoSession {
                             recordedDurationMs * 1000L,
                             requestedFacing
                     );
+                    armSegmentStartWatchdog();
                 });
             } catch (Exception e) {
                 mainHandler.post(() -> fail(asException(e)));
@@ -1416,6 +1479,7 @@ public final class RoundVideoSession {
 
     private void setState(@NonNull State newState) {
         State oldState = state;
+        if (newState != State.STARTING) mainHandler.removeCallbacks(segmentStartWatchdog);
         state = newState;
         diagnostics.log("state: " + oldState + " -> " + newState
                 + ", durationMs=" + getRecordedDurationMs());
@@ -1496,6 +1560,7 @@ public final class RoundVideoSession {
     }
 
     private void fail(@NonNull Exception error) {
+        mainHandler.removeCallbacks(segmentStartWatchdog);
         if (state == State.ERROR || state == State.RELEASED) return;
         diagnostics.error("fatal error in state=" + state, error);
         if (!cancelOutput(OutputInvalidationReason.ERROR, false)) return;

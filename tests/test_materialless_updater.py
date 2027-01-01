@@ -604,7 +604,8 @@ public class SaveHeaderTest {
         for name in ("private static String musicPlayerStyleTitle(", "private static String[] musicPlayerStyleNames(",
                      "private void showInterfaceChoice(", "private void chooseMusicPlayerStyle(", "private void chooseCardSize(",
                      "private void chooseScrollBlurStrength(", "private void choosePlateStyle(", "private void chooseSplashSpeed(",
-                     "private static String longRoundMinuteLabel(", "private String[] localRoundVideoShapeNames("):
+                     "private static String longRoundMinuteLabel(", "private String[] localRoundVideoShapeNames(",
+                     "private static String[] roundRecorderStyleNames(", "private void chooseRoundRecorderStyle("):
             rows += java_block(source, name)
         rows = rows.replace("getParentLayout()", "layout()")
         harness = (ROOT / "tests/updater/SettingsNavigationTest.java").read_text(encoding="utf-8")
@@ -669,7 +670,8 @@ public class AlertsCreator {
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding="utf-8")
                 files.append(path)
-            self.run_java("SettingsNavigationTest", harness.replace("// PRODUCTION_ROWS", rows), *files)
+            self.run_java("SettingsNavigationTest", harness.replace("// PRODUCTION_ROWS", rows),
+                          JAVA / "app/exteraless/camera/RoundRecorderStyle.java", *files)
 
     def test_about_identity_and_layout_follow_expressive_setting(self):
         from java_source import java_block

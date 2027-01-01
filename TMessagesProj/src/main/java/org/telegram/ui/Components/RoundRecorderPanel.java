@@ -31,6 +31,10 @@ final class RoundRecorderPanel extends FrameLayout {
     private static final int OVERHANG = 76;
     static final int CAMERA_ROW = 48;
     private final Theme.ResourcesProvider colors;
+    private final boolean iosStyle;
+    private org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory glassFactory;
+    private org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider glassColors;
+    private final java.util.HashMap<View, org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable> glassViews = new java.util.HashMap<>();
     private final ChatActivityEnterView host;
     private final LinearLayout cameraRow, lockedRow, holdRow;
     private final View panelSurface;
@@ -63,7 +67,12 @@ final class RoundRecorderPanel extends FrameLayout {
     private java.util.function.DoubleConsumer camera2ZoomAction;
 
     RoundRecorderPanel(Context context, Theme.ResourcesProvider colors, ChatActivityEnterView host) {
+        this(context, colors, host, false);
+    }
+
+    RoundRecorderPanel(Context context, Theme.ResourcesProvider colors, ChatActivityEnterView host, boolean iosStyle) {
         super(context);
+        this.iosStyle = iosStyle;
         this.colors = colors;
         this.host = host;
         setClipChildren(false);
@@ -85,7 +94,9 @@ final class RoundRecorderPanel extends FrameLayout {
         // real touch bounds. Give them space inside the parent; only the body
         // has an opaque background, so the visual geometry is unchanged.
         panelSurface = new View(context);
-        panelSurface.setBackground(sheet);
+        // The iOS camera has floating controls over the blurred conversation,
+        // not an opaque two-row bottom sheet.
+        panelSurface.setBackground(iosStyle ? null : sheet);
         addView(panelSurface, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, HEIGHT, Gravity.BOTTOM));
         setVisibility(GONE);
 
@@ -93,7 +104,8 @@ final class RoundRecorderPanel extends FrameLayout {
         cameraRow.setGravity(Gravity.CENTER_VERTICAL);
         cameraRow.setClipChildren(false);
         cameraRow.setClipToPadding(false);
-        addView(cameraRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, CAMERA_ROW, Gravity.TOP, 16, OVERHANG + 12, 16, 0));
+        addView(cameraRow, LayoutHelper.createFrame(iosStyle ? 96 : LayoutHelper.MATCH_PARENT,
+                CAMERA_ROW, Gravity.TOP | Gravity.LEFT, 16, OVERHANG + 12, 16, 0));
         zoomSlot = new FrameLayout(context);
         zoomSlot.setClipChildren(false);
         zoomSlot.setClipToPadding(false);
@@ -112,7 +124,7 @@ final class RoundRecorderPanel extends FrameLayout {
         holdRow = new LinearLayout(context);
         holdRow.setGravity(Gravity.CENTER_VERTICAL);
         holdRow.setPadding(dp(12),0,dp(8),0);
-        holdRow.setBackground(rounded(tonal, 24));
+        holdRow.setBackground(iosStyle ? glass(tonal, 26) : rounded(tonal, 24));
         actions.addView(holdRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         holdTimer = text(14, onSurface);
         holdRow.addView(holdTimer, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT));
@@ -126,15 +138,20 @@ final class RoundRecorderPanel extends FrameLayout {
         lockedRow.setGravity(Gravity.CENTER_VERTICAL);
         actions.addView(lockedRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         trashGlyph = icon(R.drawable.msg_delete, onSurface);
-        trashGlyph.setBackground(rounded(tonal, 21));
+        trashGlyph.setBackground(iosStyle ? glass(tonal, 28) : rounded(tonal, 21));
         trashGlyph.setContentDescription(LocaleController.getString(R.string.Cancel));
         trashGlyph.setOnClickListener(v -> host.cancelRoundRecorderPanel());
         lockedRow.addView(trashGlyph, LayoutHelper.createLinear(56, LayoutHelper.MATCH_PARENT));
         pause = new FrameLayout(context);
-        pause.setBackground(rounded(strongTonal, 22));
+        pause.setBackground(iosStyle ? glass(tonal, 20) : rounded(strongTonal, 22));
         LinearLayout.LayoutParams pauseLp = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
         pauseLp.leftMargin = dp(4);
-        lockedRow.addView(pause, pauseLp);
+        if (iosStyle) {
+            // The chat's lock becomes the floating pause button, beneath view-once.
+            addView(pause, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.RIGHT, 0, OVERHANG + 12, 16, 0));
+        } else {
+            lockedRow.addView(pause, pauseLp);
+        }
         LinearLayout pauseContent = new LinearLayout(context);
         pauseContent.setGravity(Gravity.CENTER);
         pauseContent.setPadding(dp(5), 0, dp(5), 0);
@@ -144,13 +161,20 @@ final class RoundRecorderPanel extends FrameLayout {
         lockedTimer = text(14, onSurface);
         lockedTimer.setSingleLine(true);
         lockedTimer.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        pauseContent.addView(lockedTimer, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
+        if (iosStyle) {
+            lockedTimer.setBackground(glass(tonal, 28));
+            LinearLayout.LayoutParams timerLp = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
+            timerLp.leftMargin = dp(8);
+            lockedRow.addView(lockedTimer, timerLp);
+        } else {
+            pauseContent.addView(lockedTimer, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1));
+        }
         pause.setContentDescription(LocaleController.getString(R.string.Stop));
         pause.setOnClickListener(v -> host.pauseRoundRecorderPanel());
 
         send = new FrameLayout(context);
-        send.setBackground(rounded(accent, 24));
-        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(64), LayoutHelper.MATCH_PARENT);
+        send.setBackground(rounded(accent, iosStyle ? 28 : 24));
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(dp(iosStyle ? 56 : 64), LayoutHelper.MATCH_PARENT);
         sendLp.leftMargin = dp(4);
         row.addView(send, sendLp);
         cameraGlyph = icon(R.drawable.input_video, onAccent);
@@ -163,10 +187,10 @@ final class RoundRecorderPanel extends FrameLayout {
         lockHint = new LinearLayout(context);
         lockHint.setOrientation(LinearLayout.VERTICAL);
         lockHint.setGravity(Gravity.CENTER);
-        lockHint.setBackground(rounded(accent, 22));
-        lockGlyph = icon(R.drawable.menu_unlock, onAccent);
+        lockHint.setBackground(iosStyle ? glass(tonal, 20) : rounded(accent, 22));
+        lockGlyph = icon(R.drawable.menu_unlock, iosStyle ? onSurface : onAccent);
         lockHint.addView(lockGlyph, LayoutHelper.createLinear(24, 24));
-        ImageView arrow = icon(R.drawable.baseline_keyboard_arrow_up_24, onAccent);
+        ImageView arrow = icon(R.drawable.baseline_keyboard_arrow_up_24, iosStyle ? onSurface : onAccent);
         lockHint.addView(arrow, LayoutHelper.createLinear(24, 24));
         addView(lockHint, LayoutHelper.createFrame(40, 58, Gravity.TOP | Gravity.RIGHT, 0, OVERHANG, 16, 0));
         lockHint.setTranslationY(-dp(64));
@@ -181,16 +205,22 @@ final class RoundRecorderPanel extends FrameLayout {
         onceDrawable.setValue(1, false, false);
         onceDrawable.updateColors(onSurface, accent, onAccent);
         onceGlyph.setImageDrawable(onceDrawable);
-        onceGlyph.setBackground(rounded(tonal, 22));
+        onceGlyph.setBackground(iosStyle ? glass(tonal, 20) : rounded(tonal, 22));
         onceGlyph.setContentDescription(app.exteraless.appearance.FloatingDockConfig.tr("Одноразовый просмотр", "View once"));
         onceGlyph.setOnClickListener(v -> host.toggleRoundRecorderOnce());
-        addView(onceGlyph, LayoutHelper.createFrame(40, 40, Gravity.LEFT | Gravity.TOP, 16, OVERHANG, 0, 0));
-        onceGlyph.setTranslationY(-dp(48));
+        addView(onceGlyph, iosStyle
+                ? LayoutHelper.createFrame(40, 40, Gravity.RIGHT | Gravity.TOP, 0, OVERHANG, 16, 0)
+                : LayoutHelper.createFrame(40, 40, Gravity.LEFT | Gravity.TOP, 16, OVERHANG, 0, 0));
+        onceGlyph.setTranslationY(-dp(40 + (iosStyle ? 0 : 8)));
         onceGlyph.setVisibility(GONE);
         MaterialMotion.applyPress(trashGlyph, .95f, 1f);
         MaterialMotion.applyPress(pause, .97f, 1f);
         MaterialMotion.applyPress(send, .95f, 1f);
         lockedRow.setAlpha(0f);
+        if (iosStyle) {
+            pause.setVisibility(INVISIBLE);
+            pause.setAlpha(0f);
+        }
         sendGlyph.setAlpha(0f);
     }
 
@@ -202,6 +232,65 @@ final class RoundRecorderPanel extends FrameLayout {
         d.setCornerRadius(dp(radius));
         return d;
     }
+
+    /** Translucent bordered control on Android's existing blurred camera background.
+     * This is a themed approximation of UIKit glass, not a native Apple material. */
+    private GradientDrawable glass(int fill, int radius) {
+        GradientDrawable d = rounded(ColorUtils.setAlphaComponent(fill, 205), radius);
+        d.setStroke(dp(1), ColorUtils.setAlphaComponent(onSurface, 44));
+        return d;
+    }
+
+    void setGlassFactory(org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory factory,
+            org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider provider) {
+        if (!iosStyle || factory == null || provider == null) return;
+        releaseGlassSubscriptions();
+        glassFactory = factory;
+        glassColors = provider;
+        if (bound) {
+            refreshIosGlass();
+            if (switchCamera != null) switchCamera.setBackground(glassFor(switchCamera, tonal, 20));
+            if (flash != null) flash.setBackground(glassFor(flash, tonal, 20));
+        }
+    }
+
+    private void refreshIosGlass() {
+        holdRow.setBackground(glassFor(holdRow, tonal, 26));
+        lockedTimer.setBackground(glassFor(lockedTimer, tonal, 28));
+        trashGlyph.setBackground(glassFor(trashGlyph, tonal, 28));
+        lockHint.setBackground(glassFor(lockHint, tonal, 20));
+        pause.setBackground(glassFor(pause, tonal, 20));
+        if (!lastOnce) onceGlyph.setBackground(glassFor(onceGlyph, tonal, 20));
+    }
+
+    private void releaseGlassSubscription(View view) {
+        org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable drawable = glassViews.remove(view);
+        if (glassFactory != null && drawable != null) glassFactory.unsubscribe(view, drawable);
+    }
+
+    private void releaseGlassSubscriptions() {
+        if (glassFactory != null) {
+            for (java.util.Map.Entry<View, org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable> entry : glassViews.entrySet()) {
+                glassFactory.unsubscribe(entry.getKey(), entry.getValue());
+            }
+        }
+        glassViews.clear();
+    }
+
+    private Drawable glassFor(View view, int fill, int radius) {
+        if (glassFactory == null || glassColors == null) return glass(fill, radius);
+        // Use the host's real blurred/liquid glass renderer when available;
+        // on a device with blur disabled it provides its own static fallback.
+        releaseGlassSubscription(view);
+        org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable drawable =
+                glassFactory.create(view, glassColors);
+        glassViews.put(view, drawable);
+        drawable.setPadding(0);
+        drawable.setRadius(dp(radius));
+        return drawable;
+    }
+
+    boolean isIosStyle() { return iosStyle; }
 
     private ImageView icon(int resource, int tint) {
         ImageView v = new ImageView(getContext());
@@ -237,6 +326,13 @@ final class RoundRecorderPanel extends FrameLayout {
     /** Only the actual visible panel surface or floating controls own a new gesture. */
     boolean hitRecorderControl(float x, float y) {
         if (!bound || getVisibility() != VISIBLE) return false;
+        if (iosStyle) {
+            return hitVisibleControl(cameraRow, x, y)
+                    || hitVisibleControl((View) actions.getParent(), x, y)
+                    || hitVisibleControl(pause, x, y)
+                    || hitVisibleControl(onceGlyph, x, y)
+                    || hitVisibleControl(lockHint, x, y);
+        }
         if (x >= 0 && x < getWidth() && y >= dp(OVERHANG) && y < getHeight()) return true;
         return hitVisibleControl(onceGlyph, x, y) || hitVisibleControl(lockHint, x, y)
                 || shape != null && hitVisibleControl(shape, x, y);
@@ -266,6 +362,10 @@ final class RoundRecorderPanel extends FrameLayout {
         if (bound) return;
         bound = true;
         hasState = false;
+        if (iosStyle) {
+            lastOnce = false;
+            refreshIosGlass();
+        }
         oldButtons = controls;
         switchCamera = camera;
         this.flash = flash;
@@ -278,6 +378,7 @@ final class RoundRecorderPanel extends FrameLayout {
         addView(shape, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP, 64, OVERHANG - 52, 0, 0));
         shape.setBackground(rounded(tonal, 24));
         shape.setColorFilter(cameraTint);
+        if (iosStyle) shape.setVisibility(GONE);
         switchParams = camera.getLayoutParams();
         flashParams = flash.getLayoutParams();
         switchBackground = camera.getBackground();
@@ -286,13 +387,22 @@ final class RoundRecorderPanel extends FrameLayout {
         flashFilter = flash.getColorFilter();
         controls.removeView(camera);
         controls.removeView(flash);
-        cameraRow.addView(camera, LayoutHelper.createLinear(48, 48));
+        cameraRow.addView(camera, LayoutHelper.createLinear(iosStyle ? 40 : 48, iosStyle ? 40 : 48));
         LinearLayout.LayoutParams zoomLp = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1);
         zoomLp.setMargins(dp(8),0,dp(8),0);
         cameraRow.addView(zoomSlot, zoomLp);
-        cameraRow.addView(flash, LayoutHelper.createLinear(48, 48));
-        camera.setBackground(rounded(tonal, 18));
-        flash.setBackground(rounded(tonal, 18));
+        if (iosStyle) {
+            zoomSlot.setVisibility(GONE);
+            LinearLayout.LayoutParams flashLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+            flashLp.leftMargin = dp(8);
+            cameraRow.addView(flash, flashLp);
+            camera.setBackground(glassFor(camera, tonal, 20));
+            flash.setBackground(glassFor(flash, tonal, 20));
+        } else {
+            cameraRow.addView(flash, LayoutHelper.createLinear(48, 48));
+            camera.setBackground(rounded(tonal, 18));
+            flash.setBackground(rounded(tonal, 18));
+        }
         camera.setColorFilter(cameraTint);
         flash.setColorFilter(cameraTint);
         zoom = slider;
@@ -305,12 +415,13 @@ final class RoundRecorderPanel extends FrameLayout {
             zoom.setEmbeddedRecorderPanel(true);
             zoom.setPlateStyle(true, ColorUtils.blendARGB(surface, onSurface, .045f), accent, onAccent);
         }
-        camera2ZoomRow.setVisibility(zoom == null ? VISIBLE : GONE);
+        camera2ZoomRow.setVisibility(!iosStyle && zoom == null ? VISIBLE : GONE);
     }
 
     void unbind() {
         if (!bound) return;
         bound = false;
+        releaseGlassSubscriptions();
         setVisibility(GONE);
         cameraRow.removeView(switchCamera);
         cameraRow.removeView(flash);
@@ -358,17 +469,18 @@ final class RoundRecorderPanel extends FrameLayout {
         sendGlyph.setScaleX(.85f+.15f*t);
         sendGlyph.setScaleY(.85f+.15f*t);
         lockHint.setAlpha(1f-t);
-        lockHint.setTranslationY(-dp(64) - dp(7) * host.roundRecorderDragProgress());
+        lockHint.setTranslationY(iosStyle ? -dp(64) * (1f - t) - dp(7) * host.roundRecorderDragProgress()
+                : -dp(64) - dp(7) * host.roundRecorderDragProgress());
         lockHint.setVisibility(t >= .999f ? INVISIBLE : VISIBLE);
 
         int radius = 22 - Math.round(t*5f);
-        if (radius != lastPauseRadius) {
+        if (!iosStyle && radius != lastPauseRadius) {
             ((GradientDrawable)send.getBackground()).setCornerRadius(dp(24f - t * 5f));
             lastPauseRadius = radius;
             ((GradientDrawable)pause.getBackground()).setCornerRadius(dp(radius));
         }
         int hintRadius = 24 - Math.round(t*8f);
-        if(hintRadius != lastHintRadius) {
+        if(!iosStyle && hintRadius != lastHintRadius) {
             lastHintRadius = hintRadius;
             ((GradientDrawable)holdRow.getBackground()).setCornerRadius(dp(hintRadius));
         }
@@ -395,19 +507,29 @@ final class RoundRecorderPanel extends FrameLayout {
         trashGlyph.setEnabled(locked && host.canCancelRoundRecorderPanel());
         send.setEnabled(locked && host.canSendRoundRecorderPanel());
         if (pause.isEnabled() != host.canPauseRoundRecorderPanel()) pause.setEnabled(host.canPauseRoundRecorderPanel());
-        pause.setAlpha(pause.isEnabled() ? 1f : .45f);
+        if (iosStyle) {
+            pause.setVisibility(t > .08f ? VISIBLE : INVISIBLE);
+            pause.setScaleX(.7f + .3f * t);
+            pause.setScaleY(.7f + .3f * t);
+            pause.setAlpha(t * (pause.isEnabled() ? 1f : .45f));
+        } else {
+            pause.setAlpha(pause.isEnabled() ? 1f : .45f);
+        }
         boolean once = host.canUseRoundRecorderOnce();
         onceGlyph.setVisibility(locked && once && t > .9f ? VISIBLE : GONE);
         if (lastOnce != host.isVoiceOnce() || !hasState) {
             lastOnce = host.isVoiceOnce();
-            onceGlyph.setBackground(rounded(lastOnce ? accent : tonal, 22));
+            if (iosStyle && lastOnce) releaseGlassSubscription(onceGlyph);
+            onceGlyph.setBackground(iosStyle
+                    ? lastOnce ? rounded(accent, 20) : glassFor(onceGlyph, tonal, 20)
+                    : rounded(lastOnce ? accent : tonal, 22));
             onceDrawable.updateColors(lastOnce ? onAccent : onSurface, accent, onAccent);
             onceDrawable.setValue(1, lastOnce, MaterialMotion.enabled());
         }
     }
 
     void updateCamera2Zoom(float maxRatio, float currentRatio, java.util.function.DoubleConsumer action) {
-        if (zoom != null || !bound || !Float.isFinite(maxRatio) || maxRatio < 1f) return;
+        if (iosStyle || zoom != null || !bound || !Float.isFinite(maxRatio) || maxRatio < 1f) return;
         camera2ZoomAction = action;
         int maximum = Math.round(maxRatio * 100f);
         if (maximum != lastCamera2Maximum) {
