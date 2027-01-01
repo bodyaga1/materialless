@@ -259,7 +259,13 @@ public final class AttachMediaPicker {
         if (path == null) {
             return null;
         }
-        return isVideo ? buildVideoEntry(path) : buildPhotoEntry(path);
+        MediaController.PhotoEntry entry = null;
+        try {
+            entry = isVideo ? buildVideoEntry(path) : buildPhotoEntry(path);
+            return entry;
+        } finally {
+            if (entry == null) new File(path).delete();
+        }
     }
 
     private static MediaController.PhotoEntry buildPhotoEntry(String path) {
@@ -304,19 +310,32 @@ public final class AttachMediaPicker {
         if (bitmap == null) {
             return null;
         }
-        final String fileName = Integer.MIN_VALUE + "_" + SharedConfig.getLastLocalId() + ".jpg";
-        final File cacheFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), fileName);
-        try (FileOutputStream stream = new FileOutputStream(cacheFile)) {
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 55, stream);
-        } catch (Throwable e) {
-            FileLog.e(e);
+        File cacheFile = null;
+        boolean keepThumb = false;
+        try {
+            boolean thumbWritten = false;
+            File directory = FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE);
+            if (directory != null) {
+                final String fileName = Integer.MIN_VALUE + "_" + SharedConfig.getLastLocalId() + ".jpg";
+                cacheFile = new File(directory, fileName);
+                try (FileOutputStream stream = new FileOutputStream(cacheFile)) {
+                    thumbWritten = bitmap.compress(Bitmap.CompressFormat.JPEG, 55, stream);
+                } catch (Throwable e) {
+                    thumbWritten = false;
+                    FileLog.e(e);
+                }
+                SharedConfig.saveConfig();
+            }
+            final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, 0, 0L, path, 0, true, bitmap.getWidth(), bitmap.getHeight(), 0L);
+            entry.duration = duration;
+            entry.thumbPath = thumbWritten ? cacheFile.getAbsolutePath() : null;
+            entry.canDeleteAfter = true;
+            keepThumb = thumbWritten;
+            return entry;
+        } finally {
+            if (!keepThumb && cacheFile != null) cacheFile.delete();
+            if (!bitmap.isRecycled()) bitmap.recycle();
         }
-        SharedConfig.saveConfig();
-        final MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, 0, 0L, path, 0, true, bitmap.getWidth(), bitmap.getHeight(), 0L);
-        entry.duration = duration;
-        entry.thumbPath = cacheFile.getAbsolutePath();
-        entry.canDeleteAfter = true;
-        return entry;
     }
 
     private static void presentEntries(ChatActivity fragment, List<MediaController.PhotoEntry> entries) {

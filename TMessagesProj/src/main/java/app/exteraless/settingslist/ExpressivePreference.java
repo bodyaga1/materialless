@@ -31,6 +31,8 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     private String settingKey, lastBoundSettingKey;
     private MotionPreset installedPreset;
     private boolean pressMotion;
+    private ExpressiveStyle palette;
+    private int paletteBackground, paletteAccent;
 
     public ExpressivePreference(Context context, Theme.ResourcesProvider provider, boolean check, boolean large) {
         super(context);
@@ -148,8 +150,19 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         outline.draw(canvas);
     }
 
+    private ExpressiveStyle settingsPalette() {
+        int background = Theme.getColor(Theme.key_windowBackgroundGray, provider);
+        int accent = Theme.getColor(Theme.key_featuredStickers_addButton, provider);
+        if (palette == null || paletteBackground != background || paletteAccent != accent) {
+            paletteBackground = background;
+            paletteAccent = accent;
+            palette = new ExpressiveStyle(background, accent);
+        }
+        return palette;
+    }
+
     @Override public void updateColors() {
-        ExpressiveStyle colors = new ExpressiveStyle(provider);
+        ExpressiveStyle colors = settingsPalette();
         int accent = colors.settingsAccent(style);
         int fill = colors.settingsCardSurface(accent);
         int secondary = colors.secondaryOn(fill);

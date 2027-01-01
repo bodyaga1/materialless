@@ -2083,9 +2083,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
             @Override
             public String getSelectedStockKey() {
-                if (usesDockPager() && viewPager != null && viewPager.getCurrentPosition() >= 0
-                        && viewPager.getCurrentPosition() < dockPagerKeys().size()) {
-                    return dockPagerKeys().get(viewPager.getCurrentPosition());
+                if (MainTabsUiHelper.isFloatingDock() && viewPager != null) {
+                    java.util.List<String> pages = dockPagerKeys();
+                    int position = viewPager.getCurrentPosition();
+                    if (pages.contains("chats") && position >= 0 && position < pages.size()) {
+                        return pages.get(position);
+                    }
                 }
                 if (tabs == null) {
                     return null;

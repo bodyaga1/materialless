@@ -172,4 +172,5 @@
     <string name="OESnowRotation">Rotation speed</string>
     <string name="OESnowParticlesInfo">Applies to the action bar, side menu and chat backgrounds. Matrix and rain are heavier on the battery.</string>
     <string name="OESnowParticlesInfoSnow">Snowflakes do not rotate: rotation speed is available for other particle types.</string>
+    <string name="OEAppearanceAvatarSection">Avatars</string>
 </resources>

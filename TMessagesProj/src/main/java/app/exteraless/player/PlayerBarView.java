@@ -154,8 +154,6 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         barBg.setColor((colors.primaryContainer | 0xff000000));
         barBg.invalidateSelf();
 
-        boolean coverVisible = coverMode != PlayerStyle.MINI_COVER_HIDDEN;
-        cover.setVisibility(coverVisible ? VISIBLE : GONE);
         FrameLayout.LayoutParams coverParams = (FrameLayout.LayoutParams) cover.getLayoutParams();
         if (coverParams.width != coverSize) {
             coverParams.width = coverSize;
@@ -165,17 +163,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         int coverRadius = coverMode == PlayerStyle.MINI_COVER_ROUND ? coverSize / 2 : dp(compact ? 8 : 10);
         cover.setRadius(coverRadius);
 
-        boolean showPrev = PlayerStyle.miniPrevious();
-        boolean showNext = PlayerStyle.miniNext();
-        boolean showClose = PlayerStyle.miniClose();
-        prevButton.setVisibility(showPrev ? VISIBLE : GONE);
-        nextButton.setVisibility(showNext ? VISIBLE : GONE);
-        closeButton.setVisibility(showClose ? VISIBLE : GONE);
-        int visibleButtons = 1 + (showPrev ? 1 : 0) + (showNext ? 1 : 0) + (showClose ? 1 : 0);
-        FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) texts.getLayoutParams();
-        textParams.leftMargin = coverVisible ? dp(12 + (compact ? 30 : 36) + 12) : dp(16);
-        textParams.rightMargin = dp(6 + visibleButtons * 40 + 4);
-        texts.setLayoutParams(textParams);
+        fitWidth(getWidth() > 0 ? getWidth() : Integer.MAX_VALUE);
 
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, compact ? 14 : 15);
         bindTexts();
@@ -184,6 +172,51 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         cover.setListener(seed, PlayerStyle.miniThemeColors() ? null : this::onSeed);
         refreshColors(animated);
         invalidate();
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        fitWidth(MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
+                ? Integer.MAX_VALUE : MeasureSpec.getSize(widthMeasureSpec));
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    }
+
+    private void fitWidth(int width) {
+        boolean showCover = PlayerStyle.miniCover() != PlayerStyle.MINI_COVER_HIDDEN;
+        boolean showPrevious = PlayerStyle.miniPrevious();
+        boolean showNext = PlayerStyle.miniNext();
+        boolean showClose = PlayerStyle.miniClose();
+        int coverWidth = ((FrameLayout.LayoutParams) cover.getLayoutParams()).width;
+        int previousWidth = ((LinearLayout.LayoutParams) prevButton.getLayoutParams()).width;
+        int nextWidth = ((LinearLayout.LayoutParams) nextButton.getLayoutParams()).width;
+        int playWidth = ((LinearLayout.LayoutParams) playButton.getLayoutParams()).width;
+        int closeWidth = ((LinearLayout.LayoutParams) closeButton.getLayoutParams()).width;
+        int textStart = showCover ? dp(12) * 2 + coverWidth : dp(16);
+        int textEnd = dp(6) + dp(4) + playWidth + (showPrevious ? previousWidth : 0)
+                + (showNext ? nextWidth : 0) + (showClose ? closeWidth : 0);
+        int minTitleWidth = dp(80);
+        if (showPrevious && width - textStart - textEnd < minTitleWidth) {
+            showPrevious = false;
+            textEnd -= previousWidth;
+        }
+        if (showCover && width - textStart - textEnd < minTitleWidth) {
+            showCover = false;
+            textStart = dp(16);
+        }
+        if (showNext && width - textStart - textEnd < minTitleWidth) {
+            showNext = false;
+            textEnd -= nextWidth;
+        }
+        cover.setVisibility(showCover ? VISIBLE : GONE);
+        prevButton.setVisibility(showPrevious ? VISIBLE : GONE);
+        nextButton.setVisibility(showNext ? VISIBLE : GONE);
+        closeButton.setVisibility(showClose ? VISIBLE : GONE);
+        FrameLayout.LayoutParams textParams = (FrameLayout.LayoutParams) texts.getLayoutParams();
+        if (textParams.leftMargin != textStart || textParams.rightMargin != textEnd) {
+            textParams.leftMargin = textStart;
+            textParams.rightMargin = textEnd;
+            texts.setLayoutParams(textParams);
+        }
     }
 
     private void refreshColors(boolean animated) {

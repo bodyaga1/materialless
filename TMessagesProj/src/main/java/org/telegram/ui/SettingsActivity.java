@@ -492,7 +492,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         };
 
-        listView = new UniversalRecyclerView(this, this::fillItems, this::onClick, this::onLongClick) {
+        final ProfileActivity.SearchAdapter viewSearch = search;
+        listView = new UniversalRecyclerView(this, this::fillItems, (item, view, position, x, y) -> {
+            if (isSettingsSearchViewBound(viewSearch, viewGeneration)) onClick(item, view, position, x, y);
+        }, (item, view, position, x, y) -> isSettingsSearchViewBound(viewSearch, viewGeneration)
+                && onLongClick(item, view, position, x, y)) {
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 // A hardware-accelerated scroll may reuse the outer frame's display list.
@@ -1441,15 +1445,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         } else if (item.instanceOf(SettingsSearchCell.Factory.class)) {
             final ProfileActivity.SearchAdapter clickedSearch = search;
             if (!isSettingsSearchViewBound(clickedSearch, searchViewGeneration)) return;
-            if (item.object instanceof ProfileActivity.SearchAdapter.SearchResult) {
-                final ProfileActivity.SearchAdapter.SearchResult r = (ProfileActivity.SearchAdapter.SearchResult) item.object;
+            if (item.object instanceof ProfileActivity.SearchAdapter.SearchResult r) {
+                clickedSearch.addRecent(r);
                 r.open(getParentLayout());
-            } else if (item.object instanceof MessagesController.FaqSearchResult) {
-                final MessagesController.FaqSearchResult r = (MessagesController.FaqSearchResult) item.object;
+            } else if (item.object instanceof MessagesController.FaqSearchResult r) {
+                clickedSearch.addRecent(r);
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, clickedSearch.faqWebPage, r.url);
-            }
-            if (item.object != null) {
-                clickedSearch.addRecent(item.object);
             }
             return;
         }

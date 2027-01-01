@@ -174,9 +174,17 @@ public final class ExpressiveStyle {
     }
 
     private static final int[] SETTINGS_HUES = {0, 27, -34, 57, 91, 126, 158, 187, 217, 240, 273, 310};
+    private volatile int[] settingsAccentColors;
 
     public int settingsAccent(int seed) {
-        return pastel(SETTINGS_HUES[Math.floorMod(seed ^ (seed >>> 11), SETTINGS_HUES.length)]);
+        int index = Math.floorMod(seed ^ (seed >>> 11), SETTINGS_HUES.length);
+        int[] colors = settingsAccentColors;
+        if (colors == null) settingsAccentColors = colors = new int[SETTINGS_HUES.length];
+        int color = colors[index];
+        // Palette colors are opaque, so zero is an uncomputed hue. Concurrent
+        // readers may compute the same immutable color without affecting results.
+        if (color == 0) colors[index] = color = pastel(SETTINGS_HUES[index]);
+        return color;
     }
 
     public int settingsCardSurface(int accent) {

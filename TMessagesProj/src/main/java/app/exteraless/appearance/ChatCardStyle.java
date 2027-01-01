@@ -167,6 +167,54 @@ public final class ChatCardStyle {
     private static final float[] PINNED_FALLBACK_STRENGTHS = {1f, .5f, .25f};
     private static final float[] PINNED_SELECTION_STRENGTHS = {.13f, .08f, .04f};
 
+    private static final ThreadLocal<ToneCache> TONE_CACHE = new ThreadLocal<>();
+
+    /** Key by resolved colors rather than providers: themes can animate in place. */
+    private static final class ToneCache {
+        private final Entry[] entries = new Entry[8];
+        private int next;
+
+        private static final class Entry {
+            int base, target, name, preview, date, sender, typing, unreadDate, secret, result;
+            float[] strengths;
+
+            boolean matches(int base, int target, float[] strengths, int name, int preview, int date,
+                            int sender, int typing, int unreadDate, int secret) {
+                return this.base == base && this.target == target && this.strengths == strengths
+                        && this.name == name && this.preview == preview && this.date == date
+                        && this.sender == sender && this.typing == typing && this.unreadDate == unreadDate
+                        && this.secret == secret;
+            }
+        }
+
+        Entry find(int base, int target, float[] strengths, int name, int preview, int date,
+                   int sender, int typing, int unreadDate, int secret) {
+            for (Entry entry : entries) {
+                if (entry != null && entry.matches(base, target, strengths, name, preview, date,
+                        sender, typing, unreadDate, secret)) return entry;
+            }
+            return null;
+        }
+
+        void store(int base, int target, float[] strengths, int name, int preview, int date,
+                   int sender, int typing, int unreadDate, int secret, int result) {
+            Entry entry = entries[next];
+            if (entry == null) entries[next] = entry = new Entry();
+            entry.base = base;
+            entry.target = target;
+            entry.strengths = strengths;
+            entry.name = name;
+            entry.preview = preview;
+            entry.date = date;
+            entry.sender = sender;
+            entry.typing = typing;
+            entry.unreadDate = unreadDate;
+            entry.secret = secret;
+            entry.result = result;
+            next = (next + 1) % entries.length;
+        }
+    }
+
     public static int pinnedSelectionColor(int base, Theme.ResourcesProvider provider) {
         return contrastSafeTone(base, Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, provider),
                 provider, PINNED_SELECTION_STRENGTHS);
@@ -180,16 +228,23 @@ public final class ChatCardStyle {
         final int typing = Theme.getColor(Theme.key_chats_actionMessage, provider);
         final int unreadDate = Theme.getColor(Theme.key_telegram_color_text, provider);
         final int secret = Theme.getColor(Theme.key_chats_secretName, provider);
+        ToneCache cache = TONE_CACHE.get();
+        if (cache == null) TONE_CACHE.set(cache = new ToneCache());
+        final ToneCache.Entry cached = cache.find(base, target, strengths, name, preview, date, sender, typing, unreadDate, secret);
+        if (cached != null) return cached.result;
+        int result = base;
         for (float amount : strengths) {
             final int tone = ColorUtils.blendARGB(base, target, amount);
             if (preservesContrast(name, base, tone) && preservesContrast(preview, base, tone)
                     && preservesContrast(date, base, tone) && preservesContrast(sender, base, tone)
                     && preservesContrast(typing, base, tone) && preservesContrast(unreadDate, base, tone)
                     && preservesContrast(secret, base, tone)) {
-                return tone;
+                result = tone;
+                break;
             }
         }
-        return base;
+        cache.store(base, target, strengths, name, preview, date, sender, typing, unreadDate, secret, result);
+        return result;
     }
 
     private static boolean preservesContrast(int foreground, int oldSurface, int newSurface) {

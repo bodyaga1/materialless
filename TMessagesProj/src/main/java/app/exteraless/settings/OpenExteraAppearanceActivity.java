@@ -112,6 +112,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
     private int blurDividerRow;
 
     // Avatar corners
+    private int avatarHeaderRow = -1;
     private int avatarCornersPreviewRow;
     private int singleCornerRadiusRow;
     private int avatarsDividerRow;
@@ -186,13 +187,40 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
     }
 
     @Override
+    protected boolean useLegacySearchOrder() {
+        return true;
+    }
+
+    @Override
     protected void updateRows() {
         super.updateRows();
+        if (legacySearchOrder()) {
+            addAvatarRows();
+            addChatListRows();
+            addFolderRows();
+            addNavigationRows();
+            addAppearanceBasicsRows();
+            addSectionRows();
+            addBlurRows();
+        } else {
+            addNavigationRows();
+            addAppearanceBasicsRows();
+            addAvatarRows();
+            addChatListRows();
+            addFolderRows();
+            addSectionRows();
+            addBlurRows();
+        }
+    }
 
+    private void addAvatarRows() {
+        avatarHeaderRow = legacySearchOrder() ? -1 : addRow();
         avatarCornersPreviewRow = addRow("avatarCorners");
         singleCornerRadiusRow = addRow("singleCornerRadius");
         avatarsDividerRow = addRow();
+    }
 
+    private void addChatListRows() {
         chatListHeaderRow = addRow("chatListHeader");
         chatListPreviewRow = addRow("chatListPreview");
         forceSnowRow = addRow("forceSnow");
@@ -201,16 +229,18 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         senderMiniAvatarsRow = addRow("senderMiniAvatars");
         titleTextRow = addRow("titleText");
         chatListDividerRow = addRow();
+    }
 
+    private void addFolderRows() {
         foldersHeaderRow = addRow("foldersHeader");
         foldersPreviewRow = addRow("foldersPreview");
         tabTitleStyleRow = addRow("tabTitleStyle");
         startupFolderRow = getMessagesController().getDialogFilters().size() > 1 ? addRow("startupFolder") : -1;
         tabCounterRow = addRow("tabCounter");
         foldersDividerRow = addRow();
+    }
 
-        // Порядок как в 12.9.0: строки-переходы идут сразу после «Chat Folders»,
-        // до секции общего вида.
+    private void addNavigationRows() {
         linksHeaderRow = addRow("linksHeader");
         appNavigationRow = addRow("appNavigation");
         iconPacksRow = addRow("iconPacks");
@@ -219,7 +249,9 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         playerStyleRow = addRow("playerStyle");
         hidingRow = addRow("hiding");
         linksDividerRow = addRow();
+    }
 
+    private void addAppearanceBasicsRows() {
         appearanceHeaderRow = addRow("appearanceHeader");
         fabShapeRow = addRow("fabShape");
         useSystemFontsRow = addRow("useSystemFonts");
@@ -252,20 +284,23 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         gooeyAvatarRow = addRow("gooeyAvatar");
         customThemesRow = addRow("customThemes");
         appearanceDividerRow = addRow();
+    }
 
+    private void addSectionRows() {
         sectionsHeaderRow = addRow("sectionsHeader");
         sectionRadiusRow = addRow("sectionRadius");
         separateHeadersRow = addRow("separateHeaders");
         dividerStyleRow = addRow("dividerStyle");
         sectionsDividerRow = addRow();
+    }
 
+    private void addBlurRows() {
         blurHeaderRow = addRow("blurHeader");
         glassOutlineRow = addRow("glassOutline");
         glassMessageMenuRow = addRow("glassMessageMenu");
         forceBlurRow = addRow("forceBlur");
         disableAvatarBlurRow = addRow("disableAvatarBlur");
         blurDividerRow = addRow();
-
     }
 
     @Override
@@ -1019,6 +1054,8 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                         cell.setText(getString(R.string.OEAppearanceSections));
                     } else if (position == blurHeaderRow) {
                         cell.setText(getString(R.string.OEAppearanceBlur));
+                    } else if (position == avatarHeaderRow) {
+                        cell.setText(getString(R.string.OEAppearanceAvatarSection));
                     } else if (position == chatListHeaderRow) {
                         cell.setText(getString(R.string.OEAppearanceChatList));
                     } else if (position == foldersHeaderRow) {
@@ -1226,7 +1263,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
             } else if (position == sectionRadiusRow) {
                 return TYPE_SECTION_SLIDER;
             } else if (position == appearanceHeaderRow || position == sectionsHeaderRow
-                    || position == blurHeaderRow || position == chatListHeaderRow
+                    || position == blurHeaderRow || position == avatarHeaderRow || position == chatListHeaderRow
                     || position == foldersHeaderRow || position == linksHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == appearanceDividerRow || position == sectionsDividerRow

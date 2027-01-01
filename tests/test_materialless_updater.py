@@ -192,8 +192,14 @@ public class ProfileGiftOrbitTest {
         source = (JAVA / "app/exteraless/features/InAppNotifications.java").read_text(encoding="utf-8")
         handle = source[source.index("    private void handle("):source.index("    private boolean matchesFilters(")]
         actions = source[source.index("    private void runAction("):source.index("    private void vibrate(")]
+        event = source[source.index("    public void didReceivedNotification("):source.index("    private void handle(")]
         harness = (ROOT / "tests/updater/NotificationAccountTest.java").read_text(encoding="utf-8")
-        self.run_java("NotificationAccountTest", harness.replace("// PRODUCTION_HANDLE", handle).replace("// PRODUCTION_ACTIONS", actions),
+        invoke_action = ("runAction(fragment, account, session, dialogId, message, action);"
+                         if "int account, UserConfig.AccountSession session" in actions
+                         else "runAction(fragment, account, dialogId, message, action);")
+        self.run_java("NotificationAccountTest", harness.replace("// PRODUCTION_HANDLE", handle)
+                      .replace("// PRODUCTION_ACTIONS", actions).replace("// PRODUCTION_EVENT", event)
+                      .replace("// INVOKE_ACTION", invoke_action),
                       ROOT / "tests/updater/tw/nekomimi/nekogram/helpers/PasscodeHelper.java")
 
     def test_quick_sticker_hold_is_canceled_when_chat_closes(self):

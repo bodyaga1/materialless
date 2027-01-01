@@ -88,13 +88,14 @@ def test_dock_fab_suppression_preserves_native_interactions_and_recreated_source
 class FabOwnership {
  static final int VISIBLE=0,INVISIBLE=4,GONE=8,IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS=4;
  static final float STOCK_HIDDEN_ALPHA=.000001f,STOCK_ALPHA_EPS=.00000001f;
+ static final String[][] FAB_FIELDS={{"compose"},{"story"}};
  static class View {
-  int visibility=VISIBLE,accessibility=1;float alpha=1;boolean enabled=true,clickable=true;
-  int getVisibility(){return visibility;}void setVisibility(int v){visibility=v;}
+  int visibility=VISIBLE,accessibility=1,visibilityWrites,accessibilityWrites;float alpha=1;boolean enabled=true,clickable=true;
+  int getVisibility(){return visibility;}void setVisibility(int v){visibility=v;visibilityWrites++;}
   float getAlpha(){return alpha;}void setAlpha(float a){alpha=a;}
   boolean isEnabled(){return enabled;}void setEnabled(boolean v){enabled=v;}
   boolean isClickable(){return clickable;}void setClickable(boolean v){clickable=v;}
-  int getImportantForAccessibility(){return accessibility;}void setImportantForAccessibility(int v){accessibility=v;}
+  int getImportantForAccessibility(){return accessibility;}void setImportantForAccessibility(int v){accessibility=v;accessibilityWrites++;}
  }
  static class ValueAnimator {void cancel(){}}
  static class Host {View stock=new View(); View getStockView(){return stock;}}
@@ -113,6 +114,8 @@ class FabOwnership {
   p.discovered.put("compose",oldView);p.fabSources.put("compose",oldView);
   p.syncFabs();check(oldView.visibility==INVISIBLE,"native button not suppressed");
   check(oldView.enabled,"dock changed native enabled state");
+  for(int i=0;i<10000;i++)p.syncFabs();
+  check(oldView.visibilityWrites==1&&oldView.accessibilityWrites==1,"steady FAB sync repeatedly changed native view properties");
   // The host's own button animation finishes while it is merged into the dock.
   oldView.clickable=true;p.syncFabs();
   check(oldView.clickable,"dock overwrote the latest host clickability");
@@ -127,6 +130,11 @@ class FabOwnership {
   check(currentView.visibility==INVISIBLE,"new source not merged, duplicate native FAB visible");
  }
 }''')
+
+
+def test_stable_fab_sync_does_not_allocate_target_collections():
+    source = java_block(SOURCE.read_text(), 'private void syncFabs(')
+    assert 'new HashMap<' not in source and 'new ArrayList<' not in source
 
 
 def test_automatic_width_falls_back_to_available_window(tmp_path):

@@ -11,8 +11,9 @@ public class DockSelectionLifecycleTest {
     final List<Integer> slots=new ArrayList<>(Arrays.asList(0,1));
     boolean attached=true,selPending;
     int gen,selected,target=1;
-    int stockSelTarget(){return target;}
-    Float stockSearchTarget(){return null;}
+    String navigationSelection(){return "target";}
+    int stockSelTarget(String key){return target;}
+    float stockSearchTarget(String key){return Float.NaN;}
     void refreshSelection(boolean force,int index,boolean repaint){selected=index;}
     void setSearchVisible(boolean show,boolean force){}
     // PRODUCTION_SELECTION

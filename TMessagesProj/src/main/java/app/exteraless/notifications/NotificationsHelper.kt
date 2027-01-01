@@ -47,13 +47,22 @@ object NotificationsHelper {
         locked: Boolean,
         hasAvatar: Boolean,
         grouped: Boolean,
+        renderedText: CharSequence,
+        conversationName: String,
     ): String = buildString {
         append(channelId).append('|').append(name).append('|').append(storyCount).append('|')
         append(maxId).append('|').append(locked).append('|').append(hasAvatar).append('|').append(grouped)
         messages?.forEach {
             append('|').append(it.id).append(':').append(it.messageOwner?.edit_date ?: 0)
         }
+        // Preview text and story counts can update without changing the last message id.
+        // Keep only their fingerprints in the in-memory deduplication cache.
+        append('|').append(contentFingerprint(renderedText)).append('|').append(contentFingerprint(conversationName))
     }
+
+    private fun contentFingerprint(text: CharSequence): String =
+        java.util.Arrays.toString(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toString().toByteArray(Charsets.UTF_8)))
 
     @JvmStatic
     fun shouldSkipNotify(account: Int, notificationId: Int, signature: String?): Boolean {

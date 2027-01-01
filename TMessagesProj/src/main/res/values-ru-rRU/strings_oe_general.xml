@@ -66,10 +66,10 @@
     <string name="OEGeneralImportEtgEmpty">В файле нет совместимых настроек exteraGram.</string>
     <string name="OEGeneralImportEtgSwitchAccount">Чтобы импортировать настройки, переключитесь на аккаунт этого чата в основном приложении и снова откройте файл.</string>
     <string name="OEGeneralImportEtgDone">Импортировано настроек: %1$d</string>
-    <string name="OEGeneralResetSettings">Сброс настроек</string>
+    <string name="OEGeneralResetSettings">Сбросить настройки клиента</string>
     <string name="OEGeneralResetSettingsInfo">Все настройки вернутся к значениям по умолчанию, приложение перезапустится.</string>
     <string name="OEGeneralResetSettingsDone">Настройки materialless сброшены.</string>
-    <string name="OEGeneralDeleteAccount">Удалить аккаунт</string>
+    <string name="OEGeneralDeleteAccount">Удалить аккаунт Telegram</string>
     <string name="DeepLFormalityDefault">Тон: как есть</string>
     <string name="DeepLFormalityInformal">Тон: неформальный</string>
     <string name="DeepLFormalityFormal">Тон: формальный</string>
@@ -206,4 +206,9 @@
     <string name="OEClearIncompleteDownloadsTitle">Очистить недокачанные файлы?</string>
     <string name="OEClearIncompleteDownloadsMessage">Активные и приостановленные загрузки будут отменены, а недокачанные файлы удалены.</string>
     <string name="OECloudUploadConfirm">Сохранить текущие переносимые настройки в облако Telegram? Это может заменить существующую облачную копию.</string>
+    <string name="OEGeneralFormattingHeader">Формат текста, времени и вибрация</string>
+    <string name="OEGeneralResetHeader">Сброс настроек клиента</string>
+    <string name="OEGeneralTelegramAccountHeader">Аккаунт Telegram</string>
+    <string name="OEGeneralTelegramAccountInfo">Удаление аккаунта Telegram необратимо. Это не сброс локальных настроек клиента.</string>
+    <string name="OEGeneralDiagnosticsHeader">Диагностика и системные функции</string>
 </resources>

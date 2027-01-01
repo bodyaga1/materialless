@@ -44,6 +44,8 @@ def notifications(tmp_path_factory):
         'DIALOG_KEY': java_block(controller, 'private static class DialogKey'),
         'IDS': between(controller, '            Integer internalId =', '            int maxDate = 0;'),
         'SAVE_ID': next(line for line in controller.splitlines() if 'wearNotificationsIds.put(' in line),
+        'SIGNATURE': controller[controller.index('            signatures.put(internalId, NotificationsHelper.computeNotificationSignature('):
+                                controller.index(';', controller.index('            signatures.put(internalId, NotificationsHelper.computeNotificationSignature(')) + 1],
         'FLAGS': between(controller, '            boolean isReactionPush = lastMessageObject', '            DialogNotificationSettings s ='),
         'SUMMARY_FLAGS': between(controller, '            int notifyOverride = getNotifyOverride(preferences, override_dialog_id, topicId);', '            String name;'),
         'TYPE': java_block(controller, 'public boolean isGlobalNotificationsEnabled(long dialogId, Boolean'),
@@ -62,7 +64,7 @@ def notifications(tmp_path_factory):
 @pytest.mark.parametrize('scenario', [
     'topic-keys', 'dialog-keys', 'reaction-child', 'reaction-summary', 'voice-retry', 'logout',
     'story-key', 'story-reuse', 'story-read', 'story-read-live', 'story-delete-live', 'story-delete',
-    'story-ignore', 'story-expiry', 'story-count', 'badge-messages', 'badge-dialogs', 'restart', 'signature',
+    'story-ignore', 'story-expiry', 'story-count', 'badge-messages', 'badge-dialogs', 'restart', 'signature', 'rendered-signature',
 ])
 def test_notification_delivery(notifications, scenario):
     subprocess.run(['java', '-ea', '-cp', notifications, 'SystemNotificationTest', scenario], check=True)

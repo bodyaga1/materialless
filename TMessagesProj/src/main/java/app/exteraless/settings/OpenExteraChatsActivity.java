@@ -144,6 +144,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
     private boolean hideSettingsExpanded;
 
     // Sticker Size
+    private int stickerSizeHeaderRow = -1;
     private int stickerSizeRow = -1;
     private int stickerTimeRow = -1;
     private int repliesGroupRow = -1;
@@ -433,6 +434,11 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
     }
 
     @Override
+    protected boolean useLegacySearchOrder() {
+        return screen == SCREEN_CHATS;
+    }
+
+    @Override
     protected void updateRows() {
         super.updateRows();
         switch (screen) {
@@ -452,22 +458,48 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
     }
 
     private void updateChatRows() {
+        if (legacySearchOrder()) {
+            addStickerSizeRows();
+            addStickerShapeRows();
+            addStickerOptionsRows();
+            addChatShortcutRows();
+            addGestureRows();
+            addChatBehaviorRows();
+            addComposerRows();
+            addChatSearchRows();
+            addMessageRows();
+            addLinkConfirmationRows();
+            addChannelDisplayRows();
+        } else {
+            addChatShortcutRows();
+            addGestureRows();
+            addChatBehaviorRows();
+            addComposerRows();
+            addChatSearchRows();
+            addMessageRows();
+            addLinkConfirmationRows();
+            addStickerSizeRows();
+            addStickerShapeRows();
+            addStickerOptionsRows();
+            addChannelDisplayRows();
+        }
+    }
+
+    private void addStickerSizeRows() {
+        stickerSizeHeaderRow = legacySearchOrder() ? -1 : addRow();
         stickerSizeRow = addRow("stickerSize");
         stickerTimeRow = addRow("stickerTime", "hideTimeOnStickers");
-        repliesGroupRow = addRow("replies");
-        if (repliesExpanded) {
-            replyColorsRow = addRow();
-            replyEmojiRow = addRow();
-            replyBackgroundRow = addRow();
-        } else {
-            replyColorsRow = replyEmojiRow = replyBackgroundRow = -1;
-        }
+        if (legacySearchOrder()) addReplyAppearanceRows();
         stickerSizeDividerRow = addRow();
+    }
 
+    private void addStickerShapeRows() {
         stickerShapeHeaderRow = addRow("stickerShapeHeader");
         stickerShapeRow = addRow("stickerShape");
         stickerShapeDividerRow = addRow();
+    }
 
+    private void addStickerOptionsRows() {
         stickersHeaderRow = addRow("stickersHeader");
         lockedEmojiAsStickerRow = addRow(NaConfig.INSTANCE.getSendLockedCustomEmojiAsSticker().getKey());
         unlimitedGroupRow = addRow("unlimited", "unlimitedRecentStickers");
@@ -478,14 +510,18 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
             unlimitedStickersRow = unlimitedGifsRow = -1;
         }
         stickersDividerRow = addRow();
+    }
 
+    private void addChatShortcutRows() {
         linksHeaderRow = addRow("linksHeader");
         menusRow = addRow("menus");
         mediaRow = addRow("media");
         aiChatRow = addRow("aiChat");
         chatSettingsRow = addRow("chatSettings");
         linksDividerRow = addRow();
+    }
 
+    private void addGestureRows() {
         doubleTapHeaderRow = addRow("doubleTapHeader");
         doubleTapRow = addRow("doubleTapPreview");
         doubleTapIncomingRow = addRow("doubleTapIncoming");
@@ -498,7 +534,9 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
         swipeActionsRow = addRow("swipeActions", "OEChatsSwipeActions");
         doubleTapDividerRow = addRow();
+    }
 
+    private void addChatBehaviorRows() {
         chatsHeaderRow = addRow("chatsHeader");
         quickTransitionGroupRow = addRow("quickTransition");
         if (quickTransitionExpanded) {
@@ -510,7 +548,9 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         deleteChatForBothSidesRow = addRow("deleteChatForBothSides", "DeleteChatForBothSides");
         hideKeyboardOnScrollRow = addRow("hideKeyboardOnScroll");
         chatsDividerRow = addRow();
+    }
 
+    private void addComposerRows() {
         inputHeaderRow = addRow("inputHeader");
         addCommaRow = addRow("addCommaAfterMention");
         inlineMathRow = addRow("inlineMathResult");
@@ -519,13 +559,28 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         tapToSwitchRecordRow = addRow("tapToSwitchRecord", "UseChatAttachEnterMenu");
         keepAttachButtonRow = addRow("keepAttachButton");
         inputDividerRow = addRow();
+    }
 
+    private void addChatSearchRows() {
         searchHeaderRow = addRow("searchHeader");
         disableGlobalSearchRow = addRow("disableGlobalSearch");
         searchHashtagChatRow = addRow("searchHashtagChat", "SearchHashtagDefaultPageChat");
         searchHashtagChannelRow = addRow("searchHashtagChannel", "SearchHashtagDefaultPageChannel");
         searchDividerRow = addRow();
+    }
 
+    private void addReplyAppearanceRows() {
+        repliesGroupRow = addRow("replies");
+        if (repliesExpanded) {
+            replyColorsRow = addRow();
+            replyEmojiRow = addRow();
+            replyBackgroundRow = addRow();
+        } else {
+            replyColorsRow = replyEmojiRow = replyBackgroundRow = -1;
+        }
+    }
+
+    private void addMessageRows() {
         messagesHeaderRow = addRow("messagesHeader");
         removeMessageTailRow = addRow("removeMessageTail");
         unreadCapsuleRow = addRow("unreadCapsule");
@@ -535,8 +590,11 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         dateOfForwardedMsgRow = addRow("dateOfForwardedMsg", "DateOfForwardedMsg");
         showTimeHintRow = addRow("showTimeHint", "ShowTimeHint");
         rememberAllRepliesRow = addRow("rememberAllBackMessages", "rememberAllBackMessages");
+        if (!legacySearchOrder()) addReplyAppearanceRows();
         messagesDividerRow = addRow();
+    }
 
+    private void addLinkConfirmationRows() {
         linkConfirmationsHeaderRow = addRow("linkConfirmationsHeader");
         fixLinkPreviewRow = addRow("fixLinkPreview", "FixLinkPreview");
         disableLinkPreviewRow = addRow("disableLinkPreviewByDefault", "DisableLinkPreviewByDefault");
@@ -560,7 +618,9 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
         trackingFilterRow = addRow("trackingFilter");
         linkConfirmationsDividerRow = addRow();
+    }
 
+    private void addChannelDisplayRows() {
         channelPostsHeaderRow = addRow("channelPostsHeader");
         wideChannelPostsPreviewRow = addRow("wideChannelPostsPreview");
         wideChannelPostsRow = addRow("wideChannelPosts");
@@ -907,7 +967,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         // размер отличается от стандартного.
         if (actionBar != null && screen == SCREEN_CHATS) {
             resetItem = actionBar.createMenu().addItem(0, R.drawable.msg_reset);
-            resetItem.setContentDescription(getString(R.string.Reset));
+            resetItem.setContentDescription(getString(R.string.ResetStickerSize));
             // Только через updateViewVisibilityAnimated: она проставляет и видимость,
             // и тег. Прямой setVisibility оставлял тег от addItem (id = 0, то есть
             // не null), а показ в updateViewVisibilityAnimated идёт по ветке
@@ -2648,7 +2708,9 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
 
         private void bindHeader(HeaderCell cell, int position) {
-            if (position == stickerShapeHeaderRow) {
+            if (position == stickerSizeHeaderRow) {
+                cell.setText(getString(R.string.StickersName));
+            } else if (position == stickerShapeHeaderRow) {
                 cell.setText(getString(R.string.OEChatsStickerShape));
             } else if (position == linksHeaderRow) {
                 cell.setText(getString(R.string.OEChatsSections));
@@ -3087,7 +3149,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
             } else if (position == showTimeHintRow) {
                 cell.setTextAndCheck(getString(R.string.ShowTimeHint), NaConfig.INSTANCE.getShowTimeHint().Bool(), true);
             } else if (position == rememberAllRepliesRow) {
-                cell.setTextAndCheck(getString(R.string.rememberAllBackMessages), NekoConfig.rememberAllBackMessages.Bool(), false);
+                cell.setTextAndCheck(getString(R.string.rememberAllBackMessages), NekoConfig.rememberAllBackMessages.Bool(), true);
             } else if (position == fixLinkPreviewRow) {
                 cell.setTextAndValueAndCheck(getString(R.string.FixLinkPreview), "x.com → fixupx.com",
                         NaConfig.INSTANCE.getFixLinkPreview().Bool(), false, true);
@@ -3265,7 +3327,7 @@ public class OpenExteraChatsActivity extends MateriallessSectionSettingsActivity
         }
 
         private boolean isHeader(int position) {
-            return position == stickerShapeHeaderRow
+            return position == stickerSizeHeaderRow || position == stickerShapeHeaderRow
                     || position == linksHeaderRow
                     || position == stickersHeaderRow || position == doubleTapHeaderRow
                     || position == chatsHeaderRow || position == messagesHeaderRow

@@ -16,7 +16,8 @@ def test_generated_palette_text_roles_meet_contrast(tmp_path):
     # future helpers inserted between the constructor and drawable factories.
     end = java_block(source, "public static int ink(")
     palette = source[source.index("    ExpressiveStyle(int background, int accent)"):source.index(end) + len(end)]
-    palette += "\n" + next(line for line in source.splitlines() if "int[] SETTINGS_HUES" in line)
+    palette += "\n" + "\n".join(line for line in source.splitlines() if
+                                "int[] SETTINGS_HUES" in line or "int[] settingsAccentColors" in line)
     palette += "\n" + java_block(source, "public int settingsAccent(")
     palette += "\n" + java_block(source, "public int settingsCardSurface(")
     preference = (SOURCE.parent / "ExpressivePreference.java").read_text()
@@ -34,6 +35,7 @@ class PaletteProbe {
         }
     }
     static class ColorUtils {
+        static int hslConversions;
         static int channel(int c, int shift) { return (c >>> shift) & 255; }
         static double linear(int c) {
             double n = c / 255.0;
@@ -69,6 +71,7 @@ class PaletteProbe {
             out[0] = h; out[1] = Math.max(0, Math.min(1, s)); out[2] = l;
         }
         static int HSLToColor(float[] hsl) {
+            hslConversions++;
             float h = hsl[0], s = hsl[1], l = hsl[2];
             float c = (1f - Math.abs(2f * l - 1f)) * s, m = l - .5f * c;
             float x = c * (1f - Math.abs((h / 60f % 2f) - 1f));
@@ -149,6 +152,20 @@ class PaletteProbe {
                 }
             }
         }
+        // A grouped RecyclerListView resolves the same finite hue set on every draw.
+        ExpressiveStyle stable = new ExpressiveStyle(0xfff0f0f0, 0xffc88834);
+        int[] seeds = {0, 1, 5, 11, 12, -1, 12345, Integer.MIN_VALUE, Integer.MAX_VALUE};
+        int[] expected = new int[seeds.length];
+        for (int i = 0; i < seeds.length; i++) {
+            int seed = seeds[i];
+            expected[i] = stable.pastel(ExpressiveStyle.SETTINGS_HUES[Math.floorMod(seed ^ (seed >>> 11), ExpressiveStyle.SETTINGS_HUES.length)]);
+        }
+        ColorUtils.hslConversions = 0;
+        for (int frame = 0; frame < 1000; frame++)
+            for (int i = 0; i < seeds.length; i++)
+                if (stable.settingsAccent(seeds[i]) != expected[i]) throw new AssertionError("cached settings hue changed");
+        System.out.println("9000 grouped-row hue lookups: " + ColorUtils.hslConversions + " HSL conversions");
+        if (ColorUtils.hslConversions > 12) throw new AssertionError("unchanged palette repeatedly converts hues");
         System.out.printf("%d palettes, %d unchanged primaries, minimum primary %.3f secondary %.3f settings %.3f%n",
                           cases, unchanged, minPrimary, minSecondary, minSettings);
     }

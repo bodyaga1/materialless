@@ -102,8 +102,9 @@ public final class PlayerColors {
         if (bitmap == null || bitmap.isRecycled() || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0) {
             return null;
         }
+        Bitmap source = bitmap;
+        Bitmap small = null;
         try {
-            Bitmap source = bitmap;
             if (Build.VERSION.SDK_INT >= 26 && bitmap.getConfig() == Bitmap.Config.HARDWARE) {
                 source = bitmap.copy(Bitmap.Config.ARGB_8888, false);
                 if (source == null) {
@@ -115,13 +116,15 @@ public final class PlayerColors {
             float k = Math.min(1f, 112f / Math.max(w, h));
             int sw = Math.max(1, Math.round(w * k));
             int sh = Math.max(1, Math.round(h * k));
-            Bitmap small = Bitmap.createScaledBitmap(source, sw, sh, true);
-            if (small == source) {
-                small = source.copy(Bitmap.Config.ARGB_8888, false);
+            small = Bitmap.createScaledBitmap(source, sw, sh, true);
+            if (small == bitmap) {
+                small = bitmap.copy(Bitmap.Config.ARGB_8888, false);
             }
             return small;
         } catch (Throwable e) {
             return null;
+        } finally {
+            if (source != null && source != bitmap && source != small && !source.isRecycled()) source.recycle();
         }
     }
 

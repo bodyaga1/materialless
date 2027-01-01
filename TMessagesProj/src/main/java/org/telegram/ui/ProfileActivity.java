@@ -5754,63 +5754,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             searchListView.setLayoutAnimation(null);
             ThemeBind.backgroundColor(searchListView, Theme.key_windowBackgroundWhite, resourcesProvider);
             frameLayout.addView(searchListView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
-            searchListView.setOnItemClickListener((view, position) -> {
-                if (position < 0) {
-                    return;
-                }
-                Object object = numberRow;
-                boolean add = true;
-                if (searchAdapter.searchWas) {
-                    if (position < searchAdapter.searchResults.size()) {
-                        object = searchAdapter.searchResults.get(position);
-                    } else {
-                        position -= searchAdapter.searchResults.size() + 1;
-                        if (position >= 0 && position < searchAdapter.faqSearchResults.size()) {
-                            object = searchAdapter.faqSearchResults.get(position);
-                        }
-                    }
-                } else {
-                    if (!searchAdapter.recentSearches.isEmpty()) {
-                        position--;
-                    }
-                    if (position >= 0 && position < searchAdapter.recentSearches.size()) {
-                        object = searchAdapter.recentSearches.get(position);
-                    } else {
-                        position -= searchAdapter.recentSearches.size() + 1;
-                        if (position >= 0 && position < searchAdapter.faqSearchArray.size()) {
-                            object = searchAdapter.faqSearchArray.get(position);
-                            add = false;
-                        }
-                    }
-                }
-                if (object instanceof SearchAdapter.SearchResult) {
-                    SearchAdapter.SearchResult result = (SearchAdapter.SearchResult) object;
-                    result.open(getParentLayout());
-                } else if (object instanceof MessagesController.FaqSearchResult) {
-                    MessagesController.FaqSearchResult result = (MessagesController.FaqSearchResult) object;
-                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, searchAdapter.faqWebPage, result.url);
-                }
-                if (add && object != null) {
-                    searchAdapter.addRecent(object);
-                }
-            });
-            searchListView.setOnItemLongClickListener((view, position) -> {
-                if (searchAdapter.isSearchWas() || searchAdapter.recentSearches.isEmpty()) {
-                    return false;
-                }
-                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
-                builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
-                builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
-                builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> searchAdapter.clearRecent());
-                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-                AlertDialog dialog = builder.create();
-                showDialog(dialog);
-                TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
-                if (button != null) {
-                    ThemeBind.textColor(button, Theme.key_text_RedBold);
-                }
-                return true;
-            });
+            final SearchAdapter boundSearch = searchAdapter;
+            final RecyclerListView boundSearchList = searchListView;
+            searchListView.setOnItemClickListener((view, position) -> onSettingsSearchResultClick(boundSearch, boundSearchList, position));
+            searchListView.setOnItemLongClickListener((view, position) -> onSettingsSearchResultLongClick(boundSearch, boundSearchList, position));
             searchListView.setOnScrollListener(new RecyclerView.OnScrollListener() {
                 @Override
                 public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
@@ -17223,6 +17170,65 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    private boolean isSettingsSearchListCurrent(SearchAdapter source, RecyclerListView owner) {
+        return source != null && source == searchAdapter && owner == searchListView
+                && source.isCurrentOwner() && !isFinishing() && !isPaused() && getParentActivity() != null;
+    }
+
+    private void onSettingsSearchResultClick(SearchAdapter source, RecyclerListView owner, int position) {
+        if (!isSettingsSearchListCurrent(source, owner) || position < 0) return;
+        Object object = null;
+        boolean add = true;
+        if (source.searchWas) {
+            if (position < source.searchResults.size()) {
+                object = source.searchResults.get(position);
+            } else {
+                position -= source.searchResults.size() + 1;
+                if (position >= 0 && position < source.faqSearchResults.size()) {
+                    object = source.faqSearchResults.get(position);
+                }
+            }
+        } else {
+            if (!source.recentSearches.isEmpty()) position--;
+            if (position >= 0 && position < source.recentSearches.size()) {
+                object = source.recentSearches.get(position);
+            } else {
+                position -= source.recentSearches.size() + 1;
+                if (position >= 0 && position < source.faqSearchArray.size()) {
+                    object = source.faqSearchArray.get(position);
+                    add = false;
+                }
+            }
+        }
+        if (object instanceof SearchAdapter.SearchResult result) {
+            if (add) source.addRecent(result);
+            result.open(getParentLayout());
+        } else if (object instanceof MessagesController.FaqSearchResult result) {
+            if (add) source.addRecent(result);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.openArticle, source.faqWebPage, result.url);
+        }
+    }
+
+    private boolean onSettingsSearchResultLongClick(SearchAdapter source, RecyclerListView owner, int position) {
+        if (!isSettingsSearchListCurrent(source, owner) || source.isSearchWas() || source.recentSearches.isEmpty()) {
+            return false;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+        builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
+        builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
+        builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> {
+            if (isSettingsSearchListCurrent(source, owner)) source.clearRecent();
+        });
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        AlertDialog dialog = builder.create();
+        showDialog(dialog);
+        TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+        if (button != null) {
+            ThemeBind.textColor(button, Theme.key_text_RedBold);
+        }
+        return true;
+    }
+
     public static class SearchAdapter extends RecyclerListView.SelectionAdapter {
 
         public static class SearchResult {
@@ -17932,14 +17938,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
 
         public void addRecent(Object object) {
+            if (!isCurrentOwner() || !(object instanceof SearchResult || object instanceof MessagesController.FaqSearchResult)) return;
             int index = recentSearches.indexOf(object);
             if (index >= 0) {
                 recentSearches.remove(index);
             }
             recentSearches.add(0, object);
-            if (!searchWas && isCurrentOwner()) {
-                notifyDataSetChanged();
-            }
             if (recentSearches.size() > 20) {
                 recentSearches.remove(recentSearches.size() - 1);
             }
@@ -17954,6 +17958,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 toSave.add(o.toString());
             }
             MessagesController.getGlobalMainSettings().edit().putStringSet("settingsSearchRecent2", toSave).commit();
+            if (!searchWas && isCurrentOwner()) {
+                notifyDataSetChanged();
+            }
         }
 
         public void clearRecent() {

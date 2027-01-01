@@ -34,6 +34,7 @@ public final class SectionAnimationSettingsActivity extends BaseFragment {
 
     @Override
     public View createView(Context context) {
+        stopPreview();
         colors = new ExpressiveStyle(getResourceProvider());
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setTitle(tr("Переходы экранов", "Screen transitions"));
@@ -141,24 +142,49 @@ public final class SectionAnimationSettingsActivity extends BaseFragment {
         distance.refresh();
     }
 
-    private void play() {
-        if (animator != null) animator.cancel();
-        SectionMotion.Options settings = SectionMotion.current();
-        if (settings.style() == SectionMotion.INSTANT || !MaterialMotion.enabled()) {
-            settings.apply(previewPage, 1f);
-            return;
+    private void stopPreview() {
+        ValueAnimator running = animator;
+        animator = null;
+        if (running != null) {
+            running.removeAllUpdateListeners();
+            running.cancel();
         }
-        settings.apply(previewPage, 0f);
+        if (previewPage != null) SectionMotion.preset(SectionMotion.INSTANT).apply(previewPage, 1f);
+    }
+
+    private void play() {
+        stopPreview();
+        final View page = previewPage;
+        if (page == null || !page.isAttachedToWindow() || isFinished || isFinishing() || isPaused()) return;
+        SectionMotion.Options settings = SectionMotion.current();
+        if (settings.style() == SectionMotion.INSTANT || !MaterialMotion.enabled()) return;
+        settings.apply(page, 0f);
         animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(settings.duration());
         animator.setInterpolator(MaterialMotion.ROUTE_EASING);
-        animator.addUpdateListener(a -> settings.apply(previewPage, (float) a.getAnimatedValue()));
+        animator.addUpdateListener(a -> {
+            if (animator == a && previewPage == page && page.isAttachedToWindow()) {
+                settings.apply(page, (float) a.getAnimatedValue());
+            }
+        });
         animator.start();
+    }
+
+    @Override public void onPause() {
+        stopPreview();
+        super.onPause();
+    }
+
+    @Override public void clearViews() {
+        stopPreview();
+        previewPage = null;
+        super.clearViews();
     }
 
     @Override
     public void onFragmentDestroy() {
-        if (animator != null) animator.cancel();
+        stopPreview();
+        previewPage = null;
         super.onFragmentDestroy();
     }
 }

@@ -6,6 +6,7 @@ import android.util.LruCache;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.MediaController;
 import org.telegram.messenger.MessageObject;
@@ -16,6 +17,7 @@ import org.telegram.messenger.audioinfo.AudioInfo;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 
 public final class PlayerArt {
 
@@ -28,17 +30,7 @@ public final class PlayerArt {
     private static final int MIN_ARTWORK_SIZE = 640;
 
     private static final LruCache<String, Integer> seeds = new LruCache<>(64);
-    private static final ArrayList<Pending> pending = new ArrayList<>();
-
-    private static final class Pending {
-        final String key;
-        final SeedCallback callback;
-
-        Pending(String key, SeedCallback callback) {
-            this.key = key;
-            this.callback = callback;
-        }
-    }
+    private static final HashMap<String, ArrayList<SeedCallback>> pending = new HashMap<>();
 
     private PlayerArt() {
     }
@@ -136,32 +128,44 @@ public final class PlayerArt {
         }
         Integer cached = seeds.get(key);
         if (cached != null) {
-            callback.onSeed(cached);
+            notifySeed(callback, cached);
             return;
         }
-        for (int i = 0; i < pending.size(); i++) {
-            if (pending.get(i).key.equals(key)) {
-                pending.add(new Pending(key, callback));
-                return;
-            }
+        ArrayList<SeedCallback> waiting = pending.get(key);
+        if (waiting != null) {
+            waiting.add(callback);
+            return;
         }
         Bitmap sample = PlayerColors.sample(bitmap);
         if (sample == null) {
             return;
         }
-        pending.add(new Pending(key, callback));
+        waiting = new ArrayList<>();
+        waiting.add(callback);
+        pending.put(key, waiting);
         Utilities.globalQueue.postRunnable(() -> {
-            int seed = PlayerColors.seedFromSample(sample, fallback);
+            final int seed;
+            try {
+                seed = PlayerColors.seedFromSample(sample, fallback);
+            } finally {
+                if (!sample.isRecycled()) sample.recycle();
+            }
             AndroidUtilities.runOnUIThread(() -> {
                 seeds.put(key, seed);
-                for (int i = pending.size() - 1; i >= 0; i--) {
-                    Pending p = pending.get(i);
-                    if (p.key.equals(key)) {
-                        pending.remove(i);
-                        p.callback.onSeed(seed);
-                    }
+                ArrayList<SeedCallback> callbacks = pending.remove(key);
+                if (callbacks != null) {
+                    for (int i = callbacks.size() - 1; i >= 0; i--) notifySeed(callbacks.get(i), seed);
                 }
             });
         });
     }
+
+    private static void notifySeed(SeedCallback callback, int seed) {
+        try {
+            callback.onSeed(seed);
+        } catch (RuntimeException e) {
+            FileLog.e(e);
+        }
+    }
+
 }

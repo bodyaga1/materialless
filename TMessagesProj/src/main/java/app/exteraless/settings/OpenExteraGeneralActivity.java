@@ -167,21 +167,53 @@ public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivi
     }
 
     @Override
+    protected boolean useLegacySearchOrder() {
+        return true;
+    }
+
+    @Override
     protected void updateRows() {
         super.updateRows();
+        if (legacySearchOrder()) {
+            addTranslationRows();
+            addGeneralRows();
+            addNetworkRows();
+            addStorageRows();
+            addBotPrivacyRows();
+            addProfileRows();
+            addArchiveRows();
+            addMapRows();
+            addNotificationRows();
+        } else {
+            addTranslationRows();
+            addNetworkRows();
+            addStorageRows();
+            addNotificationRows();
+            addArchiveRows();
+            addProfileRows();
+            addBotPrivacyRows();
+            addGeneralRows();
+            addMapRows();
+        }
+    }
 
+    private void addTranslationRows() {
         translateHeaderRow = addRow("translateHeader");
         translatorRow = addRow("translator");
         translateInSheetRow = addRow("translateInSheet");
         translateDividerRow = addRow();
+    }
 
+    private void addGeneralRows() {
         generalHeaderRow = addRow("generalHeader");
         disableNumberRoundingRow = addRow("disableNumberRounding");
         formatTimeWithSecondsRow = addRow("formatTimeWithSeconds");
         inAppVibrationRow = addRow("inAppVibration");
         filterZalgoRow = addRow("filterZalgo");
         generalDividerRow = addRow();
+    }
 
+    private void addNetworkRows() {
         speedHeaderRow = addRow("speedHeader");
         downloadSpeedRow = addRow("downloadSpeed");
         uploadBoostRow = addRow("uploadBoost");
@@ -191,22 +223,30 @@ public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivi
         customDoHRow = NekoConfig.dnsType.Int() == NekoConfig.DNS_TYPE_CUSTOM_DOH ? addRow("customDoH", "CustomDoH") : -1;
         networkDividerRow = -1;
         speedDividerRow = addRow();
+    }
 
+    private void addStorageRows() {
         storageHeaderRow = addRow("storageHeader");
         saveToChatSubfolderRow = addRow("saveToChatSubfolder", "SaveToChatSubfolder");
         savePathRow = addRow("savePath");
         storageDividerRow = addRow();
+    }
 
+    private void addBotPrivacyRows() {
         botPrivacyHeaderRow = addRow("botPrivacyHeader");
         botPrivacyAccountRow = addRow("botPrivacyAccount", "OEBotPrivacyAccount");
         botPrivacyInfoRow = addRow();
+    }
 
+    private void addProfileRows() {
         profileHeaderRow = addRow("profileHeader");
         relativeLastSeenRow = addRow("relativeLastSeen");
         hidePhoneRow = addRow("hidePhone");
         showIdAndDcRow = addRow("showIdAndDc");
         profileDividerRow = addRow();
+    }
 
+    private void addArchiveRows() {
         archiveHeaderRow = addRow("archiveHeader");
         sortByUnreadRow = addRow("sortByUnread", "SortByUnread");
         unlimitedPinnedRow = addRow("unlimitedPinnedDialogs", "UnlimitedPinnedDialogs");
@@ -216,13 +256,17 @@ public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivi
         archiveOnPullRow = NaConfig.INSTANCE.getHideArchive().Bool() ? -1 : addRow("archiveOnPull");
         disableUnarchiveSwipeRow = addRow("disableUnarchiveSwipe");
         archiveDividerRow = addRow();
+    }
 
+    private void addMapRows() {
         mapsHeaderRow = addRow("mapsHeader");
         mapProviderRow = addRow("mapProvider");
         mapDriftingFixRow = NekoConfig.useOSMDroidMap.Bool() ? -1 : addRow("mapDriftingFix");
         mapPreviewRow = addRow("mapPreview");
         mapsDividerRow = addRow();
+    }
 
+    private void addNotificationRows() {
         notificationsHeaderRow = addRow("notificationsHeader");
         pushServiceTypeRow = addRow("pushServiceType", "PushServiceType");
         int pushServiceType = NaConfig.INSTANCE.getPushServiceType().Int();
@@ -956,7 +1000,7 @@ public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivi
                     } else if (position == notificationsHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralNotificationsHeader));
                     } else if (position == generalHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralSectionHeader));
+                        cell.setText(getString(R.string.OEGeneralFormattingHeader));
                     } else if (position == speedHeaderRow) {
                         cell.setText(getString(R.string.OEGeneralNetworkSpeedHeader));
                     } else if (position == storageHeaderRow) {
@@ -1102,7 +1146,7 @@ public class OpenExteraGeneralActivity extends MateriallessSectionSettingsActivi
                 }
                 case TYPE_INFO_PRIVACY: {
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
-                    boolean bottom = position == notificationsDividerRow;
+                    boolean bottom = position == rowCount - 1;
                     if (position == mapsDividerRow) {
                         cell.setText(getString(R.string.OEGeneralUseOsmMapInfo));
                     } else if (position == notificationsDividerRow) {

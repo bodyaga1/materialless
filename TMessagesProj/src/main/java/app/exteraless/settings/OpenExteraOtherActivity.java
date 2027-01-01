@@ -82,6 +82,9 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
     private int etgDividerRow;
     private int glyphRow;
     private int glyphDividerRow;
+    private int resetHeaderRow = -1;
+    private int resetSettingsDividerRow = -1;
+    private int telegramAccountHeaderRow = -1;
     private int resetSettingsRow;
     private int deleteAccountRow;
     private int bottomDividerRow;
@@ -117,9 +120,29 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
     }
 
     @Override
+    protected boolean useLegacySearchOrder() {
+        return true;
+    }
+
+    @Override
     protected void updateRows() {
         super.updateRows();
+        if (legacySearchOrder()) {
+            addDiagnosticsRows();
+            addExtraRows();
+            addExperimentalRows();
+            addBackupRows();
+            addMaintenanceRows();
+        } else {
+            addBackupRows();
+            addDiagnosticsRows();
+            addExtraRows();
+            addExperimentalRows();
+            addMaintenanceRows();
+        }
+    }
 
+    private void addDiagnosticsRows() {
         // Секции Google (Analytics + Crashlytics) здесь больше нет. Отправлять
         // было нечего: shouldEnableCrashlytics требует applicationId
         // «nu.gpu.nagram», а у нас com.exteraless.app — переключатель стоял
@@ -129,30 +152,41 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
         crashReportsRow = addRow("crashReports");
         contentCaptureRow = addRow("contentCapture");
         googleDividerRow = addRow();
+    }
 
+    private void addExtraRows() {
         // Когда Ayumoments вынесены во вкладку главных настроек, секции здесь нет.
         final boolean ayuSeparate = app.exteraless.features.BuiltInFeatures.separateAyuSettings();
         nagramHeaderRow = ayuSeparate ? -1 : addRow("nagramHeader");
         nagramSettingsRow = -1;
         ayuMomentsRow = ayuSeparate ? -1 : addRow("ayuMoments");
         nagramDividerRow = ayuSeparate ? -1 : addRow();
+    }
 
+    private void addExperimentalRows() {
         experimentalHeaderRow = addRow("experimentalHeader");
         unlimitedPinnedDialogsRow = -1;
         voiceEnhancementsRow = -1;
         enhancedVideoBitrateRow = -1;
         sensitiveContentRow = addRow("sensitiveDisableFiltering", "SensitiveDisableFiltering");
         experimentalDividerRow = addRow();
+    }
 
+    private void addBackupRows() {
         backupHeaderRow = addRow("backupHeader");
         exportEtgRow = addRow("exportEtgSettings");
         importEtgRow = addRow("importEtgSettings");
         etgDividerRow = addRow();
+    }
 
+    private void addMaintenanceRows() {
         glyphRow = -1;
         glyphDividerRow = -1;
 
+        resetHeaderRow = legacySearchOrder() ? -1 : addRow();
         resetSettingsRow = addRow("resetSettings");
+        resetSettingsDividerRow = legacySearchOrder() ? -1 : addRow();
+        telegramAccountHeaderRow = legacySearchOrder() ? -1 : addRow();
         deleteAccountRow = addRow("deleteAccount");
         bottomDividerRow = addRow();
     }
@@ -180,6 +214,13 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
     @Override
     protected String getKey() {
         return "exteraless_other";
+    }
+
+    @Override
+    public String getSearchRowTitle(String key) {
+        if ("resetSettings".equals(key)) return getString(R.string.OEGeneralResetSettings);
+        if ("deleteAccount".equals(key)) return getString(R.string.OEGeneralDeleteAccount);
+        return super.getSearchRowTitle(key);
     }
 
     @Override
@@ -517,7 +558,11 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
                     } else if (position == experimentalHeaderRow) {
                         cell.setText(getString(R.string.Experimental));
                     } else if (position == googleHeaderRow) {
-                        cell.setText(getString(R.string.OEGeneralGoogleHeader));
+                        cell.setText(getString(R.string.OEGeneralDiagnosticsHeader));
+                    } else if (position == resetHeaderRow) {
+                        cell.setText(getString(R.string.OEGeneralResetHeader));
+                    } else if (position == telegramAccountHeaderRow) {
+                        cell.setText(getString(R.string.OEGeneralTelegramAccountHeader));
                     }
                     break;
                 }
@@ -573,7 +618,7 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
                         cell.setText(getString(R.string.OEGlyphTitle), false);
                     } else if (position == resetSettingsRow) {
                         cell.setColors(Theme.key_windowBackgroundWhiteGrayIcon, Theme.key_windowBackgroundWhiteBlackText);
-                        cell.setTextAndIcon(getString(R.string.OEGeneralResetSettings), R.drawable.msg_reset, true);
+                        cell.setTextAndIcon(getString(R.string.OEGeneralResetSettings), R.drawable.msg_reset, false);
                     } else if (position == deleteAccountRow) {
                         cell.setColors(Theme.key_text_RedRegular, Theme.key_text_RedBold);
                         cell.setTextAndIcon(getString(R.string.OEGeneralDeleteAccount), R.drawable.msg_clearcache, false);
@@ -587,6 +632,10 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
                         cell.setText(getString(R.string.OEGeneralCrashReportsInfo));
                     } else if (position == glyphDividerRow) {
                         cell.setText(getString(R.string.OEGlyphInfo));
+                    } else if (position == resetSettingsDividerRow) {
+                        cell.setText(getString(R.string.OEGeneralResetSettingsInfo));
+                    } else if (position == bottomDividerRow) {
+                        cell.setText(getString(R.string.OEGeneralTelegramAccountInfo));
                     } else {
                         cell.setText(null);
                     }
@@ -601,13 +650,14 @@ public class OpenExteraOtherActivity extends MateriallessSectionSettingsActivity
         @Override
         public int getItemViewType(int position) {
             if (position == nagramHeaderRow || position == googleHeaderRow
-                    || position == experimentalHeaderRow || position == backupHeaderRow) {
+                    || position == experimentalHeaderRow || position == backupHeaderRow
+                    || position == resetHeaderRow || position == telegramAccountHeaderRow) {
                 return TYPE_HEADER;
             } else if (position == nagramDividerRow || position == experimentalDividerRow
                     || position == etgDividerRow) {
                 return TYPE_SHADOW;
             } else if (position == googleDividerRow || position == glyphDividerRow
-                    || position == bottomDividerRow) {
+                    || position == bottomDividerRow || position == resetSettingsDividerRow) {
                 return TYPE_INFO_PRIVACY;
             } else if (position == exportEtgRow || position == importEtgRow
                     || position == resetSettingsRow || position == deleteAccountRow

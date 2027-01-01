@@ -108,6 +108,19 @@ public class SystemNotificationTest {
         // SAVE_ID
         return internalId;
     }
+    private String renderedSignature(boolean story,String rendered,String conversationName) {
+        DialogKey dialogKey=new DialogKey(story?0:42,0,story);
+        int internalId=13,maxId=7;
+        String channelId="channel",name="Chat";
+        ArrayList<MessageObject> messageObjects=new ArrayList<>(List.of(new MessageObject(maxId,42)));
+        if(story&&storyPushMessages.isEmpty())story(42,1,100,Long.MAX_VALUE);
+        boolean waitingForPasscode=false,useSummaryNotification=false;
+        Object avatarBitmap=null;java.io.File avatarFile=null;
+        StringBuilder text=new StringBuilder(rendered);
+        SparseArray<String> signatures=new SparseArray<>();
+        // SIGNATURE
+        return signatures.get(internalId);
+    }
     private boolean reaction(MessageObject lastMessageObject, boolean summary) {
         long dialogId=9,dialog_id=9,override_dialog_id=9,topicId=0;
         boolean isChannel=false;
@@ -145,6 +158,24 @@ public class SystemNotificationTest {
                 assert !NotificationsHelper.shouldSkipNotify(0,12,"b");
                 NotificationsHelper.markPosted(0,12,null);
                 assert !NotificationsHelper.shouldSkipNotify(0,12,"a");
+            }
+            case "rendered-signature" -> {
+                String original=renderedSignature(false,"New message","Chat");
+                NotificationsHelper.markPosted(0,13,original);
+                assert NotificationsHelper.shouldSkipNotify(0,13,renderedSignature(false,"New message","Chat"))
+                        : "Unchanged repost should still be skipped";
+                String loaded=renderedSignature(false,"Complete message text","Chat");
+                assert !NotificationsHelper.shouldSkipNotify(0,13,loaded)
+                        : "Changed rendered text with the same message id was suppressed";
+                assert !loaded.contains("Complete message text") : "Signature cache stores raw message content";
+                assert !renderedSignature(false,"Aa","Chat").equals(renderedSignature(false,"BB","Chat"))
+                        : "Known String.hashCode collision hides replacement content";
+                assert !renderedSignature(false,"Same text","Chat (2)").equals(renderedSignature(false,"Same text","Chat (3)"))
+                        : "Changed displayed unread count was suppressed";
+                String before=renderedSignature(true,"2 new stories","Chat");
+                NotificationsHelper.markPosted(0,13,before);
+                assert !NotificationsHelper.shouldSkipNotify(0,13,renderedSignature(true,"New story","Chat"))
+                        : "Reading an older story left the stale count";
             }
             case "topic-keys", "dialog-keys" -> {
                 long topic=scenario.equals("dialog-keys")?0:2;

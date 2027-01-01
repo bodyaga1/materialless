@@ -111,7 +111,8 @@ class SwipeSettingsProbe {
 
 def test_swipe_editor_entry_point_translation_and_preview():
     activity = (SETTINGS / "OpenExteraChatsActivity.java").read_text()
-    rows = java_block(activity, "private void updateChatRows()")
+    assert "addGestureRows();" in java_block(activity, "private void updateChatRows()")
+    rows = java_block(activity, "private void addGestureRows()")
     assert rows.index('addRow("doubleTapIncoming")') < rows.index('addRow("doubleTapOutgoing")')
     assert rows.index('addRow("doubleTapOutgoing")') < rows.index('addRow("swipeActions", "OEChatsSwipeActions")')
     assert rows.index('addRow("swipeActions", "OEChatsSwipeActions")') < rows.index('doubleTapDividerRow = addRow()')

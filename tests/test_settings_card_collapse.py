@@ -53,7 +53,8 @@ def test_settings_entrypoint_and_toggle_restore_normal_layout():
     assert "findContainingItemView(card)" in callback
     assert "settingsCardCollapse()" in callback and "MaterialMotion.enabled()" not in callback
     assert "updateExpressiveCardCollapse();" in java_block(activity, "public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy)")
-    assert "updateExpressiveCardCollapse();" in java_block(activity, "listView = new UniversalRecyclerView(")
+    list_draw = java_block(activity, "protected void dispatchDraw(Canvas canvas)", "listView = new UniversalRecyclerView(")
+    assert "updateExpressiveCardCollapse();" in list_draw and "super.dispatchDraw(canvas);" in list_draw
     assert "searchItem.isSearchFieldVisible2()" in callback
     assert "expressive.setCollapseOffset(0f)" in callback
     assert "simpleActionBar.setTitle(getString(R.string.Settings))" in activity

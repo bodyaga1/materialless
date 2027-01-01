@@ -68,6 +68,7 @@ import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.LaunchActivity;
 
+import java.lang.ref.WeakReference;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
@@ -142,6 +143,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private ValueAnimator spinAnimator;
     private Bitmap backdrop;
     private String backdropKey;
+    private WeakReference<Bitmap> backdropSource;
     private LinearGradient backgroundGradient;
     private int backgroundGradientKey;
     private final Paint backdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -2293,31 +2295,39 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private void updateBackdrop() {
         boolean need = coverStyle != PlayerStyle.COVER_FULL && PlayerStyle.background() == PlayerStyle.BACKGROUND_BLUR;
         if (!need) {
-            backdrop = null;
-            backdropKey = null;
-            layout.invalidate();
+            clearBackdrop();
             return;
         }
         Bitmap source = current != null ? PlayerArt.fileCover(current) : null;
-        if (source == null && cover.getImageReceiver().hasBitmapImage()) {
+        if ((source == null || source.isRecycled()) && cover.getImageReceiver().hasBitmapImage()) {
             source = cover.getImageReceiver().getBitmap();
         }
-        String key = currentKey + (source != null ? ":" + source.getWidth() + "x" + source.getHeight() : "");
-        if (source == null) {
-            backdrop = null;
-            backdropKey = null;
-            layout.invalidate();
+        if (source == null || source.isRecycled()) {
+            clearBackdrop();
             return;
         }
-        if (TextUtils.equals(key, backdropKey) && backdrop != null) {
+        if (TextUtils.equals(currentKey, backdropKey) && backdrop != null
+                && backdropSource != null && backdropSource.get() == source) {
             return;
         }
         Bitmap small = PlayerColors.sample(source);
         if (small == null) {
+            clearBackdrop();
             return;
         }
-        Bitmap blurred = small.isMutable() ? small : small.copy(Bitmap.Config.ARGB_8888, true);
+        Bitmap blurred = small;
+        if (!small.isMutable()) {
+            try {
+                blurred = small.copy(Bitmap.Config.ARGB_8888, true);
+            } catch (Throwable e) {
+                clearBackdrop();
+                return;
+            } finally {
+                if (!small.isRecycled()) small.recycle();
+            }
+        }
         if (blurred == null) {
+            clearBackdrop();
             return;
         }
         try {
@@ -2325,7 +2335,15 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         } catch (Throwable ignore) {
         }
         backdrop = blurred;
-        backdropKey = key;
+        backdropKey = currentKey;
+        backdropSource = new WeakReference<>(source);
+        layout.invalidate();
+    }
+
+    private void clearBackdrop() {
+        backdrop = null;
+        backdropKey = null;
+        backdropSource = null;
         layout.invalidate();
     }
 

@@ -62,7 +62,9 @@ def test_geometry_and_contrast_matrix_compiles_actual_helpers(tmp_path):
         "private static int contrastSafeTone",
         "private static boolean preservesContrast",
         "public static int pinnedBadgeInk"))
-    constants = "\n".join(line for line in STYLE.splitlines() if "private static final float[] PINNED_" in line)
+    methods += "\n" + java_block(STYLE, "private static final class ToneCache")
+    constants = "\n".join(line for line in STYLE.splitlines() if "private static final float[] PINNED_" in line
+                          or "private static final ThreadLocal<ToneCache>" in line)
     java = tmp_path / "PinnedCardProbe.java"
     java.write_text("""
 class PinnedCardProbe {

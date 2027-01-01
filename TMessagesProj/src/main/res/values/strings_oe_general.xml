@@ -70,10 +70,10 @@
     <string name="OEGeneralImportEtgEmpty">No compatible exteraGram settings found in this file.</string>
     <string name="OEGeneralImportEtgSwitchAccount">To import this backup, switch to the account for this chat in the main app and open the file again.</string>
     <string name="OEGeneralImportEtgDone">Settings imported: %1$d</string>
-    <string name="OEGeneralResetSettings">Reset Settings</string>
+    <string name="OEGeneralResetSettings">Reset client settings</string>
     <string name="OEGeneralResetSettingsInfo">All settings will be reset to their default values, and the app will restart.</string>
     <string name="OEGeneralResetSettingsDone">materialless preferences have been reset.</string>
-    <string name="OEGeneralDeleteAccount">Delete Account</string>
+    <string name="OEGeneralDeleteAccount">Delete Telegram account</string>
     <string name="DeepLFormalityDefault">Tone: as it comes</string>
     <string name="DeepLFormalityInformal">Tone: informal</string>
     <string name="DeepLFormalityFormal">Tone: formal</string>
@@ -209,4 +209,9 @@
     <string name="OEClearIncompleteDownloadsTitle">Clear incomplete downloads?</string>
     <string name="OEClearIncompleteDownloadsMessage">Active and paused downloads will be cancelled and their incomplete files will be deleted.</string>
     <string name="OECloudUploadConfirm">Save the current portable settings to Telegram cloud? This can replace an existing cloud backup.</string>
+    <string name="OEGeneralFormattingHeader">Text, time and vibration</string>
+    <string name="OEGeneralResetHeader">Client settings reset</string>
+    <string name="OEGeneralTelegramAccountHeader">Telegram account</string>
+    <string name="OEGeneralTelegramAccountInfo">Deleting your Telegram account is permanent. This is not a reset of local client settings.</string>
+    <string name="OEGeneralDiagnosticsHeader">Diagnostics and system features</string>
 </resources>
