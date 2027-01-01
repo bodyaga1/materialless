@@ -87,10 +87,14 @@ public class PhotoFilterCurvesControl extends View {
     }
 
     public void setActualArea(float x, float y, float width, float height) {
+        if (actualArea.x == x && actualArea.y == y && actualArea.width == width && actualArea.height == height) {
+            return;
+        }
         actualArea.x = x;
         actualArea.y = y;
         actualArea.width = width;
         actualArea.height = height;
+        invalidate();
     }
 
     @Override
@@ -307,7 +311,6 @@ public class PhotoFilterCurvesControl extends View {
         }
 
         float[] points = curvesValue.interpolateCurve();
-        invalidate();
         path.reset();
         for (int a = 0; a < points.length / 2; a++) {
             if (a == 0) {

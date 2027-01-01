@@ -916,7 +916,10 @@ public class PhotoFilterView extends FrameLayout implements FilterShaders.Filter
 
             curveLayout.setVisibility(VISIBLE);
             curvesControl.setVisibility(VISIBLE);
-            curvesToolValue.activeType = 0;
+            if (curvesToolValue.activeType != CurvesToolValue.CurvesTypeLuminance) {
+                curvesToolValue.activeType = CurvesToolValue.CurvesTypeLuminance;
+                curvesControl.invalidate();
+            }
             for (int a = 0; a < 4; a++) {
                 curveRadioButton[a].setChecked(a == 0, false);
             }

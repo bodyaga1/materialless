@@ -5,10 +5,12 @@ import static org.telegram.messenger.LocaleController.getString;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Typeface;
+import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -69,7 +71,43 @@ public final class TextStyleDialog {
             @NonNull
             @Override
             public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-                TextCheckCell cell = new TextCheckCell(context);
+                RecyclerView.Adapter<Holder> owner = this;
+                TextCheckCell cell = new TextCheckCell(context) {
+                    private int currentPosition() {
+                        if (!isEnabled() || !isAttachedToWindow() || getParent() != listView
+                                || listView.getAdapter() != owner || listView.isComputingLayout()) {
+                            return RecyclerView.NO_POSITION;
+                        }
+                        return listView.getChildAdapterPosition(this);
+                    }
+
+                    @Override
+                    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                        super.onInitializeAccessibilityNodeInfo(info);
+                        int position = currentPosition();
+                        if (position < 0 || position >= ordered.size()) {
+                            return;
+                        }
+                        if (position > 0) {
+                            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                                    R.id.acc_action_text_style_up, getString(R.string.OEPlayerMoveUp)));
+                        }
+                        if (position < ordered.size() - 1) {
+                            info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                                    R.id.acc_action_text_style_down, getString(R.string.OEPlayerMoveDown)));
+                        }
+                    }
+
+                    @Override
+                    public boolean performAccessibilityAction(int action, Bundle arguments) {
+                        if (action == R.id.acc_action_text_style_up || action == R.id.acc_action_text_style_down) {
+                            int position = currentPosition();
+                            int delta = action == R.id.acc_action_text_style_up ? -1 : 1;
+                            return moveItem(ordered, owner, position, position + delta);
+                        }
+                        return super.performAccessibilityAction(action, arguments);
+                    }
+                };
                 cell.setBackground(Theme.getSelectorDrawable(false));
                 return new Holder(cell);
             }
@@ -107,9 +145,7 @@ public final class TextStyleDialog {
             public boolean onMove(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder, @NonNull RecyclerView.ViewHolder target) {
                 int from = viewHolder.getAdapterPosition();
                 int to = target.getAdapterPosition();
-                ordered.add(to, ordered.remove(from));
-                adapter.notifyItemMoved(from, to);
-                return true;
+                return moveItem(ordered, adapter, from, to);
             }
 
             @Override
@@ -136,6 +172,15 @@ public final class TextStyleDialog {
             NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.reloadInterface);
         });
         return builder.create();
+    }
+
+    private static boolean moveItem(ArrayList<Item> ordered, RecyclerView.Adapter<?> adapter, int from, int to) {
+        if (from < 0 || from >= ordered.size() || to < 0 || to >= ordered.size() || from == to) {
+            return false;
+        }
+        ordered.add(to, ordered.remove(from));
+        adapter.notifyItemMoved(from, to);
+        return true;
     }
 
     private static void applyOrder(ArrayList<Item> items, ArrayList<Item> ordered, String order) {

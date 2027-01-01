@@ -752,23 +752,30 @@ public class CropAreaView extends ViewGroup {
             previousY = y;
 
             boolean b = Math.abs(translationX) > Math.abs(translationY);
+            float topPadding = statusBarHeight + this.topPadding + sidePadding;
+            float finalBottomPadidng = bottomPadding + sidePadding;
+            boolean cornerConstrained = false;
             switch (activeControl) {
                 case TOP_LEFT:
                     tempRect.left += translationX;
                     tempRect.top += translationY;
 
                     if (lockAspectRatio > 0) {
-                        float w = tempRect.width();
-                        float h = tempRect.height();
+                        cornerConstrained = constrainLockedCorner(tempRect, b, true, true,
+                                topPadding, getHeight() - finalBottomPadidng);
+                        if (!cornerConstrained) {
+                            float w = tempRect.width();
+                            float h = tempRect.height();
 
-                        if (b) {
-                            constrainRectByWidth(tempRect, lockAspectRatio);
-                        } else {
-                            constrainRectByHeight(tempRect, lockAspectRatio);
+                            if (b) {
+                                constrainRectByWidth(tempRect, lockAspectRatio);
+                            } else {
+                                constrainRectByHeight(tempRect, lockAspectRatio);
+                            }
+
+                            tempRect.left -= tempRect.width() - w;
+                            tempRect.top -= tempRect.width() - h;
                         }
-
-                        tempRect.left -= tempRect.width() - w;
-                        tempRect.top -= tempRect.width() - h;
                     }
                     break;
 
@@ -777,15 +784,19 @@ public class CropAreaView extends ViewGroup {
                     tempRect.top += translationY;
 
                     if (lockAspectRatio > 0) {
-                        float h = tempRect.height();
+                        cornerConstrained = constrainLockedCorner(tempRect, b, false, true,
+                                topPadding, getHeight() - finalBottomPadidng);
+                        if (!cornerConstrained) {
+                            float h = tempRect.height();
 
-                        if (b) {
-                            constrainRectByWidth(tempRect, lockAspectRatio);
-                        } else {
-                            constrainRectByHeight(tempRect, lockAspectRatio);
+                            if (b) {
+                                constrainRectByWidth(tempRect, lockAspectRatio);
+                            } else {
+                                constrainRectByHeight(tempRect, lockAspectRatio);
+                            }
+
+                            tempRect.top -= tempRect.width() - h;
                         }
-
-                        tempRect.top -= tempRect.width() - h;
                     }
                     break;
 
@@ -794,15 +805,19 @@ public class CropAreaView extends ViewGroup {
                     tempRect.bottom += translationY;
 
                     if (lockAspectRatio > 0) {
-                        float w = tempRect.width();
+                        cornerConstrained = constrainLockedCorner(tempRect, b, true, false,
+                                topPadding, getHeight() - finalBottomPadidng);
+                        if (!cornerConstrained) {
+                            float w = tempRect.width();
 
-                        if (b) {
-                            constrainRectByWidth(tempRect, lockAspectRatio);
-                        } else {
-                            constrainRectByHeight(tempRect, lockAspectRatio);
+                            if (b) {
+                                constrainRectByWidth(tempRect, lockAspectRatio);
+                            } else {
+                                constrainRectByHeight(tempRect, lockAspectRatio);
+                            }
+
+                            tempRect.left -= tempRect.width() - w;
                         }
-
-                        tempRect.left -= tempRect.width() - w;
                     }
                     break;
 
@@ -811,10 +826,14 @@ public class CropAreaView extends ViewGroup {
                     tempRect.bottom += translationY;
 
                     if (lockAspectRatio > 0) {
-                        if (b) {
-                            constrainRectByWidth(tempRect, lockAspectRatio);
-                        } else {
-                            constrainRectByHeight(tempRect, lockAspectRatio);
+                        cornerConstrained = constrainLockedCorner(tempRect, b, false, false,
+                                topPadding, getHeight() - finalBottomPadidng);
+                        if (!cornerConstrained) {
+                            if (b) {
+                                constrainRectByWidth(tempRect, lockAspectRatio);
+                            } else {
+                                constrainRectByHeight(tempRect, lockAspectRatio);
+                            }
                         }
                     }
                     break;
@@ -855,49 +874,49 @@ public class CropAreaView extends ViewGroup {
                     break;
             }
 
-            if (tempRect.left < sidePadding) {
-                if (lockAspectRatio > 0) {
-                    tempRect.bottom = tempRect.top + (tempRect.right - sidePadding) / lockAspectRatio;
-                }
-                tempRect.left = sidePadding;
-            } else if (tempRect.right > getWidth() - sidePadding) {
-                tempRect.right = getWidth() - sidePadding;
-                if (lockAspectRatio > 0) {
-                    tempRect.bottom = tempRect.top + tempRect.width() / lockAspectRatio;
-                }
-            }
-
-            float topPadding = statusBarHeight + this.topPadding + sidePadding;
-            float finalBottomPadidng = bottomPadding + sidePadding;
-            if (tempRect.top < topPadding) {
-                if (lockAspectRatio > 0) {
-                    tempRect.right = tempRect.left + (tempRect.bottom - topPadding) * lockAspectRatio;
-                }
-                tempRect.top = topPadding;
-            } else if (tempRect.bottom > getHeight() - finalBottomPadidng) {
-                tempRect.bottom = getHeight() - finalBottomPadidng;
-                if (lockAspectRatio > 0) {
-                    tempRect.right = tempRect.left + tempRect.height() * lockAspectRatio;
-                }
-            }
-
-            if (tempRect.width() < minWidth) {
-                tempRect.right = tempRect.left + minWidth;
-            }
-            if (tempRect.height() < minWidth) {
-                tempRect.bottom = tempRect.top + minWidth;
-            }
-
-            if (lockAspectRatio > 0) {
-                if (lockAspectRatio < 1) {
-                    if (tempRect.width() <= minWidth) {
-                        tempRect.right = tempRect.left + minWidth;
+            if (!cornerConstrained) {
+                if (tempRect.left < sidePadding) {
+                    if (lockAspectRatio > 0) {
+                        tempRect.bottom = tempRect.top + (tempRect.right - sidePadding) / lockAspectRatio;
+                    }
+                    tempRect.left = sidePadding;
+                } else if (tempRect.right > getWidth() - sidePadding) {
+                    tempRect.right = getWidth() - sidePadding;
+                    if (lockAspectRatio > 0) {
                         tempRect.bottom = tempRect.top + tempRect.width() / lockAspectRatio;
                     }
-                } else {
-                    if (tempRect.height() <= minWidth) {
-                        tempRect.bottom = tempRect.top + minWidth;
+                }
+
+                if (tempRect.top < topPadding) {
+                    if (lockAspectRatio > 0) {
+                        tempRect.right = tempRect.left + (tempRect.bottom - topPadding) * lockAspectRatio;
+                    }
+                    tempRect.top = topPadding;
+                } else if (tempRect.bottom > getHeight() - finalBottomPadidng) {
+                    tempRect.bottom = getHeight() - finalBottomPadidng;
+                    if (lockAspectRatio > 0) {
                         tempRect.right = tempRect.left + tempRect.height() * lockAspectRatio;
+                    }
+                }
+
+                if (tempRect.width() < minWidth) {
+                    tempRect.right = tempRect.left + minWidth;
+                }
+                if (tempRect.height() < minWidth) {
+                    tempRect.bottom = tempRect.top + minWidth;
+                }
+
+                if (lockAspectRatio > 0) {
+                    if (lockAspectRatio < 1) {
+                        if (tempRect.width() <= minWidth) {
+                            tempRect.right = tempRect.left + minWidth;
+                            tempRect.bottom = tempRect.top + tempRect.width() / lockAspectRatio;
+                        }
+                    } else {
+                        if (tempRect.height() <= minWidth) {
+                            tempRect.bottom = tempRect.top + minWidth;
+                            tempRect.right = tempRect.left + tempRect.height() * lockAspectRatio;
+                        }
                     }
                 }
             }
@@ -912,6 +931,36 @@ public class CropAreaView extends ViewGroup {
         }
 
         return false;
+    }
+
+    private boolean constrainLockedCorner(RectF rect, boolean widthDriven, boolean resizeLeft, boolean resizeTop,
+                                          float minY, float maxY) {
+        float ratio = lockAspectRatio;
+        float anchorX = resizeLeft ? rect.right : rect.left;
+        float anchorY = resizeTop ? rect.bottom : rect.top;
+        float minX = sidePadding;
+        float maxX = getWidth() - sidePadding;
+        if (!Float.isFinite(ratio) || ratio <= 0f || !Float.isFinite(actualRect.width()) ||
+                !Float.isFinite(actualRect.height()) || actualRect.width() <= 0f || actualRect.height() <= 0f ||
+                !Float.isFinite(anchorX) || !Float.isFinite(anchorY) ||
+                anchorX < minX || anchorX > maxX || anchorY < minY || anchorY > maxY) {
+            return false;
+        }
+
+        float requestedWidth = widthDriven ? rect.width() : rect.height() * ratio;
+        float minimumWidth = Math.max(minWidth, minWidth * ratio);
+        float maximumWidth = Math.min(resizeLeft ? anchorX - minX : maxX - anchorX,
+                (resizeTop ? anchorY - minY : maxY - anchorY) * ratio);
+        if (!Float.isFinite(requestedWidth) || !Float.isFinite(minimumWidth) || !Float.isFinite(maximumWidth) ||
+                minimumWidth <= 0f || maximumWidth < minimumWidth) {
+            return false;
+        }
+
+        float width = Math.max(minimumWidth, Math.min(maximumWidth, requestedWidth));
+        float height = width / ratio;
+        rect.set(resizeLeft ? anchorX - width : anchorX, resizeTop ? anchorY - height : anchorY,
+                resizeLeft ? anchorX : anchorX + width, resizeTop ? anchorY : anchorY + height);
+        return true;
     }
 
     private void constrainRectByWidth(RectF rect, float aspectRatio) {

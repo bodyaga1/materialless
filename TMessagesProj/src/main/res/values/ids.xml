@@ -38,6 +38,8 @@
     <item name="acc_action_summarize" type="id"/>
     <item name="acc_action_speech_update" type="id"/>
     <item name="acc_action_speech_variants" type="id"/>
+    <item name="acc_action_text_style_up" type="id"/>
+    <item name="acc_action_text_style_down" type="id"/>
     <item name="shake_animation" type="id"/>
 
     <item name="timeout_callback" type="id"/>
