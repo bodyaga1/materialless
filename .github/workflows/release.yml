@@ -27,12 +27,209 @@ on:
 concurrency:
   # Preserve a shared Stable/Beta publication queue (GitHub allows up to 100 pending
   # runs with queue:max). Nonpublishing runs never consume a publication queue slot.
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.publish == false) || contains(github.event.head_commit.message, '[skip publish]')) && format('build-{0}', github.run_id) || 'publication' }}
+  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/closed-beta/ui-') || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.publish == false) || contains(github.event.head_commit.message, '[skip publish]')) && format('build-{0}', github.run_id) || 'publication' }}
   cancel-in-progress: false
   queue: max
 
 jobs:
+  android-ui-fixtures:
+    # Manually dispatched, synthetic Android Views only; never build a signed release here.
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/closed-beta/ui-') }}
+    name: Android UI fixtures (no release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Require explicit nonpublishing UI dispatch
+        env:
+          DISPATCH_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ||
+                "$GITHUB_REF" != refs/heads/closed-beta/ui-* ||
+                "$DISPATCH_PUBLISH" != false ]]; then
+            echo "UI fixtures require a closed-beta/ui-* branch and publish=false" >&2
+            exit 1
+          fi
+      - name: Checkout fixture source only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Use hosted JDK 21
+        run: |
+          set -euo pipefail
+          test -x "$JAVA_HOME_21_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - name: Install Android 36 emulator and fixture build tools
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install --channel=0 \
+            'system-images;android-36;google_apis;x86_64' 'platforms;android-37.0' \
+            'build-tools;36.0.0' 'platform-tools' 'emulator' </dev/null
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -f "$ANDROID_HOME/build-tools/36.0.0/lib/d8.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+      - name: Fetch and verify the single fixture dependency
+        run: |
+          set -euo pipefail
+          gradle_home="$RUNNER_TEMP/ui-fixture-gradle"
+          cache="$gradle_home/caches/modules-2/files-2.1/androidx.core/core/1.19.0/verified"
+          mkdir -p "$cache"
+          aar="$cache/core-1.19.0.aar"
+          curl --fail --silent --show-error --retry 3 --connect-timeout 20 --max-time 120 \
+            --proto '=https' \
+            'https://dl.google.com/dl/android/maven2/androidx/core/core/1.19.0/core-1.19.0.aar' \
+            --output "$aar"
+          # Pin to the previously verified fixture archive, not a mutable "latest" dependency.
+          printf '%s  %s\n' '55445ad0ff025963929892569a0bfc6b4c68e60d8b7c965dcffba09048c36c8e' "$aar" | sha256sum --check
+          echo "GRADLE_USER_HOME=$gradle_home" >> "$GITHUB_ENV"
+      - name: Enable KVM on the ephemeral hosted runner
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # Wait for the existing runner udev rule to be applied before checking access.
+          sudo udevadm settle --timeout=10
+          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
+            echo "KVM is not readable/writable by the hosted runner after udev settled" >&2
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+      - name: Boot and exercise Android UI fixtures
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/ui-fixtures"
+          mkdir -p "$out"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/ui-fixture-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          sdk_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          printf 'no\n' | "$sdk_bin/avdmanager" create avd --force \
+            -n materialless-ui -k 'system-images;android-36;google_apis;x86_64'
+          serial=emulator-5556
+          "$adb" start-server
+          "$ANDROID_HOME/emulator/emulator" -avd materialless-ui -port 5556 \
+            -no-window -no-snapshot -wipe-data -no-boot-anim -no-audio \
+            -gpu swiftshader -accel on -memory 2048 > "$out/emulator.log" 2>&1 &
+          emu_pid=$!
+          cleanup() {
+            status=$?
+            trap - EXIT
+            timeout 15 "$adb" -s "$serial" emu kill || true
+            kill "$emu_pid" 2>/dev/null || true
+            for ((i=0; i<10; i++)); do
+              kill -0 "$emu_pid" 2>/dev/null || break
+              sleep 1
+            done
+            kill -KILL "$emu_pid" 2>/dev/null || true
+            wait "$emu_pid" || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          timeout 180 "$adb" -s "$serial" wait-for-device
+          boot=""
+          for ((i=0; i<60; i++)); do
+            kill -0 "$emu_pid"
+            boot="$(timeout 5 "$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r' || true)"
+            [[ "$boot" != 1 ]] || break
+            sleep 3
+          done
+          test "$boot" = 1
+          api="$(timeout 10 "$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')"
+          test "$api" = 36
+          printf 'Synthetic UI fixtures (not full application or physical phone)\nCommit: %s\nAndroid API: %s\n' \
+            "$(git rev-parse HEAD)" "$api" > "$out/fixture-context.txt"
+          timeout 20 "$adb" -s "$serial" shell pm list packages > /dev/null
+          timeout 10 "$adb" -s "$serial" shell wm dismiss-keyguard || true
+          failed=0
+          if ! timeout 180 python3 tests/run_android_plugin_slider.py "$serial" | tee "$out/slider.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_previews.py "$serial" "$out/screenshots" | tee "$out/previews.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_autocheck_chips.py "$serial" "$out/screenshots" | tee "$out/autocheck.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_section_animation.py "$serial" "$out/screenshots" | tee "$out/section-animation.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_dock_preview_cadence.py "$serial" | tee "$out/dock-preview-cadence.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_choice_sheet_scroll.py "$serial" | tee "$out/choice-sheet-scroll.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_pills.py "$serial" | tee "$out/pill-swipe.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_accent_presets.py "$serial" | tee "$out/accent-presets.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_settings_search_fonts.py "$serial" | tee "$out/settings-search-fonts.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_scroll_reset.py "$serial" | tee "$out/scroll-reset.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_text_motion.py "$serial" "$out/typing-screenshots" | tee "$out/typing-grapheme.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_dock_window.py "$serial" | tee "$out/dock-window.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_input_plate_idle.py "$serial" | tee "$out/input-plate-idle-reproduction.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_video_seek_cancellation.py "$serial" | tee "$out/video-seek-cancellation.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_media_button_accessibility.py "$serial" | tee "$out/media-button-accessibility.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_video_timeline_geometry.py "$serial" | tee "$out/video-timeline-geometry.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_custom_icon_preview.py "$serial" | tee "$out/custom-icon-preview.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_photo_blur_pinch.py "$serial" | tee "$out/photo-blur-first-pinch.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_share_timestamp_accessibility.py "$serial" | tee "$out/share-timestamp-accessibility.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_photo_curves_gesture.py "$serial" | tee "$out/photo-curves-gesture-delta.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_avatar_slider_accessibility.py "$serial" | tee "$out/avatar-slider-accessibility.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_photo_curves_draw_cadence.py "$serial" | tee "$out/photo-curves-draw-cadence.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_settings_toolbar_search.py "$serial" | tee "$out/settings-toolbar-search.log"; then
+            failed=1
+          fi
+          if ! timeout 180 python3 tests/run_android_crop_rotation_pointer.py "$serial" | tee "$out/crop-rotation-pointer.log"; then
+            failed=1
+          fi
+          exit "$failed"
+      - name: Upload synthetic UI fixture evidence (not app screenshots)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/ui-fixtures
+          name: materialless-ui-fixtures-${{ github.run_id }}
+          retention-days: 7
+
   build:
+    if: ${{ !startsWith(github.ref, 'refs/heads/closed-beta/ui-') }}
     name: Gradle Build
     runs-on: ubuntu-latest
     permissions:

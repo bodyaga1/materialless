@@ -566,6 +566,97 @@ public class DockEditorTest extends Instrumentation {
             Theme.dark=false;
         }
     }
+    // Real MotionEvent coordinates: obtain in screen space, then translate to
+    // the same local coordinates a handle normally receives from dispatch.
+    boolean handleTouch(View handle,long down,long time,int action,float rawX,float rawY,float offsetX,float offsetY){
+        MotionEvent event=MotionEvent.obtain(down,time,action,rawX,rawY,0);
+        try {
+            event.offsetLocation(-offsetX,-offsetY);
+            check(Math.abs(event.getRawX()-rawX)<.5f&&Math.abs(event.getRawY()-rawY)<.5f
+                    &&Math.abs(event.getX()-(rawX-offsetX))<.5f&&Math.abs(event.getY()-(rawY-offsetY))<.5f,
+                    "native handle raw/local offset");
+            return handle.dispatchTouchEvent(event);
+        } finally { event.recycle(); }
+    }
+    boolean handleBatchedMove(View handle,long down,float rawX,float rawY,float firstX,float firstY,float offsetX,float offsetY){
+        MotionEvent event=MotionEvent.obtain(down,down+10,MotionEvent.ACTION_MOVE,firstX,firstY,0);
+        try {
+            event.addBatch(down+20,rawX,rawY,1f,1f,0);
+            event.offsetLocation(-offsetX,-offsetY);
+            check(event.getHistorySize()==1&&Math.abs(event.getRawX()-rawX)<.5f&&Math.abs(event.getRawY()-rawY)<.5f
+                    &&Math.abs(event.getHistoricalX(0)+offsetX-firstX)<.5f
+                    &&Math.abs(event.getHistoricalY(0)+offsetY-firstY)<.5f,
+                    "native handle batched raw/local history");
+            return handle.dispatchTouchEvent(event);
+        } finally { event.recycle(); }
+    }
+    void handleGestures(FloatingDockEditor editor,String key){
+        View handle=editor.rows.get(0).getChildAt(2);
+        check(handle.getWidth()>0&&handle.getHeight()>0,"native handle has layout "+key);
+        // Keep the actual listener and position-picker construction, but never
+        // show the dialog or choose an item. Every new gesture is read-only.
+        int[] opened={0},changed={0};
+        editor.owner=new BaseFragment(){
+            @Override public Dialog showDialog(Dialog value){
+                check(value instanceof AlertDialog,"native handle real picker "+key);
+                opened[0]++;
+                return value;
+            }
+        };
+        Runnable listener=()->changed[0]++;
+        Map<String,Object> before=FloatingDockConfig.snapshot(false);
+        Map<String,?> prefsBefore=new HashMap<>(NekoConfig.getPreferences().getAll());
+        List<String> order=new ArrayList<>(editor.sel);
+        FloatingDockConfig.addChangeListener(listener);
+        try {
+            // Nonzero two-axis translation proves that getHistoricalX/Y are
+            // local, rather than silently treating them as raw screen points.
+            float ox=dp(213),oy=dp(347),x=ox+handle.getWidth()/2f,y=oy+handle.getHeight()/2f;
+            float slop=ViewConfiguration.get(handle.getContext()).getScaledTouchSlop();
+            float wiggle=slop/4f,far=Math.max(dp(100),slop*4f);
+            long down=android.os.SystemClock.uptimeMillis();
+            check(handle.performClick()&&opened[0]==1,"native handle direct click "+key);
+            opened[0]=0;
+            check(handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy),"native handle tap down consumed "+key);
+            check(handleTouch(handle,down,down+10,MotionEvent.ACTION_UP,x,y,ox,oy)&&opened[0]==1,"native handle tap opens once "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            handleTouch(handle,down,down+10,MotionEvent.ACTION_MOVE,x-far,y,ox,oy);
+            handleTouch(handle,down,down+20,MotionEvent.ACTION_UP,x-far,y,ox,oy);
+            check(opened[0]==0,"native handle horizontal drag is not a tap "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            handleTouch(handle,down,down+10,MotionEvent.ACTION_MOVE,x,y+editor.rowH*2f,ox,oy);
+            handleTouch(handle,down,down+20,MotionEvent.ACTION_MOVE,x,y,ox,oy);
+            handleTouch(handle,down,down+30,MotionEvent.ACTION_UP,x,y,ox,oy);
+            check(opened[0]==0,"native handle return is not a tap "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            handleTouch(handle,down,down+10,MotionEvent.ACTION_MOVE,x,y+editor.rowH,ox,oy);
+            handleTouch(handle,down,down+20,MotionEvent.ACTION_CANCEL,x,y+editor.rowH,ox,oy);
+            check(opened[0]==0&&editor.dragIndex==-1,"native handle CANCEL is not a tap "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            handleTouch(handle,down,down+10,MotionEvent.ACTION_UP,x-far,y,ox,oy);
+            check(opened[0]==0,"native handle far UP is not a tap "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            check(handleBatchedMove(handle,down,x+wiggle,y+wiggle,x-far,y,ox,oy),"native handle batched MOVE consumed "+key);
+            handleTouch(handle,down,down+30,MotionEvent.ACTION_UP,x+wiggle,y+wiggle,ox,oy);
+            check(opened[0]==0,"native handle batched return is not a tap "+key);
+            opened[0]=0;down+=100;
+            handleTouch(handle,down,down,MotionEvent.ACTION_DOWN,x,y,ox,oy);
+            handleBatchedMove(handle,down,x+wiggle,y+wiggle,x-wiggle,y-wiggle,ox,oy);
+            handleTouch(handle,down,down+30,MotionEvent.ACTION_UP,x+wiggle,y+wiggle,ox,oy);
+            check(opened[0]==1,"native handle within-slop history still taps "+key);
+            check(changed[0]==0&&order.equals(editor.sel)&&before.equals(FloatingDockConfig.snapshot(false))
+                    &&prefsBefore.equals(NekoConfig.getPreferences().getAll()),"native handle gesture changed config "+key);
+        } finally {
+            FloatingDockConfig.removeChangeListener(listener);
+            editor.scroll.removeCallbacks(editor.refresh);
+            editor.owner=null;
+        }
+    }
     void screen(Host host,int width,int height,float fontScale,boolean dark)throws Exception{
         Theme.dark=dark;
         Configuration config=new Configuration(host.getResources().getConfiguration());
@@ -582,6 +673,7 @@ public class DockEditorTest extends Instrumentation {
         ViewGroup cell=(ViewGroup)grid.getChildAt(1);
         TextView name=(TextView)cell.getChildAt(1);
         check(name.getLayout()!=null&&name.getLayout().getLineWidth(0)<=name.getWidth()+1,"clipped chip "+key);
+        handleGestures(editor,key);
         int n=editor.rows.size();String first=editor.sel.get(0);
         for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_CANCEL}){
             MotionEvent event=MotionEvent.obtain(1,2,action,0,action==MotionEvent.ACTION_DOWN?0:dp(125),0);
