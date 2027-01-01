@@ -381,8 +381,14 @@ public class WavySeekBar extends View {
         invalidate();
     }
 
-    private void cancelDrag() {
+    public void cancelDrag() {
+        if (!dragging) {
+            return;
+        }
         dragging = false;
+        if (getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(false);
+        }
         handleSpring.cancel();
         amplitudeSpring.cancel();
         bubbleSpring.cancel();
@@ -392,6 +398,7 @@ public class WavySeekBar extends View {
         if (delegate != null) {
             delegate.onDragStateChanged(false);
         }
+        invalidate();
     }
 
     private void cancelJump() {
@@ -555,7 +562,7 @@ public class WavySeekBar extends View {
         if (value != null) {
             info.setText(value);
         }
-        if (isEnabled() && !loading) {
+        if (isEnabled() && !loading && !dragging) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
         }
@@ -566,7 +573,7 @@ public class WavySeekBar extends View {
         if (super.performAccessibilityAction(action, arguments)) {
             return true;
         }
-        if (loading || delegate == null) {
+        if (!isEnabled() || loading || dragging || delegate == null) {
             return false;
         }
         if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {

@@ -10,7 +10,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "TMessagesProj/src/main/java/app/
 
 
 @pytest.mark.skipif(not shutil.which("javac") or not shutil.which("java"), reason="JDK required")
-@pytest.mark.parametrize("scenario", ["matrix", "read_budget", "animation_lifecycle"])
+@pytest.mark.parametrize("scenario", ["matrix", "read_budget", "animation_lifecycle", "narrow_viewport"])
 def test_search_reveal_reuses_width_and_progress_storage(tmp_path, scenario):
     source = SOURCE.read_text(encoding="utf-8")
     methods = "\n".join(java_block(source, signature) for signature in (
@@ -160,7 +160,37 @@ class DockRevealProbe {
         duration=0;setSearchVisible(false,true);eq(0f,searchProgress,"motion-disabled hide did not settle");
         same(!search.enabled&&searchHolder.visibility==INVISIBLE,"disabled motion hide inaccessible state wrong");
     }
-    public static void main(String[] args){DockRevealProbe p=new DockRevealProbe();switch(args[0]){case "matrix"->p.matrix();case "read_budget"->p.budget();default->p.lifecycle();}}
+    void narrowViewport(){
+        // Real compact build parameters: 118dp dock leaves 58dp with separate search visible.
+        // Four tabs and the long label maintain the minimum scrollable row (248dp).
+        // The visible viewport, unlike the row, expands when the search button merges.
+        for(int density:new int[]{1,2})for(int motion=0;motion<3;motion++){
+            FloatingDockConfig.motion=motion;rebuild(4,118,2,density,true);
+            Slot selected=slots.get(0);
+            same(scroller.lp.width==dp(58)&&rowInner==dp(230),"unexpected initial viewport/row");
+            same(selected.labelW==dp(4)&&selected.labelHolder.lp.width==dp(4),"initial label does not fit");
+            setSearchVisible(false,false);
+            ValueAnimator hide=searchAnim;hide.frame(.2f);
+            same(scroller.lp.width==dp(70)&&rowInner==dp(230),"the viewport should grow without increasing the row");
+            same(selected.tv.lp.width==dp(32),"the final text width should remain stable");
+            same(selected.labelW==dp(16)&&selected.labelHolder.lp.width==dp(16),
+                    "selected label stayed at "+selected.labelHolder.lp.width+" instead of "+dp(16)+" as viewport grew to "+scroller.lp.width);
+            eq(selW[0],dp(70),"selected slot width after viewport growth");
+            int writes=selected.labelHolder.layoutWrites,refreshes=indicators;
+            hide.frame(.201f); // same rounded viewport width, no geometry/stamp refresh needed
+            same(selected.labelHolder.layoutWrites==writes&&indicators==refreshes,"same pixel width refreshed the label");
+            hide.frame(.4f);
+            same(selected.labelHolder.lp.width==dp(28),"intermediate label width");
+            hide.frame(1f);
+            same(scroller.lp.width==dp(118)&&rowInner==dp(230),"unexpected settled viewport/row");
+            same(selected.labelHolder.lp.width==dp(32),"hidden search left the label truncated");
+            eq(selW[0],dp(86),"settled selected slot width");
+            setSearchVisible(true,false);searchAnim.frame(1f);
+            same(scroller.lp.width==dp(58)&&selected.labelHolder.lp.width==dp(4),"revealed search did not cap label again");
+            same(selected.labelFullW==dp(120),"original label shortened permanently");
+        }
+    }
+    public static void main(String[] args){DockRevealProbe p=new DockRevealProbe();switch(args[0]){case "matrix"->p.matrix();case "read_budget"->p.budget();case "narrow_viewport"->p.narrowViewport();default->p.lifecycle();}}
 }
 """.replace("ACTUAL", methods)
     java = tmp_path / "DockRevealProbe.java"

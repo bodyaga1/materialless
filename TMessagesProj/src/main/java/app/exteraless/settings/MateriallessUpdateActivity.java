@@ -14,6 +14,7 @@ import android.graphics.PorterDuffColorFilter;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -270,14 +271,16 @@ public class MateriallessUpdateActivity extends BaseFragment {
         autoCard.addView(autoTitle, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         autoSub = text(context, 14, false, 3);
         autoCard.addView(autoSub, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(2), 0, 0));
-        final LinearLayout chipRow = new LinearLayout(context);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        final AutoCheckChips chipRow = new AutoCheckChips(context);
+        chipRow.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         autoCard.addView(chipRow, ll(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, dp(14), 0, 0));
         for (int i = 0; i < chips.length; i++) {
             final int hours = GitHubUpdater.AUTO_HOURS[i];
             final TextView chip = text(context, 15, true, 2);
             chip.setGravity(Gravity.CENTER);
-            chip.setMinHeight(dp(30));
+            chip.setMinHeight(dp(48));
+            chip.setMaxLines(Integer.MAX_VALUE);
+            chip.setEllipsize(null);
             chip.setPadding(dp(3), dp(4), dp(3), dp(4));
             chip.setText(hours == 0 ? tr("Выкл", "Off") : hours == 24 ? tr("Сутки", "Day") : hours + tr(" ч", " h"));
             chip.setOnClickListener(v -> {
@@ -288,7 +291,7 @@ public class MateriallessUpdateActivity extends BaseFragment {
             chip.setContentDescription(hours == 0 ? tr("Автопроверка выключена", "Automatic checks off")
                     : hours == 24 ? tr("Раз в сутки", "Every day") : hours + tr(" ч", " h"));
             chips[i] = chip;
-            chipRow.addView(chip, ll(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f, i == 0 ? 0 : dp(6), 0, 0, 0));
+            chipRow.addView(chip, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         betaRow = new LinearLayout(context) {
@@ -744,6 +747,81 @@ public class MateriallessUpdateActivity extends BaseFragment {
             return String.valueOf(code);
         } catch (Throwable e) {
             return "—";
+        }
+    }
+
+    // Keep the existing chip views and their focus/actions when the available width changes.
+    private static final class AutoCheckChips extends FrameLayout {
+        private int rows;
+
+        AutoCheckChips(Context context) {
+            super(context);
+        }
+
+        private int rowSize(int row, int count) {
+            return count / rows + (row < count % rows ? 1 : 0);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            final int count = getChildCount(), gap = dp(6), minSize = dp(48);
+            final int horizontalPadding = getPaddingLeft() + getPaddingRight();
+            int required = minSize;
+            for (int i = 0; i < count; i++) {
+                TextView chip = (TextView) getChildAt(i);
+                required = Math.max(required, (int) Math.ceil(Layout.getDesiredWidth(chip.getText(), chip.getPaint()))
+                        + chip.getCompoundPaddingLeft() + chip.getCompoundPaddingRight());
+            }
+            int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                    ? horizontalPadding + count * required + Math.max(0, count - 1) * gap : MeasureSpec.getSize(widthSpec);
+            int available = Math.max(0, width - horizontalPadding);
+            int columns = Math.max(1, (available + gap) / (required + gap));
+            // Balance the rows (e.g. 3+2 rather than 4+1), while preserving a single row when it fits.
+            rows = (count + columns - 1) / columns;
+            int height = getPaddingTop() + getPaddingBottom();
+            int start = 0;
+            for (int row = 0; row < rows; row++) {
+                int size = rowSize(row, count);
+                int space = Math.max(0, available - (size - 1) * gap);
+                int rowHeight = minSize;
+                for (int i = 0; i < size; i++) {
+                    View chip = getChildAt(start + i);
+                    int cellWidth = space / size + (i < space % size ? 1 : 0);
+                    chip.measure(MeasureSpec.makeMeasureSpec(cellWidth, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    rowHeight = Math.max(rowHeight, chip.getMeasuredHeight());
+                }
+                for (int i = 0; i < size; i++) {
+                    View chip = getChildAt(start + i);
+                    if (chip.getMeasuredHeight() != rowHeight) {
+                        chip.measure(MeasureSpec.makeMeasureSpec(chip.getMeasuredWidth(), MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY));
+                    }
+                }
+                height += rowHeight + (row == 0 ? 0 : gap);
+                start += size;
+            }
+            setMeasuredDimension(resolveSize(width, widthSpec), resolveSize(height, heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            int start = 0, y = getPaddingTop(), gap = dp(6);
+            for (int row = 0; row < rows; row++) {
+                int size = rowSize(row, getChildCount());
+                int x = rtl ? getWidth() - getPaddingRight() : getPaddingLeft();
+                int rowHeight = getChildAt(start).getMeasuredHeight();
+                for (int i = 0; i < size; i++) {
+                    View chip = getChildAt(start + i);
+                    int width = chip.getMeasuredWidth();
+                    int childLeft = rtl ? x - width : x;
+                    chip.layout(childLeft, y, childLeft + width, y + rowHeight);
+                    x += rtl ? -width - gap : width + gap;
+                }
+                y += rowHeight + gap;
+                start += size;
+            }
         }
     }
 

@@ -567,10 +567,14 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
 
         seekBar = new WavySeekBar(context);
         seekBar.setDelegate(new WavySeekBar.Delegate() {
+            private MessageObject dragMessage;
+            private boolean touchDragging;
+
             @Override
             public void onSeek(float progress) {
                 final MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-                if (messageObject == null) {
+                if (isDismissed() || messageObject == null || !messageObject.isMusic() || messageObject.currentAccount != currentAccount
+                        || messageObject != lastMessageObject || touchDragging && messageObject != dragMessage) {
                     return;
                 }
                 lyricsView.onSeek();
@@ -580,15 +584,17 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
 
             @Override
             public void onDragStateChanged(boolean dragging) {
+                touchDragging = dragging;
+                dragMessage = dragging ? lastMessageObject : null;
                 final MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-                if (messageObject != null) {
+                if (!isDismissed() && messageObject != null && messageObject == lastMessageObject) {
                     updateProgress(messageObject);
                 }
             }
 
             @Override
             public CharSequence getTimeLabel(float progress) {
-                final MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
+                final MessageObject messageObject = lastMessageObject;
                 return messageObject == null ? null : AndroidUtilities.formatShortDuration((int) (messageObject.getDuration() * progress));
             }
 
@@ -1778,6 +1784,9 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
     private void bindMessage(boolean shutdown, boolean animated) {
         final MediaController controller = MediaController.getInstance();
         final MessageObject messageObject = controller.getPlayingMessageObject();
+        if (messageObject != lastMessageObject) {
+            seekBar.cancelDrag();
+        }
         if (messageObject == null && shutdown || messageObject != null && (!messageObject.isMusic() || messageObject.currentAccount != currentAccount)) {
             dismiss();
             return;
@@ -2174,6 +2183,7 @@ public class MusicPlayerSheet extends BottomSheet implements NotificationCenter.
     @Override
     public void dismiss() {
         super.dismiss();
+        seekBar.cancelDrag();
         if (observers != null) {
             observers.removeAllObservers();
             observers = null;

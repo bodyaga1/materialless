@@ -1192,7 +1192,8 @@ public class FloatingDockView extends LinearLayout {
 
         int width = lpWidth - occupied;
         ViewGroup.LayoutParams slp = scroller.getLayoutParams();
-        if (slp.width != width) {
+        boolean viewportChanged = slp.width != width;
+        if (viewportChanged) {
             slp.width = width;
             scroller.setLayoutParams(slp);
         }
@@ -1202,7 +1203,8 @@ public class FloatingDockView extends LinearLayout {
             setBarWidth(rowW);
         }
         int inner = rowW - rowInsets;
-        if (inner != rowInner || relayout) {
+        // A scrollable row can keep its minimum width while the visible viewport changes.
+        if (inner != rowInner || viewportChanged || relayout) {
             rowInner = inner;
             int finalWidth = lpWidth - Math.round(total * searchTarget);
             int finalInner = Math.max(finalWidth, minimumRowWidth()) - rowInsets;
