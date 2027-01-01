@@ -124,6 +124,11 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         }
     }
 
+    /** The real header layout supplies this, including independently centered chat headers. */
+    public boolean hasMaterialChatSpacing() {
+        return materialChatSpacing;
+    }
+
     @Override protected int getItemSpacing() {
         return materialChatSpacing ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillGap() : 0;
     }
@@ -299,7 +304,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
                 continue;
             }
 
-            if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
+            if (materialChatSpacing
                     || callDrawn && callFragmentContextView != null && (callFragmentContextView == view || callFragmentContextView.getParent() == view)) {
                 continue;
             }

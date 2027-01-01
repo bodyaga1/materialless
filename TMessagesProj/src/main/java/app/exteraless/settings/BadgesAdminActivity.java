@@ -1030,15 +1030,16 @@ public class BadgesAdminActivity extends BaseFragment {
         }
         for (int i = 0; i < e.badges.size(); i++) {
             BadgesRepository.Badge badge = e.badges.get(i);
-            labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
+            labels.add(BadgePicker.entryLabel(badge, i));
         }
         final SupporterBadge campaign = BadgesRepository.INSTANCE.adminCampaignTree(e.id);
         final int campaignIndex = campaign == null ? -1 : labels.size();
-        if (campaign != null) labels.add(tr("Новогодняя печать ", "New Year seal ") + campaign.label() + tr(" · акция", " · event"));
-        final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
-        if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
-        labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, e, campaign, canRevokeSeals, which -> {
+        if (campaign != null) labels.add(SupporterSheet.kindName(campaign.kind) + " " + campaign.label() + "\n" + tr("Акция · не отзывается", "Event · not revocable"));
+        final int revokeSealsIndex = BadgesRepository.INSTANCE.revocableSeals(e).isEmpty() ? -1 : labels.size();
+        if (revokeSealsIndex >= 0) labels.add(tr("Забрать все печати", "Revoke all seals"));
+        final int revokeBadgesIndex = e.badges.stream().anyMatch(badge -> !SupporterBadge.reserved(badge.documentId, badge.text)) ? labels.size() : -1;
+        if (revokeBadgesIndex >= 0) labels.add(tr("Забрать все обычные бейджи", "Revoke all ordinary badges"));
+        BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, e, campaign, which -> {
             if (which == campaignIndex) {
                 showCampaignTree(e.id, false);
                 return;
@@ -1049,9 +1050,9 @@ public class BadgesAdminActivity extends BaseFragment {
             int index = which - (canAdd ? 1 : 0);
             if (canAdd && which == 0) {
                 addBadgeTo(e.id);
-            } else if (canRevokeSeals && which == labels.size() - 2) {
+            } else if (which == revokeSealsIndex) {
                 BulkSealRevoke.show(this, e);
-            } else if (which == labels.size() - 1) {
+            } else if (which == revokeBadgesIndex) {
                 if (changed(BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(tr("Бейджи забраны", "Badges revoked"));
             } else {
                 showBadgeMenu(e, index);
@@ -1073,7 +1074,7 @@ public class BadgesAdminActivity extends BaseFragment {
         }
         final BadgesRepository.Badge badge = e.badges.get(index);
         if (app.exteraless.badges.SupporterBadge.reserved(badge.documentId, badge.text)) {
-            BadgePicker.showActions(this, badge.text, new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
+            BadgePicker.showActions(this, BadgePicker.entryLabel(badge, index), new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
                 if (ready() && changed(BadgesRepository.INSTANCE.removeBadge(e, index))) {
                     publish(tr("Печать забрана", "Seal revoked"));
                 }

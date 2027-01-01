@@ -156,6 +156,7 @@ public final class ExpressiveSettings {
     private int topSpacePx;
     private int collapseTop;
     private float identityCollapse;
+    private AvatarPositionDrag avatarPositionDrag;
 
     private final LinearLayout aboutSurface;
     private final Badge aboutBadge;
@@ -251,6 +252,7 @@ public final class ExpressiveSettings {
         avatarDrawable.setBackgroundClippedByParent(true);
         avatarView = new ProfileShapeAvatarView(context, BuiltInFeatures.profileAvatarShape(),
                 colors.get(Theme.key_featuredStickers_addButton));
+        avatarView.useMeasuredProfileFrame();
         avatarPalette = new AvatarPalette(seed -> {
             avatarPaletteSeed = seed;
             final int generation = ++avatarPaletteGeneration;
@@ -397,7 +399,7 @@ public final class ExpressiveSettings {
         press(aboutSurface);
 
         layoutAvatar(BuiltInFeatures.profileAvatarPosition(), false);
-        AvatarPositionDrag.attach(avatarView, cardSurface, () -> identityCollapse == 0f && avatarView.isShown(),
+        avatarPositionDrag = AvatarPositionDrag.attach(avatarView, cardSurface, () -> identityCollapse == 0f && avatarView.isShown(),
                 () -> avatarPosition, this::avatarTargetCenterX, position -> {
                     if (profileAccount < 0 || profileOwner <= 0 || org.telegram.messenger.UserConfig.getInstance(profileAccount).getClientUserId() != profileOwner) return;
                     BuiltInFeatures.setProfileAvatarPosition(position);
@@ -405,7 +407,8 @@ public final class ExpressiveSettings {
                             design -> design.withStyle(ProfileStudioStyle.withPosition(design.style(), position + 1)));
                     studioStyle = ProfileStudioSettings.read(profileAccount, profileOwner);
                     layoutAvatar(position, true);
-                }).setOnDragFrame(profilePattern::postInvalidateOnAnimation);
+                });
+        avatarPositionDrag.setOnDragFrame(profilePattern::postInvalidateOnAnimation);
         applyColors();
     }
 
@@ -435,8 +438,8 @@ public final class ExpressiveSettings {
     }
 
     private void syncAvatarPalette() {
-        avatarPalette.update(avatarView.getImageReceiver(), avatarPaletteEnabled()
-                && profileColor == null && avatarView.isAttachedToWindow());
+        // Settings card actions always follow the photo; the Studio option still controls its cover.
+        avatarPalette.update(avatarView.getImageReceiver(), avatarView.isAttachedToWindow());
     }
 
     private boolean useAvatarPalette() {
@@ -508,24 +511,36 @@ public final class ExpressiveSettings {
         final int height = cardSurface.getHeight();
         if (height <= 0) return;
         final int hidden = Math.max(0, Math.min(height, Math.round(offset)));
-        if (collapseTop != hidden) {
+        final boolean clipMoved = collapseTop != hidden;
+        if (clipMoved) {
             collapseTop = hidden;
             cardSurface.invalidateOutline();
         }
         final int actionsTop = column.getTop() + buttons.getTop();
-        float identity = collapseStage(hidden, 0f, actionsTop);
-        if (identityCollapse != identity) {
+        float identity = 1f - ProfileHeaderCollapse.identity(height - hidden, height, getCollapsedActionsHeight());
+        if (identityCollapse != identity || clipMoved && identity > 0f) {
             boolean wasExpanded = identityCollapse == 0f;
             identityCollapse = identity;
             if (wasExpanded && identity > 0f) avatarView.setStateListAnimator(null);
-            float scale = 1f - .65f * identity;
+            final float progress = 1f - identity;
+            final float size = Math.max(1f, avatarView.getWidth());
+            final float scale = (dp(24) + (size - dp(24)) * progress) / size;
             avatarView.setScaleX(scale);
             avatarView.setScaleY(scale);
+            avatarView.setProfileCollapseProgress(identity);
+            // The profile portrait interpolates in pinned-header coordinates,
+            // not along the moving row. Translate its local coordinates back into the list.
+            float dy = hidden + (-dp(24) + (avatarView.getTop() + dp(24)) * progress)
+                    - avatarView.getTop() - avatarView.getHeight() * (1f - scale) * .5f;
+            avatarView.setTranslationY(identity > 0f ? dy : 0f);
+            float dx = (cardSurface.getWidth() * .5f - avatarView.getLeft() - size * .5f)
+                    * identity * identity * identity;
+            if (!isAvatarDragging()) avatarView.setTranslationX(dx);
             if (identity == 0f && !wasExpanded) press(avatarView);
             profilePattern.invalidate();
         }
-        // Like ExpressiveProfile.position(), controls remain unmoved and opaque
-        // until their own row actually reaches the rounded card's visible top.
+        // As in the original profile, the action-only endpoint keeps the whole
+        // padded button row opaque; only its own clipped content fades/scales.
         float visible = 1f - collapseStage(hidden, actionsTop, actionsTop + buttons.getHeight());
         buttons.setAlpha(visible);
         buttons.setPivotY(buttons.getHeight());
@@ -539,11 +554,25 @@ public final class ExpressiveSettings {
             cameraButton.setAlpha(1f);
             cameraButton.setVisibility(View.VISIBLE);
         }
-        // Keep real label and avatar geometry intact as they pass behind the clip.
-        avatarView.setVisibility(hidden < avatarView.getBottom() ? View.VISIBLE : View.INVISIBLE);
+        // A shrinking portrait and its labels must not accept touches behind the clip.
+        avatarView.setVisibility(identity < 1f ? View.VISIBLE : View.INVISIBLE);
         nameView.setVisibility(hidden < column.getTop() + nameView.getBottom() ? View.VISIBLE : View.INVISIBLE);
         subView.setVisibility(hidden < column.getTop() + subView.getBottom() ? View.VISIBLE : View.INVISIBLE);
         cardSurface.setVisibility(hidden < height ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    public int getCollapseHeight() {
+        return cardSurface.getHeight();
+    }
+
+    public int getCollapsedActionsHeight() {
+        // Profile's stable middle state includes a small gap above its actual buttons.
+        final int actionsTop = column.getTop() + buttons.getTop();
+        return Math.max(0, Math.min(getCollapseHeight(), getCollapseHeight() - actionsTop + dp(8)));
+    }
+
+    public boolean isAvatarDragging() {
+        return avatarPositionDrag != null && avatarPositionDrag.isDragging();
     }
 
     static float collapseStage(float offset, float start, float end) {
@@ -827,7 +856,7 @@ public final class ExpressiveSettings {
     private void applyProfileActionColors() {
         final boolean centered = avatarPosition == BuiltInFeatures.AVATAR_CENTER;
         final int onButton = colors.get(Theme.key_windowBackgroundWhiteBlackText) | 0xff000000;
-        final int primary = useAvatarPalette()
+        final int primary = avatarPaletteSeed != 0
                 ? new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), avatarPaletteSeed).primary
                 : colors.get(Theme.getActiveTheme().isMonetNight()
                         ? Theme.key_featuredStickers_unread : Theme.key_featuredStickers_addButton);

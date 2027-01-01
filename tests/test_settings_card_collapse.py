@@ -93,17 +93,20 @@ def test_real_scroll_callback_updates_card_without_parent_draw(tmp_path):
     pos = java_block(activity, "private float getListItemTop(View view)")
     morphs = "\n".join(java_block(card, signature) for signature in (
         "public void setCollapseOffset(",
-        "static float collapseStage(", "private int getTopSpaceDp()", "public int getTopSpaceHeight()"))
+        "static float collapseStage(", "private int getTopSpaceDp()", "public int getTopSpaceHeight()",
+        "public int getCollapseHeight()", "public int getCollapsedActionsHeight()"))
     probe = tmp_path / "SettingsScrollProbe.java"
-    probe.write_text("""
+    collapse_helper = (JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java").read_text().replace("package app.exteraless.settingslist;", "").replace("public final class ProfileHeaderCollapse", "final class ProfileHeaderCollapse")
+    probe.write_text(collapse_helper + """
 class View {
     static final int VISIBLE=0, INVISIBLE=4;
-    View parent; float y, alpha=1, sx=1, sy=1, translation; int height=288, top, visibility=VISIBLE;
+    View parent; float y, alpha=1, sx=1, sy=1, translation, tx; int height=288, width=320, top, left, visibility=VISIBLE;
     boolean attached=true, animator=true;
     View getParent(){return parent;} float getY(){return y;} int getTop(){return top;}
-    int getHeight(){return height;} int getBottom(){return top+height;} boolean isAttachedToWindow(){return attached;}
+    int getHeight(){return height;} int getWidth(){return width;} int getLeft(){return left;} int getBottom(){return top+height;} boolean isAttachedToWindow(){return attached;}
     void setStateListAnimator(Object a){animator=a!=null;} void setScaleX(float v){sx=v;}
-    void setScaleY(float v){sy=v;} void setTranslationY(float v){translation=v;}
+    void setScaleY(float v){sy=v;} void setTranslationY(float v){translation=v;} void setTranslationX(float v){tx=v;}
+    void setProfileCollapseProgress(float p){}
     void setAlpha(float v){alpha=v;} void setVisibility(int v){visibility=v;}
     void invalidate(){} void invalidateOutline(){} void setPivotY(float y){}
 }
@@ -123,7 +126,8 @@ class Card {
     int topSpacePx=64, titleHeightDp=64;
     static int dp(int d){return d;}
     static void press(View v){v.animator=true; v.sx=v.sy=1;}
-    Card(){column.top=150; buttons.top=54; buttons.height=48; cardSurface.top=4; avatarView.top=18; avatarView.height=120; nameView.height=28; subView.top=30; subView.height=20; cameraButton.parent=buttons;}
+    boolean isAvatarDragging(){return false;}
+    Card(){column.top=150; buttons.top=54; buttons.height=48; cardSurface.top=4; avatarView.top=18; avatarView.height=120; avatarView.width=120; avatarView.left=100; nameView.height=28; subView.top=30; subView.height=20; cameraButton.parent=buttons;}
     // MORPHS
 }
 public class SettingsScrollProbe {
@@ -163,7 +167,8 @@ public class SettingsScrollProbe {
         }
         check(c.avatarView.sx==1 && c.avatarView.alpha==1 && c.avatarView.animator,"press and portrait reset");
         s.scrollTo(55); check(c.avatarView.sx<1 && c.avatarView.alpha==1 && c.avatarView.visibility==View.VISIBLE,"portrait shrinks without premature fade");
-        s.scrollTo(150); check(c.avatarView.visibility==View.INVISIBLE && c.nameView.visibility==View.VISIBLE,"avatar clipped before name");
+        s.scrollTo(150); check(c.avatarView.sx<.5f && c.nameView.visibility==View.VISIBLE,"avatar follows the profile collapse factor");
+        s.scrollTo(196); check(c.avatarView.visibility==View.INVISIBLE,"portrait gone at action-only endpoint");
         s.scrollTo(225); check(c.buttons.alpha>0 && c.buttons.alpha<1 && c.buttons.sy<1,"actions fade only at clipping boundary");
         // Parent translation and inset changes must not affect collapse progress.
         s.listView.y=-250; s.listView.paddingTop=370; s.scrollTo(0);
@@ -188,3 +193,104 @@ public class SettingsScrollProbe {
 """.replace("// MORPHS", morphs).replace("// UPDATE", update).replace("// SCROLL", scroll).replace("// POSITION", pos))
     subprocess.run([javac, str(probe)], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "SettingsScrollProbe"], check=True)
+
+def test_profile_and_settings_share_exact_settling_thresholds(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    helper = JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java"
+    harness = tmp_path / "CollapseSettleProbe.java"
+    harness.write_text("""
+import app.exteraless.settingslist.ProfileHeaderCollapse;
+public class CollapseSettleProbe {
+    static void check(boolean yes) { if (!yes) throw new AssertionError(); }
+    public static void main(String[] args) {
+        for(int full:new int[]{240,300,480}) {
+            float actions=full*.3f;
+            check(ProfileHeaderCollapse.target(full*.7f,full,actions,0)==full);
+            check(ProfileHeaderCollapse.target(full*.7f,full,actions,-1001)==actions);
+            check(ProfileHeaderCollapse.target(full*.59f,full,actions,0)==actions);
+            check(ProfileHeaderCollapse.target(actions*.6f,full,actions,0)==0);
+            check(ProfileHeaderCollapse.target(actions*.61f,full,actions,0)==actions);
+            check(ProfileHeaderCollapse.target(full*.4f,full,0,0)==full);
+            check(ProfileHeaderCollapse.target(full*.4f,full,0,-1001)==0);
+            check(ProfileHeaderCollapse.identity(full,full,actions)==1);
+            check(ProfileHeaderCollapse.identity(actions,full,actions)==0);
+        }
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "CollapseSettleProbe"], check=True)
+    profile = (JAVA / "org/telegram/ui/ProfileActivity.java").read_text()
+    activity = ACTIVITY.read_text()
+    assert "ProfileHeaderCollapse.target(" in java_block(profile, "private void settleHeader(")
+    settle = java_block(activity, "private void settleExpressiveCard(")
+    assert "ProfileHeaderCollapse.target(" in settle and "CubicBezierInterpolator.EASE_OUT_QUINT" in settle
+    assert "settingsCardUserScroll = fling;" in settle
+    assert "expressive.isAvatarDragging()" in settle and "searchItem.isSearchFieldVisible2()" in settle
+    assert "settingsAccountsMenu.isShown()" in settle and "otherItem.isSubMenuShowing()" in settle
+    scroll = java_block(activity, "public void onScrollStateChanged(")
+    assert "SCROLL_STATE_DRAGGING && settingsCardTouchActive" in scroll
+    assert "!settingsCardTouchActive && settingsCardUserScroll" in scroll
+    assert "if (settingsCardUserScroll) settleExpressiveCard(velocity)" in activity
+
+
+def test_release_and_fling_settle_without_programmatic_snaps(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    helper = JAVA / "app/exteraless/settingslist/ProfileHeaderCollapse.java"
+    settle = java_block(ACTIVITY.read_text(), "private void settleExpressiveCard(").replace(
+        "app.exteraless.features.BuiltInFeatures.", "BuiltInFeatures.").replace(
+        "app.exteraless.settingslist.ProfileHeaderCollapse.", "ProfileHeaderCollapse.")
+    harness = tmp_path / "CollapseFlingProbe.java"
+    harness.write_text("""
+import app.exteraless.settingslist.ProfileHeaderCollapse;
+public class CollapseFlingProbe {
+    static class View {boolean attached=true; boolean isAttachedToWindow(){return attached;}}
+    static class Card {
+        View profileBlock=new View(); boolean drag;
+        boolean isAvatarDragging(){return drag;}
+        int getCollapseHeight(){return 300;} int getCollapsedActionsHeight(){return 90;} int getTopSpaceHeight(){return 64;}
+    }
+    static class RecyclerView {
+        static final int SCROLL_STATE_SETTLING=2;
+        int state=2, scrolled, calls, top=164; boolean containing=true;
+        int getScrollState(){return state;} int getPaddingTop(){return 100;}
+        View findContainingItemView(View v){return containing?v:null;}
+        void smoothScrollBy(int x,int y,Object e){scrolled=y;calls++;}
+    }
+    static class Search {boolean open;boolean isSearchFieldVisible2(){return open;}}
+    static class Menu {boolean showing;boolean isShown(){return showing;}boolean isSubMenuShowing(){return showing;}boolean isShowing(){return showing;}}
+    static class BuiltInFeatures {static boolean enabled=true;static boolean settingsCardCollapse(){return enabled;}}
+    static class CubicBezierInterpolator {static Object EASE_OUT_QUINT=new Object();}
+    Card expressive=new Card(); RecyclerView listView=new RecyclerView(); Search searchItem=new Search();
+    Menu otherItem=new Menu(),visibleDialog=new Menu(),settingsAccountsMenu=new Menu(); boolean settingsCardUserScroll;
+    float getListItemTop(View v){return listView.top;}
+    """ + settle + """
+    void idle(){listView.state=0;if(settingsCardUserScroll) settleExpressiveCard(0);}
+    static void check(boolean yes) {if(!yes) throw new AssertionError();}
+    public static void main(String[] args) {
+        CollapseFlingProbe p=new CollapseFlingProbe();
+        // User flings back from deep in the list and the card is detached at release.
+        p.settingsCardUserScroll=true;p.listView.containing=false;p.settleExpressiveCard(900);
+        check(p.settingsCardUserScroll&&p.listView.calls==0);
+        p.listView.containing=true;p.listView.top=164-60;p.idle();
+        check(!p.settingsCardUserScroll&&p.listView.scrolled==-60&&p.listView.calls==1);
+        // No user flag: a programmatic scroll into the middle never snaps.
+        p.listView.top=164-150;p.idle();check(p.listView.calls==1);
+        // At actions-only endpoint, keep natural fling pending until it actually ends.
+        p.listView.state=2;p.settingsCardUserScroll=true;p.listView.top=164-210;p.settleExpressiveCard(0);
+        check(p.settingsCardUserScroll&&p.listView.calls==1);
+        p.listView.top=164-260;p.idle();check(!p.settingsCardUserScroll&&p.listView.scrolled==40);
+        // Menu, search, opt-out and active portrait drag suppress settling.
+        p.listView.top=164-100;p.settingsAccountsMenu.showing=true;p.settingsCardUserScroll=true;
+        p.settleExpressiveCard(-1300);check(!p.settingsCardUserScroll&&p.listView.calls==2);
+        p.settingsAccountsMenu.showing=false;p.searchItem.open=true;p.settingsCardUserScroll=true;
+        p.settleExpressiveCard(-1300);check(!p.settingsCardUserScroll&&p.listView.calls==2);
+        p.searchItem.open=false;p.expressive.drag=true;p.settingsCardUserScroll=true;
+        p.settleExpressiveCard(-1300);check(!p.settingsCardUserScroll&&p.listView.calls==2);
+        p.expressive.drag=false;BuiltInFeatures.enabled=false;p.settingsCardUserScroll=true;
+        p.settleExpressiveCard(-1300);check(!p.settingsCardUserScroll&&p.listView.calls==2);
+    }
+}""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(helper), str(harness)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "CollapseFlingProbe"], check=True)

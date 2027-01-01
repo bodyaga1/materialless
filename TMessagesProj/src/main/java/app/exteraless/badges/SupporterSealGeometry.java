@@ -103,6 +103,24 @@ final class SupporterSealGeometry {
         return tilt * (float) Math.sin(Math.PI * showcaseProgress(t));
     }
 
+    // Claude is a character rather than a coin: no stop on the back, double
+    // spins or sudden reversals. The whole turn takes nearly five seconds.
+    static final long CLAUDE_SHOWCASE_MS = 4800;
+    static float claudeShowcaseYaw(int style, float t, float direction) {
+        if (style == ROCK) return direction * 34f * rocking(t);
+        if (style == BACKTRACK) return direction * 105f * (float) Math.pow(Math.sin(Math.PI * t), 2);
+        return direction * 360f * smooth(t);
+    }
+
+    static float claudeShowcasePitch(float t, float tilt) {
+        if (t <= 0f || t >= 1f) return 0f;
+        return tilt * .55f * (float) Math.pow(Math.sin(Math.PI * t), 2);
+    }
+
+    static float claudeFlingDelta(float delta) {
+        return Math.max(-54f, Math.min(54f, delta * .55f));
+    }
+
     private static float oscillation(float t, int cycles) {
         if (t <= 0f || t >= 1f) return 0f;
         double envelope = Math.sin(Math.PI * t);

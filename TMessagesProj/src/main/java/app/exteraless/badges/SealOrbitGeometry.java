@@ -169,6 +169,56 @@ final class SealOrbitGeometry {
         out[2] = 0; // Materialless draws every seal in front of the portrait.
     }
 
+    // ETG alone uses the larger, even-distance centered oval. The classic
+    // renderer still takes targetX/Y, including its original centered path.
+    private static final int ETG_ARC_SAMPLES = 128;
+    private final double[] etgArc = new double[ETG_ARC_SAMPLES + 1];
+    private float etgCx, etgCy, etgRx = -1f, etgRy = -1f;
+
+    void exteraOrbitPoint(double phase, float density, double[] out) {
+        if (sideTrajectory) {
+            orbitPoint(phase, density, out);
+            return;
+        }
+        // Keep the original seal size. The taller center lane encloses the
+        // avatar/name block instead of sweeping right through the nickname.
+        // The extra margin already reserved by fit() is part of the idle lane,
+        // never the lower action/Gram drag playfield.
+        final float margin = halfSize * 1.22f;
+        final float rx = Math.min(radiusX, Math.min(centerX - left - margin, right - centerX - margin));
+        final float yTop = top + margin, yBottom = originalBottom - margin;
+        final float cy = (yTop + yBottom) * .5f, ry = (yBottom - yTop) * .5f;
+        if (!(rx > 0) || !(ry > 0)) {
+            orbitPoint(phase, density, out);
+            return;
+        }
+        if (etgCx != centerX || etgCy != cy || etgRx != rx || etgRy != ry) {
+            etgCx = centerX; etgCy = cy; etgRx = rx; etgRy = ry;
+            double px = rx, py = 0;
+            etgArc[0] = 0;
+            for (int i = 1; i <= ETG_ARC_SAMPLES; i++) {
+                double a = 2 * Math.PI * i / ETG_ARC_SAMPLES;
+                double x = rx * Math.cos(a), y = ry * Math.sin(a);
+                etgArc[i] = etgArc[i - 1] + Math.hypot(x - px, y - py);
+                px = x; py = y;
+            }
+        }
+        double fraction = phase / (2 * Math.PI);
+        fraction -= Math.floor(fraction);
+        double distance = fraction * etgArc[ETG_ARC_SAMPLES];
+        int lo = 0, hi = ETG_ARC_SAMPLES;
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (etgArc[mid] <= distance) lo = mid;
+            else hi = mid;
+        }
+        double edge = etgArc[hi] - etgArc[lo];
+        double a = 2 * Math.PI * (lo + (edge > 0 ? (distance - etgArc[lo]) / edge : 0)) / ETG_ARC_SAMPLES;
+        out[0] = (etgCx + etgRx * Math.cos(a)) / density;
+        out[1] = (etgCy + etgRy * Math.sin(a)) / density;
+        out[2] = 0;
+    }
+
     float targetX(double seconds, int index, int count) {
         return sideTrajectory ? railCoordinate(seconds, index, count, true) : x(phase(seconds, index, count));
     }

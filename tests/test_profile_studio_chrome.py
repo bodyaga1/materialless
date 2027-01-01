@@ -88,6 +88,10 @@ def test_login_and_update_chrome_follow_only_header_style():
 
 def test_dialogs_preset_does_not_force_disabled_backdrop():
     dialogs = (SRC / 'org/telegram/ui/DialogsActivity.java').read_text()
-    assert 'HeaderPlate.enabled() || ChatHeaderUiHelper.getHeaderStyle() != 0' in dialogs
+    # All three presets, including materialless (0), request header pills even
+    # when the user explicitly disables the independent full-width backdrop.
+    assert 'headerPlateOn = usesMaterialDialogsHeader()' in dialogs
+    assert 'BuiltInFeatures.redesignsEnabled()' in java_block(dialogs, 'private boolean usesMaterialDialogsHeader()')
+    assert 'HeaderPlate.enabled()' not in java_block(dialogs, 'private boolean usesMaterialDialogsHeader()')
     assert 'if (headerPlateOn && app.exteraless.appearance.HeaderPlate.enabled()) {' in dialogs
     assert 'if (headerPlate == null || actionBar == null)' in java_block(dialogs, 'private void updateHeaderPlate(')

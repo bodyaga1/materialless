@@ -136,16 +136,26 @@ public final class AvatarFrameStyle {
     /** Temporary color overlay for the ETG orbit; never changes the studio preference. */
     public static void draw(Canvas canvas, Path contour, int width, int height, float visibility, int themeAccent, int frame, int tintColor, float tintAmount) {
         draw(canvas, contour, width, height, visibility, themeAccent, frame,
-                blendColor(AvatarFrameValues.color(frame, themeAccent), tintColor, tintAmount), null);
+                blendColor(AvatarFrameValues.color(frame, themeAccent), tintColor, tintAmount), null, 1f);
     }
 
     public static void draw(Canvas canvas, Path contour, int width, int height, float visibility,
                             int themeAccent, int frame, Lighting lighting) {
-        draw(canvas, contour, width, height, visibility, themeAccent, frame, AvatarFrameValues.color(frame, themeAccent), lighting);
+        draw(canvas, contour, width, height, visibility, themeAccent, frame, AvatarFrameValues.color(frame, themeAccent), lighting, 1f);
+    }
+
+    /** Settings measures the portrait at its display size (unlike ProfileActivity's
+     * 100dp avatar, enlarged by its parent transform). Use the same normalized stroke
+     * so choosing a shape/frame in Studio produces the exact same outline in both. */
+    public static void drawMeasuredProfile(Canvas canvas, Path contour, int width, int height,
+                                           float visibility, int themeAccent, int frame) {
+        final float scale = Math.min(width, height) / (float) dp(100);
+        draw(canvas, contour, width, height, visibility, themeAccent, frame,
+                AvatarFrameValues.color(frame, themeAccent), null, scale);
     }
 
     private static void draw(Canvas canvas, Path contour, int width, int height, float visibility,
-                             int themeAccent, int frame, int color, Lighting lighting) {
+                             int themeAccent, int frame, int color, Lighting lighting, float strokeScale) {
         if (width <= 0 || height <= 0 || !(visibility > 0f)) return;
         int mode = AvatarFrameValues.mode(frame);
         if (mode == AvatarFrameValues.NONE) return;
@@ -154,7 +164,7 @@ public final class AvatarFrameStyle {
         if (lighting != null) lighting.prepare(width, height);
         STROKE.setStyle(Paint.Style.STROKE);
         STROKE.setStrokeJoin(Paint.Join.MITER);
-        float strokeWidth = dp(AvatarFrameValues.halfDp(frame));
+        float strokeWidth = dp(AvatarFrameValues.halfDp(frame)) * strokeScale;
         if (mode == AvatarFrameValues.DOUBLE) {
             // The broad stroke's inward edge follows every animated contour. Cut a band out of
             // it, rather than shrinking the path: scaling makes the gap uneven at sharp peaks.

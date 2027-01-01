@@ -2686,7 +2686,19 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
     }
 
+    private int bottomPreviewStatusInset = -1;
+
+    public void setBottomPreviewStatusInset(int inset) {
+        if (bottomPreviewStatusInset == inset) return;
+        bottomPreviewStatusInset = inset;
+        if (actionMode != null) {
+            actionMode.setPadding(0, occupyStatusBar ? getStatusBarInset() : 0, 0, 0);
+        }
+        requestLayout();
+    }
+
     protected int getStatusBarInset() {
+        if (bottomPreviewStatusInset >= 0) return bottomPreviewStatusInset;
         return statusBarInsetOverride >= 0 ? statusBarInsetOverride : AndroidUtilities.statusBarHeight;
     }
 

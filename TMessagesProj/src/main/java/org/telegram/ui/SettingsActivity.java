@@ -51,6 +51,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -271,6 +272,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private TextView versionView;
     /** Главный экран в стиле Material 3 Expressive; null, пока переключатель в настройках materialless выключен. */
     private app.exteraless.settingslist.ExpressiveSettings expressive;
+    private boolean settingsCardTouchActive, settingsCardUserScroll;
+    private ItemOptions settingsAccountsMenu;
     public boolean hasMainTabs;
 
     private View navigationBar;
@@ -504,6 +507,58 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 super.dispatchDraw(canvas);
             }
 
+            private VelocityTracker collapseTracker;
+            private int collapsePointer = -1;
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                final int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    if (collapseTracker != null) collapseTracker.recycle();
+                    collapseTracker = expressive != null ? VelocityTracker.obtain() : null;
+                    collapsePointer = event.getPointerId(0);
+                    settingsCardTouchActive = collapseTracker != null;
+                    settingsCardUserScroll = false;
+                }
+                float velocity = 0f;
+                final boolean finished = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
+                if (collapseTracker != null) {
+                    collapseTracker.addMovement(event);
+                    if (action == MotionEvent.ACTION_POINTER_UP
+                            && event.getPointerId(event.getActionIndex()) == collapsePointer) {
+                        int index = event.getActionIndex() == 0 ? 1 : 0;
+                        collapsePointer = event.getPointerId(index);
+                    }
+                    if (finished && action == MotionEvent.ACTION_UP) {
+                        collapseTracker.computeCurrentVelocity(1000);
+                        velocity = collapseTracker.getYVelocity(collapsePointer);
+                    }
+                }
+                // RecyclerView may report IDLE synchronously during ACTION_UP:
+                // settle only once we have its actual release velocity.
+                boolean result = super.dispatchTouchEvent(event);
+                if (finished) {
+                    if (collapseTracker != null) {
+                        collapseTracker.recycle();
+                        collapseTracker = null;
+                    }
+                    collapsePointer = -1;
+                    settingsCardTouchActive = false;
+                    if (settingsCardUserScroll) settleExpressiveCard(velocity);
+                }
+                return result;
+            }
+
+            @Override
+            protected void onDetachedFromWindow() {
+                if (collapseTracker != null) {
+                    collapseTracker.recycle();
+                    collapseTracker = null;
+                }
+                settingsCardTouchActive = settingsCardUserScroll = false;
+                super.onDetachedFromWindow();
+            }
+
             @Override
             protected int getSettingsRowSurface(View child, int surface) {
                 return child instanceof SettingCell cell ? cell.tintSurface(surface) : surface;
@@ -529,8 +584,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING && settingsCardTouchActive) {
+                    settingsCardUserScroll = true;
+                }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) {
-                    snapAvatarHide();
+                    if (expressive == null) snapAvatarHide();
+                    else if (!settingsCardTouchActive && settingsCardUserScroll) settleExpressiveCard(0f);
                 }
             }
         });
@@ -1106,6 +1165,41 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         expressive.setCollapseOffset(listView.getPaddingTop() + expressive.getTopSpaceHeight() - getListItemTop(card));
     }
 
+    /** Same three stable positions as ProfileActivity, only for a user scroll.
+     * Adapter updates, search and menu opening never reposition the account card. */
+    private void settleExpressiveCard(float velocityY) {
+        settingsCardUserScroll = false;
+        if (expressive == null || listView == null || searchItem == null
+                || !app.exteraless.features.BuiltInFeatures.settingsCardCollapse()
+                || searchItem.isSearchFieldVisible2() || expressive.isAvatarDragging()
+                || otherItem != null && otherItem.isSubMenuShowing()
+                || visibleDialog != null && visibleDialog.isShowing()
+                || settingsAccountsMenu != null && settingsAccountsMenu.isShown()) return;
+        final boolean fling = listView.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING;
+        if (!expressive.profileBlock.isAttachedToWindow()
+                || listView.findContainingItemView(expressive.profileBlock) == null) {
+            settingsCardUserScroll = fling;
+            return;
+        }
+        final float full = expressive.getCollapseHeight();
+        if (full <= 0f) return;
+        final float offset = Math.max(0f, Math.min(full,
+                listView.getPaddingTop() + expressive.getTopSpaceHeight() - getListItemTop(expressive.profileBlock)));
+        final float visible = full - offset;
+        if (visible <= 0f || offset <= 0f) {
+            settingsCardUserScroll = fling;
+            return;
+        }
+        final float target = app.exteraless.settingslist.ProfileHeaderCollapse.target(
+                visible, full, expressive.getCollapsedActionsHeight(), velocityY);
+        final int delta = Math.round(visible - target);
+        if (Math.abs(delta) > 1) {
+            listView.smoothScrollBy(0, delta, CubicBezierInterpolator.EASE_OUT_QUINT);
+        } else {
+            settingsCardUserScroll = fling;
+        }
+    }
+
     private float avatarHideCenterY, avatarHideScale, avatarHideShown = -1;
     /** The center of the avatar in the list, at the top of the list and in the cutout, from the last update. */
     private float avatarListY, avatarShownY, avatarHiddenY;
@@ -1626,6 +1720,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void showAccountsMenu(View anchor) {
         final ItemOptions options = ItemOptions.makeOptions(this, anchor);
+        settingsAccountsMenu = options;
+        options.setOnDismiss(() -> { if (settingsAccountsMenu == options) settingsAccountsMenu = null; });
         for (int i = 0; i < accountNumbers.size(); i++) {
             final int account = accountNumbers.get(i);
             final TLRPC.User accountUser = UserConfig.getInstance(account).getCurrentUser();

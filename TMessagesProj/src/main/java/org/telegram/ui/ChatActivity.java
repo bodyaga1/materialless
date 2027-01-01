@@ -1750,10 +1750,22 @@ public class ChatActivity extends BaseFragment implements
         checkUi_inputIslandHeight();
     }
 
+    public void setBottomPreviewStatusInset(int inset) {
+        if (actionBar != null) {
+            actionBar.setOccupyStatusBar(inset >= 0 || !isInPreviewMode());
+            actionBar.setBottomPreviewStatusInset(inset);
+        }
+        if (avatarContainer != null) {
+            avatarContainer.setOccupyStatusBar(inset >= 0 || !isInPreviewMode());
+            avatarContainer.setBottomPreviewStatusInset(inset);
+        }
+    }
+
     public void finishBottomPreviewChromeExpansion() {
         if (!bottomPreviewChromeExpanding) return;
         bottomPreviewChromeExpanding = false;
         bottomPreviewChromeProgress = 1f;
+        setBottomPreviewStatusInset(-1);
         if (actionBar != null) {
             actionBar.setBottomPreviewChromeProgress(-1f);
             actionBar.setImportantForAccessibility(bottomPreviewHeaderAccessibility);
@@ -5225,7 +5237,7 @@ public class ChatActivity extends BaseFragment implements
 
         topPanelLayout = new ChatActivityTopPanelLayout(context);
         topPanelLayout.setLocalAppearanceProvider(themeDelegate);
-        topPanelLayout.setMaterialChatSpacing(app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
+        topPanelLayout.setMaterialChatSpacing(pinnedPlateStyle());
         topPanelLayout.setOnAnimatedHeightChangedListener(() -> {
             invalidateChatListViewTopPadding();
             invalidateMessagesVisiblePart();
@@ -5382,6 +5394,8 @@ public class ChatActivity extends BaseFragment implements
             // header toggle, but uses the same opaque themed button surfaces.
             actionBar.setSeparateGlassButtons(true);
         }
+        // The centered/Saved layout may independently enable opaque header buttons.
+        topPanelLayout.setMaterialChatSpacing(pinnedPlateStyle());
         actionBar.setGroupChatHeaderActions(useSavedHeaderActions());
         menu.setCenteredTitle(!useMaterialWelcomeHeader() && isTitleCentered() && chatMode != MODE_QUICK_REPLIES);
 
@@ -10571,10 +10585,20 @@ public class ChatActivity extends BaseFragment implements
         }
 
         checkUi_topPanelLayoutWidth();
-        topPanelLayout.setBlurredBackground(glassBackgroundDrawableFactory.create(topPanelLayout)
-            .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
-            .setRadius(dp(18))
-            .setPadding(dp(7)));
+        // A shared native row (including a pin in non-separated mode) must use
+        // the chosen surface material, not the global Liquid Glass capability.
+        final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled();
+        final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
+                : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
+        final var topPanelBackground = topPanelFactory.create(topPanelLayout)
+                .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
+                .setRadius(dp(18))
+                .setPadding(dp(7));
+        if (!nativeTopPanel) {
+            topPanelBackground.setLiquidGlassEffectAllowed(
+                    app.exteraless.features.BuiltInFeatures.plateStyle() == app.exteraless.appearance.PlateStyle.LIQUID);
+        }
+        topPanelLayout.setBlurredBackground(topPanelBackground);
 
         if (chatMode == MODE_SEARCH && !isFeedSearch()) {
             animatorSearchResultAsListVisibility.setValue(true, false);
@@ -10688,7 +10712,13 @@ public class ChatActivity extends BaseFragment implements
             contentView.requestLayout();
         }
 
-        windowInsetsStateHolder.setInsets(insets);
+        // The reveal already animates the window insets. A second inset
+        // animation would lag the live card, jump at commit, then settle.
+        if (bottomPreviewChromeExpanding) {
+            windowInsetsStateHolder.setInsetsWithoutAnimation(insets);
+        } else {
+            windowInsetsStateHolder.setInsets(insets);
+        }
         
         if (messagesSearchListContainer != null) {
             messagesSearchListContainer.setPadding(insetsLeft, 0, insetsRight, 0);
@@ -14097,7 +14127,10 @@ public class ChatActivity extends BaseFragment implements
     private int pinnedButtonWidthPx;
 
     private boolean pinnedPlateStyle() {
-        return app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() && actionBar != null;
+        // Use the effective header, not only the global M3/stack option. The
+        // centered chat and Saved Messages can use the same opaque pills independently.
+        return actionBar != null && (actionBar.hasSeparateGlassButtons()
+                || app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
     }
 
     /** Сдвиг содержимого панели вправо: линия закрепа встаёт внутрь подложки, а не на её скруглённый край. */
@@ -14230,8 +14263,7 @@ public class ChatActivity extends BaseFragment implements
 
     /** Keep the pinned action inside the right edge of the shared pill. */
     private void alignPinnedButtonsWithActionBarMenu() {
-        if (!app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()
-                || actionBar == null || pinnedMessageView == null) {
+        if (!pinnedPlateStyle() || pinnedMessageView == null) {
             return;
         }
         if (actionBar.getWidth() <= 0) return;
@@ -14631,7 +14663,7 @@ public class ChatActivity extends BaseFragment implements
 
         pinnedListButton = new ImageView(getContext());
         pinnedListButton.setImageResource(R.drawable.msg_pinnedlist);
-        ThemeBind.colorFilter(pinnedListButton, (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
+        ThemeBind.colorFilter(pinnedListButton, (pinnedPlateStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
         pinnedListButton.setScaleType(ImageView.ScaleType.CENTER);
         pinnedListButton.setContentDescription(LocaleController.getString(R.string.AccPinnedMessagesList));
         pinnedListButton.setVisibility(View.INVISIBLE);
@@ -14639,7 +14671,7 @@ public class ChatActivity extends BaseFragment implements
         pinnedListButton.setScaleX(0.4f);
         pinnedListButton.setScaleY(0.4f);
         ThemeBind.selectorBackground(pinnedListButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
-        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        if (pinnedPlateStyle()) {
             pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
         } else {
             pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
@@ -14647,9 +14679,9 @@ public class ChatActivity extends BaseFragment implements
         pinnedListButton.setOnClickListener(v -> openPinnedMessagesList(false));
 
         closePinned = new ImageView(getContext());
-        final boolean solidPinnedPanel = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        final boolean solidPinnedPanel = pinnedPlateStyle();
         closePinned.setImageResource(solidPinnedPanel ? R.drawable.msg_close : R.drawable.miniplayer_close);
-        ThemeBind.colorFilter(closePinned, (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
+        ThemeBind.colorFilter(closePinned, (pinnedPlateStyle() ? Theme.key_chat_messagePanelIcons : Theme.key_chat_topPanelClose), getResourceProvider(), PorterDuff.Mode.MULTIPLY);
         closePinned.setScaleType(solidPinnedPanel ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER);
         if (solidPinnedPanel) closePinned.setPadding(dp(13), dp(13), dp(13), dp(13));
         closePinned.setVisibility(View.GONE);
@@ -14660,14 +14692,14 @@ public class ChatActivity extends BaseFragment implements
         pinnedProgress.setSize(AndroidUtilities.dp(16));
         pinnedProgress.setStrokeWidth(2f);
         pinnedProgress.setProgressColor(getThemedColor(Theme.key_chat_topPanelLine));
-        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        if (pinnedPlateStyle()) {
             pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
         } else {
             pinnedMessageView.addView(pinnedProgress, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
         }
 
         ThemeBind.selectorBackground(closePinned, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff, 1, AndroidUtilities.dp(14)), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
-        if (app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle()) {
+        if (pinnedPlateStyle()) {
             pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(46, 46, Gravity.RIGHT | Gravity.TOP, 0, 1, 7, 0));
         } else {
             pinnedMessageView.addView(closePinned, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 2, 0));
@@ -55367,7 +55399,7 @@ public class ChatActivity extends BaseFragment implements
                 * (1f - animatorSearchResultAsListVisibility.getFloatValue())
                 * (1f - getHashtagTabsShownT());
 
-            final boolean separate = app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+            final boolean separate = pinnedPlateStyle();
             final int edge = separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
             topPanelLayout.setMaterialChatSpacing(separate);
             topPanelLayout.setPadding(edge + (int) sideMenu, dp(7), edge, dp(7));

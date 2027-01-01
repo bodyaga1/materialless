@@ -98,7 +98,8 @@ def test_only_header_popups_opt_in_and_reversal_cleans_up():
     assert 'ValueAnimator.ofFloat(0f, LiquidMenuGeometry.OPEN_MS)' in open_anim and 'group.setScaleX(1f)' in open_anim and 'group.setScaleY(1f)' in open_anim
     assert 'if (!cancelled)' in open_anim and 'content.liquidMorph = null' in open_anim
     assert 'addOnPreDrawListener' in open_anim and 'if (windowAnimatorSet == reveal && isShowing()) reveal.start();' in open_anim
-    assert 'MaterialMotion.duration(LiquidMenuGeometry.OPEN_MS)' in open_anim
+    assert 'reveal.setDuration(LiquidMenuGeometry.OPEN_MS)' in open_anim
+    assert 'MaterialMotion.duration(LiquidMenuGeometry.OPEN_MS)' not in open_anim
     # Mask actual Android View background as well as dispatch content.
     draw = java_block(popup, 'public void draw(Canvas canvas)')
     assert 'morph.draw(this, canvas)' in draw and 'canvas.clipPath(morph.outline)' in draw
@@ -124,7 +125,9 @@ def test_other_header_overlay_uses_same_shape_without_squashing_rows():
     draw = java_block(overlay, 'private void drawLiquidHeader(')
     assert 'ActionBarPopupWindow.traceLiquidOutline(' in draw
     assert 'liquidMotion.contentAlpha()' in draw and 'super.dispatchDraw(canvas)' in draw
-    assert '1f - reveal' in draw and 'menuBackingAlpha(1f)' in draw
+    assert 'liquidMotion.anchorAlpha()' in draw and 'menuBackingAlpha(1f)' in draw
+    assert 'liquidMotion.surfaceAlpha()' in draw and 'glass.setRadius(liquidBounds[4])' in draw
+    assert 'ColorUtils.blendARGB(color, destination, reveal)' not in draw
     assert 'canvas.scale(scale, scale,' in draw
     assert 'drawLiquidHeader(canvas)' in java_block(overlay, 'protected void dispatchDraw(')
     assert '!MaterialMotion.enabled()' in java_block(overlay, 'private void startAnimation()')
@@ -156,7 +159,7 @@ def test_invisible_rows_do_not_accept_touches_or_drag_selection():
     assert 'LiquidMenuGeometry.contains(morph.outlineValues' in java_block(popup, 'boolean acceptsGestureAt(')
     assert 'LiquidMenuGeometry.contains(liquidBounds' in java_block(overlay, 'boolean acceptsGestureAt(')
     assert 'suppressMorphTouch || super.dispatchTouchEvent(event)' in java_block(popup, 'public boolean dispatchTouchEvent(android.view.MotionEvent event)')
-    assert 'liquidMotion.contentAlpha() < .15f' in java_block(overlay, 'public boolean dispatchTouchEvent(MotionEvent ev)')
+    assert '!liquidMotion.acceptsRows()' in java_block(overlay, 'public boolean dispatchTouchEvent(MotionEvent ev)')
     selection = java_block(entry, 'private void selectMenuViewUnder(')
     assert 'overlay.acceptsGestureAt(screenX, screenY) : popupLayout.acceptsGestureAt(screenX, screenY)' in selection
     assert 'menuDragSelection.update(visible && !processedPopupClick ? popupLayout : null' in selection
@@ -189,14 +192,21 @@ public class ExteraMotionCheck {
         m.beginOpen();
         m.sample(15f);
         check(m.width > 0 && m.height == 0);
+        m.sample(35f);
+        check(m.surfaceAlpha()>0 && m.rowProgress(0)==0 && !m.acceptsRows());
+        m.sample(70f);
+        check(m.surfaceAlpha()>.95f && m.rowProgress(0)<.6f && m.rowProgress(2)==0);
+
         m.sample(80f);
         check(m.width > m.height && m.rowProgress(0)>m.rowProgress(1));
         check(m.rowProgress(4)==0);
         m.sample(350f);
-        check(m.rowProgress(0)==1 && m.rowProgress(2)<1);
+        check(m.rowProgress(0)>.99f && m.rowProgress(4)<1);
         m.sample(700f);
         check(m.width==1 && m.height==1 && m.contentAlpha()==1);
         m.beginClose();
+        m.sample(120f);
+        check(m.surfaceAlpha()>m.contentAlpha());
         m.sample(170f);
         check(m.width==0 && m.height>0);
         m.sample(200f);
@@ -209,15 +219,25 @@ public class ExteraMotionCheck {
         check(near(m.width,w) && near(m.height,h) && m.contentAlpha()<=a);
         m.sample(60);
         check(m.width<w && m.height<h);
-        m.sample(200);
+        float rw=m.width, rh=m.height, ra=m.contentAlpha(), rs=m.surfaceAlpha();
+        m.reopen(); m.sample(0);
+        check(near(m.width,rw)&&near(m.height,rh)&&near(m.contentAlpha(),ra)&&near(m.surfaceAlpha(),rs));
+        m.sample(700);
+        check(m.width==1 && m.height==1 && m.surfaceAlpha()==1);
+        m.beginClose(); m.sample(200);
         check(m.width==0 && m.height==0);
         m.beginOpen();
         var out=new float[8];
         for(int t=0;t<=700;t++) {
             m.sample(t);
             LiquidMenuGeometry.outline(m, 354, 10, 400, 56, 160, 10, 400, 430, 23, out);
-            check(out[0] < out[2] && out[1] < out[3]);
+            check(out[0] <= out[2] && out[1] <= out[3]);
             check(out[2]==400 && out[1]==10);
+            if(t==0)check(out[0]==400&&out[3]==10);
+            var rtl=new float[8];
+            LiquidMenuGeometry.outline(m,100,10,146,56,100,10,340,430,23,rtl);
+            check(near(out[0]+rtl[2],500)&&near(out[2]+rtl[0],500));
+            check(near(out[1],rtl[1])&&near(out[3],rtl[3]));
             for (int i=4;i<8;i++) check(out[i]>=0 && out[i]<=Math.min(out[2]-out[0], out[3]-out[1])/2);
         }
     }
@@ -229,3 +249,14 @@ public class ExteraMotionCheck {
     assert "child.setTranslationY(dp(shownFromBottom ? 12 : -12)" in popup
     assert "content.updateHeaderCascade(liquidMotion)" in popup
     assert "liquidMotion.beginClose()" in popup
+
+def test_imported_motion_uses_raw_timing_and_single_surface():
+    popup = POPUP.read_text()
+    overlay = (JAVA / 'org/telegram/ui/ActionBar/SimpleActionBarMenuOverlay.java').read_text()
+    assert "reveal.setDuration(LiquidMenuGeometry.OPEN_MS)" in popup
+    assert "windowAnimatorSet.setDuration(LiquidMenuGeometry.CLOSE_MS)" in popup
+    assert "liquidAnimationSeconds = (opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS)" in overlay
+    assert "float alpha = morph.motion.surfaceAlpha()" in popup
+    assert "motion.anchorAlpha()" in popup and "liquidMotion.anchorAlpha()" in overlay
+    assert "ColorUtils.blendARGB(anchorColor, surface" not in popup
+    assert "liquidMotion.reopen()" in overlay

@@ -122,8 +122,8 @@ class BottomPreviewDragTest {
         self.assertIn("MaterialMotion.duration(560)", expand)
         self.assertIn("MaterialMotion.easing(CubicBezierInterpolator.EASE_BOTH)", expand)
         self.assertIn("live.isLaidOut() ? live.getTop() : lp.topMargin", expand)
-        self.assertIn("Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()))", expand)
-        self.assertIn("owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop", expand)
+        self.assertIn("animateInsets ? 0 : Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()))", expand)
+        self.assertIn("owner.getHeight() - owner.getPaddingTop() - finalBottomPadding - targetTop", expand)
         self.assertIn("bottomPreviewExpandProgress = 0f;", expand)
         self.assertIn(".30f * (1f - bottomPreviewExpandProgress)", LAYOUT)
         self.assertIn("menu.setAlpha(1f - f)", expand)
@@ -132,6 +132,69 @@ class BottomPreviewDragTest {
         self.assertGreater(expand.index("fragment.setInPreviewMode(false)"), expand.index("public void onAnimationEnd("))
         self.assertIn("bottomPreviewExpandAnimator.end()", java_block(LAYOUT, "private void endPreviewExpandAnimation()"))
         self.assertIn("bottomPreview && routeMotionEnabled", java_block(LAYOUT, "public void expandPreviewFragment()"))
+
+    @unittest.skipUnless(shutil.which("java"), "JDK required")
+    def test_bottom_preview_insets_and_message_baseline_share_the_reveal_clock(self):
+        method = java_block(LAYOUT, "private static int interpolatePreviewInset(")
+        harness = """
+class PreviewInsetProbe {
+    // METHOD
+    static float lerp(float a, float b, float t) { return a + (b-a)*t; }
+    public static void main(String[] args) {
+        for (int height : new int[]{700, 1200, 2354}) {
+            for (int nav : new int[]{0, 24, 48, 96}) {
+                for (int status : new int[]{0, 24, 54}) {
+                    for (int tabs : new int[]{0, 64}) {
+                        int finalPad = tabs == 0 ? 0 : nav + tabs;
+                        int oldPad = Math.max(nav, finalPad);
+                        int top = status + 90, previewHeight = height / 3;
+                        int targetHeight = height - finalPad;
+                        int previousBaseline = -1;
+                        for (int i=0; i<=100; i++) {
+                            float f = i / 100f;
+                            int pad = interpolatePreviewInset(oldPad, finalPad, f);
+                            int inset = Math.max(0, nav - pad);
+                            int bottom = Math.round(lerp(top, 0, f))
+                                         + Math.round(lerp(previewHeight, targetHeight, f));
+                            int headerTop = Math.round(lerp(top,0,f)) + Math.round(lerp(0,status,f));
+                            assert Math.abs(headerTop - Math.round(lerp(top,status,f))) <= 1;
+                            int baseline = bottom - inset - Math.round(56*f);
+                            if (previousBaseline >= 0) {
+                                assert baseline >= previousBaseline;
+                                assert baseline - previousBaseline <= height / 100 + 3;
+                            }
+                            previousBaseline = baseline;
+                            if (i==100) {
+                                // Full-screen semantic commit removes the outer status
+                                // margin, transfers that space inside the chat, and
+                                // must keep the same composer/message baseline.
+                                int fullBaseline = height-finalPad-Math.max(0,nav-finalPad)-56;
+                                assert baseline == fullBaseline;
+                                assert pad == finalPad;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "PreviewInsetProbe.java"
+            path.write_text(harness.replace("// METHOD", method))
+            subprocess.run(["java", "-ea", str(path)], check=True)
+        expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
+        self.assertIn("owner.setBottomPreviewInsetsProgress(0f)", expand)
+        self.assertIn("owner.setBottomPreviewInsetsProgress(f)", expand)
+        self.assertIn("owner.setShouldHandleBottomInsets(EdgeToEdgeSupportMode.NONE)", expand)
+        self.assertEqual(expand.count("owner.setBottomPreviewInsetsProgress(-1f)"), 2)
+        dispatch = java_block(LAYOUT, "private void dispatchApplyWindowInsetsInternal(")
+        self.assertIn("insets.inset(animatedConsumedLeft, 0, animatedConsumedRight, animatedPadding)", dispatch)
+        apply = java_block(CHAT, "private WindowInsetsCompat onApplyWindowInsets(")
+        self.assertIn("if (bottomPreviewChromeExpanding)", apply)
+        self.assertIn("windowInsetsStateHolder.setInsetsWithoutAnimation(insets)", apply)
+        self.assertIn("windowInsetsStateHolder.setInsets(insets)", apply)
 
     def test_real_chrome_progress_is_read_only_until_semantic_commit(self):
         expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
@@ -170,7 +233,7 @@ class BottomPreviewDragTest {
         methods = "\n".join(java_block(CHAT, signature) for signature in (
             "public void beginBottomPreviewChromeExpansion()", "public void setBottomPreviewChromeProgress(",
             "public void finishBottomPreviewChromeExpansion()", "public void cancelBottomPreviewChromeExpansion()",
-            "private int bottomPreviewAvatarRightMargin(",
+            "private int bottomPreviewAvatarRightMargin(", "public void setBottomPreviewStatusInset(",
         ))
         harness = """
 class PreviewChromeProbe {
@@ -185,10 +248,11 @@ class PreviewChromeProbe {
         void setVisibility(int v){visibility=v;} void requestLayout(){layouts++;}
     }
     static class ViewGroup {static class MarginLayoutParams{int leftMargin=0,rightMargin=9;}}
-    static class Avatar extends View {ViewGroup.MarginLayoutParams lp=new ViewGroup.MarginLayoutParams();Object getLayoutParams(){return lp;}}
+    static class Avatar extends View {ViewGroup.MarginLayoutParams lp=new ViewGroup.MarginLayoutParams();Object getLayoutParams(){return lp;} int status=-1; boolean occupy; void setOccupyStatusBar(boolean q){occupy=q;} void setBottomPreviewStatusInset(int inset){status=inset;}}
     static class BackDrawable{BackDrawable(boolean arg){}}
     static class ActionBar extends View {
         float reveal=-1;View menu=new View();Object back;
+        int status=-1; boolean occupy; void setOccupyStatusBar(boolean q){occupy=q;} void setBottomPreviewStatusInset(int inset){status=inset;}
         void setBottomPreviewChromeProgress(float f){reveal=f;}
         void setBackButtonDrawable(Object d){back=d;}
         View createMenu(){return menu;}
@@ -216,7 +280,8 @@ class PreviewChromeProbe {
         near(p.chatInputViewsContainer.alpha,0);near(p.chatInputViewsContainer.translationY,32);
         p.beginBottomPreviewChromeExpansion();assert p.prepared==1;
         for(int i=0;i<=100;i++){
-            float f=i/100f;p.setBottomPreviewChromeProgress(f);
+            float f=i/100f;p.setBottomPreviewChromeProgress(f);p.setBottomPreviewStatusInset(Math.round(54*f));
+            assert p.actionBar.status==Math.round(54*f)&&p.avatarContainer.status==Math.round(54*f);
             assert p.preview;near(p.chatInputViewsContainer.alpha,f);
             near(p.chatInputViewsContainer.translationY,32*(1-f));near(p.actionBar.reveal,f);
             near(p.avatarContainer.lp.leftMargin,Math.round(52*f));
@@ -225,9 +290,11 @@ class PreviewChromeProbe {
         p.preview=false;p.finishBottomPreviewChromeExpansion();
         assert !p.bottomPreviewChromeExpanding && p.actionBar.access==2 && p.chatInputViewsContainer.access==2;
         near(p.chatInputViewsContainer.alpha,1);near(p.chatInputViewsContainer.translationY,0);near(p.actionBar.reveal,-1);
-        p=new PreviewChromeProbe();p.beginBottomPreviewChromeExpansion();p.setBottomPreviewChromeProgress(.4f);
+        assert p.actionBar.status==-1&&p.avatarContainer.status==-1&&p.actionBar.occupy&&p.avatarContainer.occupy;
+        p=new PreviewChromeProbe();p.beginBottomPreviewChromeExpansion();p.setBottomPreviewChromeProgress(.4f);p.setBottomPreviewStatusInset(22);
         p.cancelBottomPreviewChromeExpansion();assert p.preview&&!p.bottomPreviewChromeExpanding;
         assert p.actionBar.back==null&&p.actionBar.menu.visibility==8&&p.headerItem.alpha==0;
+        assert p.actionBar.status==-1&&p.avatarContainer.status==-1&&!p.actionBar.occupy&&!p.avatarContainer.occupy;
         assert p.avatarContainer.lp.leftMargin==0&&p.avatarContainer.lp.rightMargin==9;
         assert p.bottomViewsVisibilityController.calls==5&&p.hidden==1&&p.actionBar.access==2;
         p.cancelBottomPreviewChromeExpansion();assert p.hidden==1;

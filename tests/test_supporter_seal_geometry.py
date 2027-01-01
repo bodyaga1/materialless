@@ -495,6 +495,8 @@ public class SnowClockProbe {
     final float[] Z = {SupporterSealGeometry.HALF_DEPTH,.065f,-.065f,-SupporterSealGeometry.HALF_DEPTH};
     final SupporterSealGeometry geometry = new SupporterSealGeometry();
     final SupporterSealGeometry.StarField stars = null;
+    static final class CollectibleModelFrames { void pause() {} }
+    final CollectibleModelFrames collectibleFrames = null; // ordinary tree has no model decoder
     boolean automaticMotion, thumbnailOnly;
     final Paint ambientPaint = new Paint();
     long ambientTime;
@@ -662,6 +664,7 @@ class AmbientWakeProbe {
  static class LiteMode { static final int FLAG_PARTICLES=1;static boolean enabled=true;
      static boolean isEnabled(int f){return enabled;} }
  SupporterBadge.Kind kind=SupporterBadge.Kind.SUPPORTER;
+ Object collectibleFrames;
  boolean visible, thumbnailOnly; int invalidates,idles,resets;long ambientTime;
  boolean ambientVisible(){return visible;}
  void invalidate(){invalidates++;}
@@ -682,6 +685,8 @@ class AmbientWakeProbe {
   p.kind=SupporterBadge.Kind.ORBIT;p.wakeAmbient();check(p.invalidates==3);
   p.thumbnailOnly=true;p.wakeAmbient();check(p.invalidates==3);
   LiteMode.enabled=true;p.wakeAmbient();check(p.invalidates==4);
+  LiteMode.enabled=false;p.kind=SupporterBadge.Kind.SUPPORTER;p.thumbnailOnly=false;
+  p.collectibleFrames=new Object();p.wakeAmbient();check(p.invalidates==5);
  }
 }
 """.replace("WAKE", wake))

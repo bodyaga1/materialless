@@ -47,3 +47,62 @@ def test_full_size_renderer_has_continuous_angles_depth_and_no_readback():
     assert "TextureView.SurfaceTextureListener" in view and "HandlerThread" in view
     assert "eglDestroySurface" in view and "eglDestroyContext" in view
     assert "return false;" in view and "isReady()" in view
+
+
+def test_claude_motion_full_pitch_and_slow_eased_turns(tmp_path):
+    import subprocess
+    from java_source import java_block
+    view = (BADGE / "SupporterSealView.java").read_text()
+    model = (BADGE / "ClaudeOrangeModelView.java").read_text()
+    spin = java_block(view, "private void startIdleTurn()")
+    assert "claudeFrames != null ? 3" in spin
+    assert "SupporterSealGeometry.CLAUDE_SHOWCASE_MS" in spin
+    assert "claudeShowcaseYaw(style, t, direction)" in spin
+    assert "claudeModel != null && claudeModel.isReady() ? SupporterSealGeometry.claudeShowcasePitch(t, tilt) : 0f" in spin
+    assert "claudeModel.isReady() : claudeFrames.readyForSpin()" in java_block(view, "private boolean canAutoRotate()")
+    assert "target.hasFrame" not in java_block(model, "public void onSurfaceTextureUpdated(")
+    assert "clampClaudePitch" not in view
+    touch = java_block(view, "public boolean onTouchEvent(MotionEvent event)")
+    assert "pitch = SupporterSealGeometry.wrap(pitch - (y - lastY) * (claudeFrames != null ? 360f : 280f)" in touch
+    assert "claudeFlingDelta(dpitch)" in touch
+    assert "pitch = SupporterSealGeometry.wrap(fromPitch + (toPitch - fromPitch) * t)" in java_block(view, "private void animateRotation(")
+    probe = tmp_path / "ClaudeMotionProbe.java"
+    probe.write_text('''
+package app.exteraless.badges;
+public class ClaudeMotionProbe {
+    static void check(boolean b) { if (!b) throw new AssertionError(); }
+    public static void main(String[] args) {
+        final float seconds = SupporterSealGeometry.CLAUDE_SHOWCASE_MS / 1000f;
+        for (int style = 0; style < 3; style++) for (int sign : new int[]{-1, 1}) {
+            float last = SupporterSealGeometry.claudeShowcaseYaw(style, 0, sign);
+            check(last == 0f);
+            for (int i = 1; i <= 1000; i++) {
+                float t = i / 1000f;
+                float angle = SupporterSealGeometry.claudeShowcaseYaw(style, t, sign);
+                float speed = Math.abs(angle - last) * 1000f / seconds;
+                check(speed < 125f); // no sharp coins-like spin
+                if (i == 1 || i == 1000) check(speed < 2f);
+                check(Math.abs(SupporterSealGeometry.claudeShowcasePitch(t, 17)) < 10f);
+                last = angle;
+            }
+            check(Math.abs(last % 360f) < .001f);
+        }
+        // Repeated vertical drags pass both poles and the rear; no clamped angle.
+        for (int dir : new int[]{-1, 1}) {
+            float pitch = 0;
+            SupporterSealGeometry g = new SupporterSealGeometry();
+            for (int i=1;i<=24;i++) {
+                pitch = SupporterSealGeometry.wrap(pitch + dir*30f);
+                g.rotate(0,pitch);
+                if (i%12==6) check(g.frontFacing() < -.999f);
+                if (i%12==0) check(g.frontFacing() > .999f);
+                check(Math.abs(SupporterSealGeometry.nearestRest(pitch)-pitch)<=180f);
+            }
+        }
+        check(SupporterSealGeometry.claudeFlingDelta(10000)==54);
+        check(SupporterSealGeometry.claudeFlingDelta(-10000)==-54);
+    }
+}
+''')
+    subprocess.run(["javac", "-d", str(tmp_path), str(BADGE / "SupporterSealGeometry.java"), str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "app.exteraless.badges.ClaudeMotionProbe"], check=True)

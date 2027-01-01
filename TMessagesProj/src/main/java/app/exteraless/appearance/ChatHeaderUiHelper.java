@@ -92,7 +92,7 @@ public final class ChatHeaderUiHelper {
     }
 
     public static float getTopPanelActionBarGapOffset(ChatActivityTopPanelLayout topPanel) {
-        if (!isSeparateButtonsStyle() || topPanel == null) {
+        if (topPanel == null || !topPanel.hasMaterialChatSpacing()) {
             return 0.0f;
         }
         return getTopPanelPillGap() * topPanel.getMetadata().getTotalVisibility();
@@ -112,7 +112,7 @@ public final class ChatHeaderUiHelper {
 
     /** Align the first capsule with the same air gap as the rest, measured from the actual header button. */
     public static float getAlignedTopPanelTranslation(ActionBar actionBar, ChatActivityTopPanelLayout panel, float ordinaryTranslation) {
-        if (!isSeparateButtonsStyle() || actionBar.getVisibility() != ActionBar.VISIBLE
+        if (!panel.hasMaterialChatSpacing() || actionBar.getVisibility() != ActionBar.VISIBLE
                 || actionBar.getMeasuredHeight() == 0 || panel.getTop() == 0) return ordinaryTranslation;
         final float headerButtonBottom = actionBar.getY() + actionBar.getMeasuredHeight() - actionBar.getExtraHeight()
                 - (ActionBar.getCurrentActionBarHeight() - AndroidUtilities.dp(46)) / 2f;

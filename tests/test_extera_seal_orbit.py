@@ -181,7 +181,7 @@ public class MaterialPathProbe {
             p.step(.016,frame*.016,false);
             separated(p);
             for(var s:p.satellites){
-                g.orbitPoint(s.angle,d,point);
+                g.exteraOrbitPoint(s.angle,d,point);
                 int k=(int)s.id-1;
                 if(frame>60){
                     check(Math.hypot(s.x-lastX[k],s.y-lastY[k])<3,"idle jump");
@@ -224,7 +224,88 @@ public class MaterialPathProbe {
         p.setMusic(true,1,1,1);p.setCruise(0);for(int i=0;i<600;i++)p.step(.016,19+i*.016,true);
         near(p.throb(),0,.001);near(held.radius,r,.02);
     }
-    public static void main(String[] args){for(float d:new float[]{1f,2.5f})for(int pos=0;pos<3;pos++)for(int n=1;n<=8;n++)run(n,d,pos);}
+    static void sameSlots(ExteraSealOrbitPhysics p,int count){
+        double phase=p.find(1).angle;
+        for(var item:p.satellites){
+            double delta=item.angle-phase-2*Math.PI*(item.id-1)/count;
+            check(Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))<.0001,"slot was reassigned");
+        }
+    }
+    static void actualProfile(float density,int pos){
+        // ProfileActivity centeredAvatarSize=120dp, centeredHeaderHeight=212dp,
+        // primary action row=92dp; fit ends at expandedBottom+24dp=254dp.
+        SealOrbitGeometry g=new SealOrbitGeometry();
+        float size=pos==1?120:88, x=pos==0?32:pos==1?(392-size)/2:392-32-size;
+        float y=pos==1?32:28, fitBottom=pos==1?254:176;
+        check(g.fit(x*density,y*density,size*density,size*density,12*density,3*density,
+                380*density,fitBottom*density,24*density,2*density,8),"real geometry");
+        g.setPlayfield((pos==1?352:274)*density,pos!=1,12*density,(fitBottom-24)*density,2*density);
+        ExteraSealOrbitPhysics p=new ExteraSealOrbitPhysics();
+        p.centerX=196;p.centerY=g.centerY/density;p.scale=g.radiusX/138/density;
+        p.avatarX=(x+size/2);p.avatarY=y+size/2;p.avatarRadius=size/2;
+        p.minX=g.left/density;p.maxX=g.right/density;p.minY=g.top/density;p.maxY=g.bottom/density;
+        p.setMaterialPath(g,density);p.setCruise(2*Math.PI/12);
+        p.setIds(new long[]{1,2,3,4,5,6,7,8},false);
+        double r=g.halfSize*.89/density;double[] point=new double[3];double now=0;
+        for(int i=0;i<750;i++){
+            now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
+            for(var item:p.satellites){
+                g.exteraOrbitPoint(item.angle,density,point);
+                check(Math.hypot(item.x-point[0],item.y-point[1])<3,"steady lane drift");
+                near(item.radius,r,.005);
+                // No idle seal travels directly across the centered nickname
+                // (title y=166dp, center=196dp). The new lower arc is below it.
+                if(pos==1 && Math.abs(item.x-196)<38) {
+                    check(Math.abs(item.y-166)>item.radius,"nickname covered");
+                }
+            }
+        }
+        // While one seal is held, the seven others retain their phase and its
+        // assigned slot continues revolving. A release/cancel/throw never changes order.
+        var held=p.find(1);
+        p.grab(held,now);
+        p.drag(70,600);
+        p.setMusic(true,1,1,1);
+        for(int i=0;i<80;i++){
+            now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
+        }
+        check(held.y>p.maxY-65,"Gram zone still reachable");
+        double hx=held.x,hy=held.y;
+        for(int i=0;i<25;i++){
+            now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
+        }
+        check(Math.hypot(held.x-hx,held.y-hy)<5,"finger anchor drift");
+        double px=held.x,py=held.y;
+        p.release(70,600,700,-1200,now,false);p.step(0,now,false);
+        near(held.x,px,.08);near(held.y,py,.08);sameSlots(p,8);
+        for(int i=0;i<200;i++){
+            now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);
+        }
+        check(Math.hypot(held.ox,held.oy)<5 && !held.launched,"return settles on its original slot");
+        p.startSpin();p.drag(80,0);p.step(.016,now+=.016,false);sameSlots(p,8);
+        p.release(80,0,1100,0,now,false);
+        for(int i=0;i<60;i++){now+=.016;p.step(.016,now,false);separated(p);sameSlots(p,8);}
+        p.clearMusic();
+        p.setCruise(0);
+        double stillAngle=held.angle;
+        for(int i=0;i<200;i++){now+=.016;p.step(.016,now,true);separated(p);sameSlots(p,8);}
+        near(held.angle,stillAngle,.0001);
+        near(held.radius,r,.02);
+        // Changing bounds (e.g. geometry after scroll/orientation) retains phase
+        // and all chosen radii are recomputed by the existing fit, never by overlap.
+        check(g.fit(x*density,y*density,size*density,size*density,12*density,3*density,
+                400*density,fitBottom*density,24*density,2*density,8),"refit");
+        g.setPlayfield((pos==1?352:274)*density,pos!=1,12*density,(fitBottom-24)*density,2*density);
+        p.setMaterialPath(g,density);p.maxX=g.right/density;
+        for(int i=0;i<200;i++){now+=.016;p.step(.016,now,true);separated(p);sameSlots(p,8);}
+        near(held.angle,stillAngle,.0001);
+    }
+    public static void main(String[] args){
+        for(float d:new float[]{1f,2.5f})for(int pos=0;pos<3;pos++){
+            for(int n=1;n<=8;n++)run(n,d,pos);
+            actualProfile(d,pos);
+        }
+    }
 }
 """
     probe.write_text(source)

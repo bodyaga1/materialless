@@ -66,6 +66,11 @@ final class ClaudeOrangeFrames {
         });
     }
 
+    boolean readyForSpin() {
+        request(0);
+        return sheets[0] != null;
+    }
+
     static int frame(float yaw) {
         return Math.floorMod(Math.round(yaw * FRAMES / 360f), FRAMES);
     }
@@ -91,7 +96,7 @@ final class ClaudeOrangeFrames {
         int frame = frame(yaw), row = pitchIndex(pitch);
         request(0);
         if (row != 0) request(row);
-        if (frame == 0 && row == 0 && front != null) {
+        if (frame == 0 && row == 0 && front != null && sheets[0] == null) {
             canvas.drawBitmap(front, null, target, paint);
             return;
         }

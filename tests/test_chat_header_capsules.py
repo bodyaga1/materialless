@@ -61,7 +61,7 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
         int getVisibility(){return visibility;}int getMeasuredHeight(){return height;}
         float getY(){return y;}int getExtraHeight(){return extra;}static int getCurrentActionBarHeight(){return 56;}}
       static class ChatActivityTopPanelLayout{int top=90,padding=7;
-        int getTop(){return top;}int getPaddingTop(){return padding;}}
+        int getTop(){return top;}int getPaddingTop(){return padding;}boolean hasMaterialChatSpacing(){return separate;}}
       static final String CHAT_HEADER_STACK_BLUR="chat_header_stack_blur",HEADER_PLATE_BLUR="header_plate_blur";
       static HashMap<String,Boolean> values=new HashMap<>();
       static boolean redesignsEnabled(){return redesign;}

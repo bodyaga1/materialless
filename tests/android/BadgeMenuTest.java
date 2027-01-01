@@ -18,6 +18,13 @@ class BadgeMenuTest {
     static class ExpressiveActionSheet {
         final CharSequence title;
         final List<Action> actions = new ArrayList<>();
+        boolean swipe = true, nested = true, close;
+        void setCanDismissWithSwipe(boolean value) { swipe = value; }
+        void setAllowNestedScroll(boolean value) { nested = value; }
+        void addCenteredChoice(CharSequence title, boolean primary, boolean textOnly, Runnable action) {
+            assert title.equals("Close") && !primary && textOnly && action == null;
+            close = true;
+        }
         ExpressiveActionSheet(Object context, Object resourcesProvider, CharSequence title) {
             assert context != null;
             this.title = title;
@@ -54,6 +61,9 @@ class BadgeMenuTest {
         static void show(BadgeMenuTest host, BadgesRepository.Entry entry) { throw new AssertionError("Unexpected seal menu"); }
     }
     static class BaseFragment extends BadgeMenuTest {}
+    static class SupporterSheet {
+        // SUPPORTER_NAME
+    }
     static class BadgePicker {
         static int sealPreview(Object context, SupporterBadge.Kind kind) {return 100 + kind.ordinal();}
         // PICKER_ACTIONS
@@ -81,16 +91,34 @@ class BadgeMenuTest {
                 new BadgesRepository.Badge(0, silver.caption()))));
         final int[] clicked = {-1};
         BadgePicker.showBadgeListActions(this, "12", new CharSequence[]{"Add", "Gold", "Ordinary", "Silver", "Tree", "Revoke seals", "Revoke badges"},
-                true, entry, tree, true, i -> clicked[0] = i);
+                true, entry, tree, i -> clicked[0] = i);
         checkActions(List.of("Add", "Gold", "Ordinary", "Silver", "Tree", "Revoke seals", "Revoke badges"), new int[]{
                 R.drawable.msg_add, 100 + gold.kind.ordinal(), R.drawable.baseline_code_24, 100 + silver.kind.ordinal(),
-                100 + tree.kind.ordinal(), 100 + SupporterBadge.Kind.SUPPORTER.ordinal(), R.drawable.msg_delete});
+                100 + tree.kind.ordinal(), R.drawable.msg_delete, R.drawable.msg_delete});
+        assert !sheet.swipe && !sheet.nested && sheet.close;
+        assert sheet.actions.get(5).destructive() && sheet.actions.get(6).destructive();
+        assert BadgePicker.entryLabel(entry.badges.get(0), 0).equals("Gold supporter seal #0004\n2026-12-31");
+        assert BadgePicker.entryLabel(entry.badges.get(1), 1).equals("Badge 2: ordinary");
         tap(4); assert clicked[0] == 4;
         BadgePicker.showBadgeListActions(this, "12", new CharSequence[]{"Gold", "Ordinary", "Silver", "Revoke badges"},
-                false, entry, null, false, i -> clicked[0] = i);
+                false, entry, null, i -> clicked[0] = i);
         checkActions(List.of("Gold", "Ordinary", "Silver", "Revoke badges"), new int[]{100 + gold.kind.ordinal(),
                 R.drawable.baseline_code_24, 100 + silver.kind.ordinal(), R.drawable.msg_delete});
         tap(2); assert clicked[0] == 2;
+
+        // Neither the admin list nor the profile-admin entry invents a bulk
+        // ordinary-badge action when the recipient owns only seals.
+        var onlySeals = new BadgesRepository.Entry(12, new ArrayList<>(List.of(
+                new BadgesRepository.Badge(0, gold.caption()), new BadgesRepository.Badge(0, silver.caption()))));
+        showEntryMenu(onlySeals);
+        assert !sheet.swipe && !sheet.nested && sheet.close;
+        assert sheet.actions.size() == 3 : sheet.actions;
+        assert sheet.actions.get(1).label().equals("Gold supporter seal #0004\n2026-12-31");
+        assert sheet.actions.get(2).label().equals("Silver supporter seal #0002\n2026-12-31");
+        BaseFragment profile = new BaseFragment();
+        showEntryMenu(profile, onlySeals);
+        assert profile.sheet.actions.size() == 3;
+        assert profile.sheet.actions.get(1).label().equals(sheet.actions.get(1).label());
     }
 
     void run(String scenario) {
@@ -114,8 +142,8 @@ class BadgeMenuTest {
         assert sheet.title.equals("12");
         int badge = R.drawable.baseline_code_24, add = R.drawable.msg_add, delete = R.drawable.msg_delete;
         checkActions(full
-                ? List.of("Badge 1: кофе", "Badge 2: second", "Badge 3: third", "Revoke all badges")
-                : List.of("Add a badge", "Badge 1: кофе", "Badge 2: second", "Revoke all badges"),
+                ? List.of("Badge 1: кофе", "Badge 2: second", "Badge 3: third", "Revoke all ordinary badges")
+                : List.of("Add a badge", "Badge 1: кофе", "Badge 2: second", "Revoke all ordinary badges"),
                 full ? new int[]{badge, badge, badge, delete} : new int[]{add, badge, badge, delete});
         if (scenario.equals("menu-add")) {
             tap(0);
@@ -177,7 +205,7 @@ class BadgeMenuTest {
             Action action = sheet.actions.get(i);
             assert action.label().equals(labels.get(i)) : action.label();
             assert action.icon() == icons[i] : action.icon();
-            assert action.destructive() == (i == labels.size() - 1);
+            assert action.destructive() == (icons[i] == R.drawable.msg_delete);
         }
     }
 }

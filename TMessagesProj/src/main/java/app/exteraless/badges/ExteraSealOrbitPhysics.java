@@ -57,6 +57,8 @@ public final class ExteraSealOrbitPhysics {
         final Ring ring;
         public final int ringIndex;
         double angle;
+        /** Stable materialless slot offset from the one shared phase clock. */
+        double slotOffset = Double.NaN;
         /** Along the ring, rad/s. */
         double speed;
         /** Away from the ring, and its velocity. */
@@ -136,6 +138,8 @@ public final class ExteraSealOrbitPhysics {
     private SealOrbitGeometry materialPath;
     private float pathDensity = 1f;
     private double musicOn, musicBeat, musicBass, musicEnergy;
+    private double materialPhase = -Math.PI / 3, materialSpeed = cruise;
+    private double holdAnchorX, holdAnchorY;
 
     void setMaterialPath(SealOrbitGeometry path, float density) {
         materialPath = path;
@@ -184,6 +188,7 @@ public final class ExteraSealOrbitPhysics {
             return;
         }
         this.cruise = cruise;
+        materialSpeed = cruise * direction;
         for (Satellite s : satellites) {
             s.speed = cruise * direction;
         }
@@ -197,7 +202,7 @@ public final class ExteraSealOrbitPhysics {
     /** The ring's point at `angle`: nearest the viewer at π/2, where the ring is below the middle. */
     private void ringPoint(Ring ring, double angle, double[] out) {
         if (materialPath != null) {
-            materialPath.orbitPoint(angle, pathDensity, out);
+            materialPath.exteraOrbitPoint(angle, pathDensity, out);
             return;
         }
         final double r = ring.radius * scale;
@@ -266,14 +271,14 @@ public final class ExteraSealOrbitPhysics {
                 s.leaving = true;
             }
         }
-        double base = materialPath != null ? -Math.PI / 3 : 0.6;
+        double base = materialPath != null ? materialPhase : 0.6;
         Satellite first = null;
         for (Satellite s : satellites) {
             if (!s.leaving && (first == null || s.index == 0)) {
                 first = s;
             }
         }
-        if (first != null) {
+        if (first != null && materialPath == null) {
             base = first.angle;
         }
         for (int index = 0; index < ids.length; ++index) {
@@ -291,6 +296,7 @@ public final class ExteraSealOrbitPhysics {
                 }
             }
             final Satellite s = new Satellite(ids[index], index, angle, cruise * direction);
+            if (materialPath != null) s.slotOffset = 2 * Math.PI * index / Math.max(ids.length, 1);
             if (!appear) {
                 s.presence = 1;
             }
@@ -331,10 +337,17 @@ public final class ExteraSealOrbitPhysics {
     }
 
     private void advance(double dt, double now, boolean reduceMotion) {
-        formation();
+        if (materialPath == null) formation();
         int members = 0;
         for (Satellite s : satellites) {
             if (!s.leaving) members++;
+        }
+        if (materialPath != null && touch != TOUCH_SPIN) {
+            // A held or thrown seal owns its old slot; every slot advances at
+            // the same rate. Only a deliberate spin changes the clock speed.
+            materialSpeed += (cruise * direction - materialSpeed) * (1 - Math.exp(-dt / .9));
+            if (reduceMotion && cruise == 0) materialSpeed = 0;
+            materialPhase = wrap(materialPhase + materialSpeed * dt);
         }
         crowd += (crowdScale(Math.max(members, 1)) - crowd) * (1 - Math.exp(-dt / 0.4));
         final double on = reduceMotion ? 0 : musicOn, beat = on * musicBeat, bass = on * musicBass, energy = on * musicEnergy;
@@ -343,7 +356,15 @@ public final class ExteraSealOrbitPhysics {
         for (int i = 0; i < satellites.size(); ++i) {
             final Satellite s = satellites.get(i);
             s.held = s == holding;
-            if (!s.held) {
+            if (materialPath != null) {
+                double targetOffset = 2 * Math.PI * s.index / Math.max(1, members);
+                if (Double.isNaN(s.slotOffset)) s.slotOffset = wrap(s.angle - materialPhase);
+                // Changing the selected set can redistribute slots; a drag/release
+                // cannot. Ease changes instead of sorting by the moving bubbles.
+                s.slotOffset += wrap(targetOffset - s.slotOffset) * (reduceMotion ? 1 : 1 - Math.exp(-dt / .3));
+                s.angle = materialPhase + s.slotOffset;
+                s.speed = materialSpeed;
+            } else if (!s.held) {
                 if (touch != TOUCH_SPIN) {
                     // back to the common speed, corrected towards its place in the formation; never to a stop
                     final Double l = lag.get(s);
@@ -372,14 +393,24 @@ public final class ExteraSealOrbitPhysics {
                 final double margin = s.restRadius * 0.45;
                 final double length = Math.hypot(translationX, translationY);
                 final double k = length > 0.01 ? (length - 55 * Math.tanh(length / 110)) / length : 0;
-                final double px = soften(homeX + translationX * k - 34 * lift, minX + margin, maxX - margin);
-                final double py = soften(homeY + translationY * k - 46 * lift, minY + margin, maxY - margin);
+                final double anchorX = materialPath != null ? holdAnchorX : homeX;
+                final double anchorY = materialPath != null ? holdAnchorY : homeY;
+                final double px = soften(anchorX + translationX * k - 34 * lift, minX + margin, maxX - margin);
+                final double py = soften(anchorY + translationY * k - 46 * lift, minY + margin, maxY - margin);
                 tx = px - homeX;
                 ty = py - homeY;
                 tz = Math.max(0, 40 - homeZ);
             }
             final double k = s.held ? 260 : 90;
-            final double c = s.held ? (reduceMotion ? damping(260) : 26) : (reduceMotion ? damping(90) : 9);
+            final double c = s.held ? (reduceMotion ? damping(260) : 26)
+                    : (materialPath != null || reduceMotion ? damping(90) : 9);
+            // The held drop follows screen coordinates, not its virtual slot
+            // underneath the finger. Compensate for the slot's own motion.
+            if (materialPath != null && s.held && s.hasLast) {
+                s.ox = s.x - homeX;
+                s.oy = s.y - homeY;
+                s.oz = s.z - homeZ;
+            }
             s.ovx += ((tx - s.ox) * k - s.ovx * c) * dt;
             s.ovy += ((ty - s.oy) * k - s.ovy * c) * dt;
             s.ovz += ((tz - s.oz) * k - s.ovz * c) * dt;
@@ -491,8 +522,10 @@ public final class ExteraSealOrbitPhysics {
             // The liquid stretch must not turn a dragged seal into a body three times
             // wider than its model. Keep the distinctive wobble/pull, but cap the
             // *deformation*, not the base radius or the finger/throw playfield.
+            // In particular a bystander's contact correction must not amplify
+            // that contact by continually enlarging its liquid shell.
             double pull = Math.hypot(s.pullX, s.pullY);
-            double maxPull = s.radius * .22;
+            double maxPull = s.radius * (s.held ? .22 : s.launched ? .14 : .08);
             if (pull > maxPull && pull > 0) {
                 s.pullX *= maxPull / pull;
                 s.pullY *= maxPull / pull;
@@ -500,7 +533,7 @@ public final class ExteraSealOrbitPhysics {
             s.collisionRadius = visualRadius(s);
             containVisualDrop(s);
         }
-        for (int pass = 0; pass < 40; pass++) {
+        for (int pass = 0; pass < 48; pass++) {
             double maximum = 0;
             for (int i = 0; i < satellites.size(); i++) {
                 Satellite a = satellites.get(i);
@@ -725,9 +758,14 @@ public final class ExteraSealOrbitPhysics {
         final double length = Math.max(Math.hypot(rate[0], rate[1]), 1);
         final double tx = rate[0] / length, ty = rate[1] / length;
         final double along = fx * tx + fy * ty;
-        s.speed += along / length * 0.5 * dt;
-        s.ovx += (fx - tx * along * 0.5) * dt;
-        s.ovy += (fy - ty * along * 0.5) * dt;
+        if (materialPath != null) {
+            s.ovx += fx * dt;
+            s.ovy += fy * dt;
+        } else {
+            s.speed += along / length * 0.5 * dt;
+            s.ovx += (fx - tx * along * 0.5) * dt;
+            s.ovy += (fy - ty * along * 0.5) * dt;
+        }
     }
 
     /** The drop a touch at (x, y) takes: within reach, the nearest; the avatar covers the ones behind it. */
@@ -748,6 +786,8 @@ public final class ExteraSealOrbitPhysics {
         holding = s;
         holdSince = now;
         s.speed = 0;
+        holdAnchorX = s.x;
+        holdAnchorY = s.y;
         s.launched = false;
         translationX = translationY = lastTranslationX = 0;
     }
@@ -755,6 +795,7 @@ public final class ExteraSealOrbitPhysics {
     public void startSpin() {
         touch = TOUCH_SPIN;
         holding = null;
+        materialSpeed = 0;
         for (Satellite s : satellites) {
             s.speed = 0;
         }
@@ -767,6 +808,7 @@ public final class ExteraSealOrbitPhysics {
         translationY = ty;
         if (touch == TOUCH_SPIN) {
             final double turn = (tx - lastTranslationX) / (REFERENCE * scale);
+            if (materialPath != null) materialPhase = wrap(materialPhase - turn);
             for (Satellite s : satellites) {
                 s.angle -= turn;
             }
@@ -782,17 +824,20 @@ public final class ExteraSealOrbitPhysics {
         holding = null;
         if (was == TOUCH_HOLD && s != null) {
             final boolean tapSized = Math.hypot(tx, ty) < 8;
-            // back to the nearest place on the near half, the offset recomputed from it so the drop does not jump
-            s.angle = nearestFront(s.ring, s.x, s.y);
+            // Native three-ring mode picks a nearby return point. Materialless
+            // keeps the phase it reserved while held; rebase without a jump.
+            if (materialPath == null) s.angle = nearestFront(s.ring, s.x, s.y);
             ringPoint(s.ring, s.angle, point);
             s.ox = s.x - point[0];
             s.oy = s.y - point[1];
             s.oz = s.z - point[2];
-            // the finger's velocity along the ring becomes the drop's speed; the rest a flight back to it
+            // Native mode converts tangential fling velocity to ring speed.
+            // Materialless removes only its shared slot velocity instead.
             tangent(s.ring, s.angle, rate);
             final double along = (vx * rate[0] + vy * rate[1]) / Math.max(rate[0] * rate[0] + rate[1] * rate[1], 1);
-            s.speed = Math.min(Math.max(along, -MAX_SPEED), MAX_SPEED);
-            double restX = vx - rate[0] * along, restY = vy - rate[1] * along;
+            s.speed = materialPath != null ? materialSpeed : Math.min(Math.max(along, -MAX_SPEED), MAX_SPEED);
+            final double homeSpeed = materialPath != null ? materialSpeed : along;
+            double restX = vx - rate[0] * homeSpeed, restY = vy - rate[1] * homeSpeed;
             final double restSpeed = Math.hypot(restX, restY);
             if (restSpeed > 1500) {
                 restX *= 1500 / restSpeed;
@@ -812,6 +857,7 @@ public final class ExteraSealOrbitPhysics {
         }
         if (was == TOUCH_SPIN) {
             final double speed = Math.min(Math.max(-vx / (REFERENCE * scale), -MAX_SPEED), MAX_SPEED);
+            materialSpeed = speed;
             for (Satellite o : satellites) {
                 o.speed = speed;
             }
@@ -822,11 +868,11 @@ public final class ExteraSealOrbitPhysics {
         return EVENT_NONE;
     }
 
-    /** The gesture ended without a release: a held drop goes back to the near half of its ring, a spin keeps its angles. */
+    /** Cancellation returns to the reserved materialless slot (or the native near ring); a spin keeps its angle. */
     public void cancelTouch() {
         if (touch == TOUCH_HOLD && holding != null) {
             final Satellite s = holding;
-            s.angle = nearestFront(s.ring, s.x, s.y);
+            if (materialPath == null) s.angle = nearestFront(s.ring, s.x, s.y);
             ringPoint(s.ring, s.angle, point);
             s.ox = s.x - point[0];
             s.oy = s.y - point[1];

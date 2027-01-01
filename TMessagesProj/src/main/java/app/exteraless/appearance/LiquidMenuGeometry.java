@@ -4,6 +4,8 @@ package app.exteraless.appearance;
 public final class LiquidMenuGeometry {
     private LiquidMenuGeometry() {}
     public static final int OPEN_MS = 700, CLOSE_MS = 200;
+    // The menu surface gets two frames to appear before the rows start.
+    public static final int ROW_LEAD_MS = 35, ROW_STEP_MS = 22, ROW_DURATION_MS = 320;
     public static final int OUTLINE_VALUES = 8;
 
     public static float smooth(float t) {
@@ -59,16 +61,30 @@ public final class LiquidMenuGeometry {
     public static final class Motion {
         public float width = 1f, height = 1f, rowTime = OPEN_MS;
         public boolean opening = true;
-        private float fromWidth, fromHeight, fromRows, fromBackground, fromProgress;
+        private float fromWidth, fromHeight, fromRows, fromProgress, fromSurface, rowStart;
+        private boolean reopening;
 
         public void beginOpen() {
             opening = true;
-            fromWidth = fromHeight = width = height = rowTime = 0f;
+            reopening = false;
+            fromWidth = fromHeight = width = height = rowTime = rowStart = 0f;
+        }
+
+        /** A tap on the same host during its close resumes the current drawn state. */
+        public void reopen() {
+            fromRows = contentAlpha();
+            fromSurface = surfaceAlpha();
+            fromProgress = progress();
+            fromWidth = width;
+            fromHeight = height;
+            rowStart = rowTime;
+            opening = true;
+            reopening = true;
         }
 
         public void beginClose() {
             fromRows = contentAlpha();
-            fromBackground = backgroundAlpha();
+            fromSurface = surfaceAlpha();
             fromProgress = progress();
             opening = false;
             fromWidth = width;
@@ -77,9 +93,9 @@ public final class LiquidMenuGeometry {
 
         public void sample(float timeMs) {
             if (opening) {
-                rowTime = Math.max(0, timeMs);
-                width = timeMs >= OPEN_MS ? 1f : spring(timeMs / 1000f, .78, .30);
-                height = timeMs >= OPEN_MS ? 1f : spring((timeMs - 20f) / 1000f, .80, .34);
+                rowTime = rowStart + Math.max(0, timeMs);
+                width = timeMs >= OPEN_MS ? 1f : lerp(fromWidth, 1f, spring(timeMs / 1000f, .78, .30));
+                height = timeMs >= OPEN_MS ? 1f : lerp(fromHeight, 1f, spring((timeMs - 20f) / 1000f, .80, .34));
             } else {
                 width = fromWidth * (1f - smooth(timeMs / 170f));
                 height = fromHeight * (1f - smooth(timeMs / CLOSE_MS));
@@ -87,12 +103,9 @@ public final class LiquidMenuGeometry {
         }
 
         public float progress() { return clamp((width + height) * .5f); }
-        public float backgroundAlpha() {
-            return opening ? smooth(progress() / .65f) : fromBackground * closeFade(.10f, .85f);
-        }
         public float contentAlpha() {
             final float p = progress();
-            if (opening) return smooth((p - .08f) / .57f);
+            if (opening) return reopening ? reopenAlpha(fromRows) : smooth((p - .08f) / .57f);
             return fromRows * closeFade(.25f, .70f);
         }
         private float closeFade(float threshold, float range) {
@@ -100,11 +113,45 @@ public final class LiquidMenuGeometry {
             return start > .0001f ? clamp(smooth((progress() - threshold) / range) / start)
                     : fromProgress > 0f ? clamp(progress() / fromProgress) : 0f;
         }
-        public float contentScale() { return Math.max(.3f, width); }
-        public float rowProgress(int index) {
-            float u = 1f - clamp((rowTime - 22f * index) / 320f);
-            return 1f - u * u * u * u * u;
+        /** One continuous menu-surface alpha, not two translucent colors composited
+         * across the whole outline. Empty backing reaches opacity before the rows. */
+        public float surfaceAlpha() {
+            if (opening) return reopening ? reopenAlpha(fromSurface) : smooth(progress() / .28f);
+            return fromSurface * closeFade(0f, .22f);
         }
+
+        private float reopenAlpha(float start) {
+            return lerp(start, 1f, smooth((progress() - fromProgress) / Math.max(.001f, 1f - fromProgress)));
+        }
+
+        /** Restore the old button under the growing menu, outside the menu clip. */
+        public float anchorAlpha() { return 1f - surfaceAlpha(); }
+
+        public float contentScale() { return Math.max(.3f, width); }
+
+        public boolean acceptsRows() {
+            return opening && contentScale() >= .98f && contentAlpha() >= .15f
+                    && rowProgress(0) >= .15f;
+        }
+
+        public float rowProgress(int index) {
+            final float u = clamp((rowTime - ROW_LEAD_MS - ROW_STEP_MS * index) / ROW_DURATION_MS);
+            return easeOutQuintBezier(u);
+        }
+    }
+
+    /** Exact cubic control points used by upstream CubicBezierInterpolator.EASE_OUT_QUINT,
+     * not the similar but faster polynomial 1-(1-t)^5. */
+    private static float easeOutQuintBezier(float x) {
+        if (x <= 0f || x >= 1f) return x;
+        float low=0f, high=1f;
+        for (int i=0; i<12; i++) {
+            float t=(low+high)*.5f, inv=1f-t;
+            float bx=3f*inv*inv*t*.23f + 3f*inv*t*t*.32f + t*t*t;
+            if (bx < x) low=t; else high=t;
+        }
+        float inv=1f-(low+high)*.5f;
+        return 1f-inv*inv*inv;
     }
 
     private static float clamp(float p) { return Math.max(0f, Math.min(1f, p)); }
@@ -118,20 +165,24 @@ public final class LiquidMenuGeometry {
         return (float) (1 - Math.exp(-damping * frequency * seconds) * response);
     }
 
-    /** The spring expands a corner, with text uniformly scaled rather than stretched.
-     *  Use the actual overflow bounds as the start so the themed button remains continuous.
+    /** Upstream GlassMenuHelper expands the final menu from its anchored corner,
+     * not by lerping all four edges of the circular button into the menu. The
+     * independent width and height also determine the radius on every frame.
+     * The old header button is restored separately below this shape.
      */
     public static void outline(Motion motion, float sl, float st, float sr, float sb,
                                float el, float et, float er, float eb,
                                float menuRadius, float[] out) {
         float x = Math.max(0f, motion.width), y = Math.max(0f, motion.height);
-        out[0] = lerp(sl, el, x);
-        out[1] = lerp(st, et, y);
-        out[2] = lerp(sr, er, x);
-        out[3] = lerp(sb, eb, y);
-        float startRadius = Math.min(sr - sl, sb - st) * .5f;
-        float limit = Math.max(0, Math.min(out[2] - out[0], out[3] - out[1]) * .5f);
-        float radius = Math.max(0, Math.min(limit, lerp(startRadius, menuRadius, motion.progress())));
+        final boolean left = sl + sr <= el + er;
+        final boolean above = st + sb > et + eb;
+        final float ax = left ? el : er;
+        final float ay = above ? eb : et;
+        out[0] = lerp(ax, el, x);
+        out[1] = lerp(ay, et, y);
+        out[2] = lerp(ax, er, x);
+        out[3] = lerp(ay, eb, y);
+        float radius = Math.max(0f, Math.min(menuRadius, Math.min(out[2] - out[0], out[3] - out[1]) * .5f));
         for (int i = 4; i < OUTLINE_VALUES; i++) out[i] = radius;
     }
 

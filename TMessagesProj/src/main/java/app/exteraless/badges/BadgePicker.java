@@ -46,23 +46,46 @@ public final class BadgePicker extends BottomSheet {
         fragment.showDialog(new BadgePicker(fragment, context, recipient, documentId, text, apply));
     }
 
+    public static CharSequence entryLabel(BadgesRepository.Badge badge, int index) {
+        SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+        if (seal != null) return SupporterSheet.kindName(seal.kind) + " " + seal.label() + "\n" + seal.since;
+        return FloatingDockConfig.tr("Бейдж ", "Badge ") + (index + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text);
+    }
+
     public static void showBadgeListActions(BaseFragment fragment, CharSequence title, CharSequence[] actions,
                                            boolean canAdd, BadgesRepository.Entry entry, SupporterBadge campaign,
-                                           boolean canRevokeSeals, IntConsumer onSelect) {
-        int[] icons = new int[actions.length];
-        SupporterBadge.Kind[] art = new SupporterBadge.Kind[actions.length];
-        java.util.Arrays.fill(icons, R.drawable.baseline_code_24);
-        if (canAdd) icons[0] = R.drawable.msg_add;
-        int index = canAdd ? 1 : 0;
-        for (BadgesRepository.Badge badge : entry.badges) {
-            SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
-            if (seal != null) art[index] = seal.kind;
-            index++;
+                                           IntConsumer onSelect) {
+        Context context = fragment.getParentActivity();
+        if (context == null || fragment.isFinished || fragment.isRemovingFromStack()) return;
+        app.exteraless.settingslist.ExpressiveActionSheet sheet =
+                new app.exteraless.settingslist.ExpressiveActionSheet(context, fragment.getResourceProvider(), title);
+        // This is a long inventory, not a dismiss-on-drag menu. Keep the parent
+        // stationary even when a fast fling reaches the start of the list.
+        sheet.setCanDismissWithSwipe(false);
+        sheet.setAllowNestedScroll(false);
+        int index = 0;
+        if (canAdd) {
+            final int row = index++;
+            sheet.addAction(actions[row], R.drawable.msg_add, false, () -> onSelect.accept(row));
         }
-        if (campaign != null) art[index++] = campaign.kind;
-        if (canRevokeSeals) art[index] = SupporterBadge.Kind.SUPPORTER;
-        icons[icons.length - 1] = R.drawable.msg_delete;
-        showActions(fragment, title, actions, icons, art, onSelect);
+        for (BadgesRepository.Badge badge : entry.badges) {
+            final int row = index++;
+            SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+            if (seal != null) sheet.addPreviewAction(actions[row], sealPreview(context, seal.kind), () -> onSelect.accept(row));
+            else sheet.addAction(actions[row], R.drawable.baseline_code_24, false, () -> onSelect.accept(row));
+        }
+        if (campaign != null) {
+            final int row = index++;
+            sheet.addPreviewAction(actions[row], sealPreview(context, campaign.kind), () -> onSelect.accept(row));
+        }
+        // Only actual collectible rows receive collectible artwork. The bulk
+        // actions form a separate destructive Material group below them.
+        while (index < actions.length) {
+            final int row = index++;
+            sheet.addAction(actions[row], R.drawable.msg_delete, true, () -> onSelect.accept(row));
+        }
+        sheet.addCenteredChoice(FloatingDockConfig.tr("Закрыть", "Close"), false, true, null);
+        fragment.showDialog(sheet);
     }
 
     private static Drawable sealPreview(Context context, SupporterBadge.Kind kind) {

@@ -159,8 +159,9 @@ final class ExteraSealOrbitRenderer {
     }
 
     /**
-     * The shared Materialless path and shell size drive the original liquid-drop springs.
-     * All seals draw in front of the portrait; the full hero stays draggable.
+     * The original liquid-drop springs use stable slots on the Materialless playfield.
+     * The ETG center lane is even-distance and avoids the nickname; seal size and
+     * the full, freely draggable hero stay the same.
      */
     void draw(Canvas canvas, SealOrbitGeometry geometry, List<SupporterBadge> seals,
               float actualX, float actualY, float actualW, float actualH, float cardBottom,

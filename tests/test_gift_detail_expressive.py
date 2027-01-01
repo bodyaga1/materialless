@@ -225,7 +225,7 @@ def test_mixed_height_pager_top_is_continuous_in_both_directions(tmp_path):
     }""")
     subprocess.run(["java", "-ea", str(probe)], check=True)
     align = java_block(GIFT, "private void alignGiftPageTops(")
-    assert 'fromTop = from.unpagedTop(), toTop = to.unpagedTop()' in align
+    assert 'fromTop = from.pagingTop(), toTop = to.pagingTop()' in align
     assert 'pages[0].getTranslationX(), width' in align
     assert 'from.setGiftPagerOffset(sharedTop - fromTop)' in align
     assert 'to.setGiftPagerOffset(sharedTop - toTop)' in align
@@ -274,3 +274,139 @@ def test_material_gift_top_gap_matches_side_gap_without_adding_a_second_margin(t
       }
     }""")
     subprocess.run(["java", "-ea", str(probe)], check=True)
+
+
+def test_gift_pager_translation_clock_and_rebind_are_continuous(tmp_path):
+    """Drive the real translation override without invoking dispatchDraw (GPU property-only frames)."""
+    transform = java_block(GIFT, "protected void setTranslationX(View view, float tx)")
+    methods = "\n".join(java_block(GIFT, signature) for signature in (
+        "private ContainerView giftPageContainer(",
+        "static float giftPagerTop(",
+        "private void alignGiftPageTops(",
+    ))
+    container_methods = "\n".join(java_block(GIFT, signature) for signature in (
+        "public float top()",
+        "private float handoffOffset(",
+        "private float pagingTop()",
+        "private void stopGiftHandoffAnimation()",
+        "private void clearGiftHandoff()",
+        "private void beginGiftHandoff(",
+        "private void finishGiftHandoff()",
+    )).replace("app.exteraless.appearance.MaterialMotion", "MaterialMotion")
+    # java_block resolves the first public top() above, which is the ContainerView method.
+    probe = tmp_path / "GiftPagerClock.java"
+    probe.write_text(r"""
+import java.util.function.Consumer;
+class GiftPagerClock {
+    static final int VISIBLE=0;
+    int width=1080, backgroundPaddingLeft=12;
+    static class View{
+        static final int VISIBLE=0;
+        float tx;int w=1080, visibility=VISIBLE;boolean attached=true;
+        void setTranslationX(float x){tx=x;}float getTranslationX(){return tx;}
+        int getWidth(){return w;}int getMeasuredWidth(){return w;}
+        int getMeasuredHeight(){return 2354;}int getVisibility(){return visibility;}
+        boolean isAttachedToWindow(){return attached;}
+        void setScaleX(float scale){}void setRotationY(float rotate){}void setPivotX(float pivot){}
+        void setCameraDistance(float distance){}void invalidate(){}
+    }
+    static class Utilities{static float clamp(float x,float hi,float lo){return Math.max(lo,Math.min(hi,x));}}
+    static class FrameLayout extends View {
+        View child;FrameLayout(View c){child=c;}
+        int getChildCount(){return child==null?0:1;}View getChildAt(int i){return child;}
+    }
+    static class Animator{}
+    static class AnimatorListenerAdapter {public void onAnimationEnd(Animator a){}}
+    static class CubicBezierInterpolator{static Object EASE_OUT_QUINT=new Object();}
+    static class MaterialMotion{static boolean on=true;static boolean enabled(){return on;}}
+    static class ValueAnimator extends Animator{
+        float start,end,value;Consumer<ValueAnimator> update;AnimatorListenerAdapter listener;
+        static ValueAnimator ofFloat(float start,float end){ValueAnimator a=new ValueAnimator();a.start=start;a.end=end;a.value=start;return a;}
+        void setDuration(int d){}void setInterpolator(Object i){}
+        void addUpdateListener(Consumer<ValueAnimator> c){update=c;}void addListener(AnimatorListenerAdapter l){listener=l;}
+        void removeAllUpdateListeners(){update=null;}void removeAllListeners(){listener=null;}
+        Object getAnimatedValue(){return value;}
+        void start(){tick(0);}void cancel(){if(listener!=null)listener.onAnimationEnd(this);}
+        void tick(float t){value=start+(end-start)*t;if(update!=null)update.accept(this);if(t==1&&listener!=null)listener.onAnimationEnd(this);}
+    }
+    class ContainerView extends View {
+        float natural,giftPagerOffset,giftHandoffTop=Float.NaN,giftHandoffOffset;
+        ValueAnimator giftHandoffAnimator;
+        int giftViewport=2150;boolean usesGiftScroller(){return true;}
+        ContainerView(float top){natural=top;}
+        float unpagedTop(){return natural;}
+        void updateTranslations(){}
+        void setGiftPagerOffset(float off){giftPagerOffset=off;}
+        """+container_methods+r"""
+    }
+    class Sheet {ContainerView container;View actionView=new View();}
+    Sheet left,right;ContainerView container;View actionView;
+    View[] viewPages=new View[2];
+    class Pager { View[] getViewPages(){return viewPages;}int getMeasuredWidth(){return width;} boolean isAttachedToWindow(){return true;} }
+    Pager viewPager=new Pager();
+    boolean useMaterialGiftPaging(){return true;}
+    boolean isDismissed(){return false;}
+    int getMeasuredWidth(){return width;}
+    """+methods+transform+r"""
+    static void near(float a,float b){if(Math.abs(a-b)>.02f)throw new AssertionError(a+" != "+b);}
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args){
+        for(int w:new int[]{320,588,1080})for(int direction:new int[]{-1,1}){
+            GiftPagerClock p=new GiftPagerClock();p.width=w;
+            ContainerView from=p.new ContainerView(361),to=p.new ContainerView(555);
+            FrameLayout a=new FrameLayout(from),b=new FrameLayout(to);
+            a.w=b.w=w;p.viewPages[0]=a;p.viewPages[1]=b;
+            // Do not call dispatchDraw: all motion comes from the transform path.
+            for(int i=0;i<=120;i++){
+                float f=i/120f;
+                p.setTranslationX(a,direction*w*f);
+                p.setTranslationX(b,-direction*w*(1-f));
+                float expected=361+(555-361)*f;
+                near(from.top(),expected);near(to.top(),expected);
+            }
+            // Simulate second finger catching the finishing animation with pages swapped.
+            p.viewPages[0]=b;p.viewPages[1]=a;
+            for(int i=0;i<=120;i++){
+                float f=i/120f;
+                p.setTranslationX(b,-direction*w*f);
+                p.setTranslationX(a,direction*w*(1-f));
+                float expected=555+(361-555)*f;
+                near(from.top(),expected);near(to.top(),expected);
+            }
+            // Primary sheet reuses its previous measured layout until Android measures
+            // the new message row. Keep incoming's actual visual edge the entire time.
+            p.viewPages[0]=a;p.viewPages[1]=null;
+            from.setGiftPagerOffset(0);from.beginGiftHandoff(555);
+            near(from.top(),555);
+            from.natural=549;near(from.top(),555);
+            from.finishGiftHandoff();
+            near(from.top(),555);
+            ValueAnimator animator=from.giftHandoffAnimator;check(animator!=null);
+            for(int i=0;i<=60;i++){float f=i/60f;animator.tick(f);near(from.top(),555-6*f);}
+            near(from.top(),549);check(from.giftHandoffAnimator==null);
+            // Equal measured heights need no second animation/flash at all.
+            from.beginGiftHandoff(549);from.finishGiftHandoff();
+            near(from.top(),549);check(from.giftHandoffAnimator==null);
+            MaterialMotion.on=false;
+            from.beginGiftHandoff(500);from.finishGiftHandoff();near(from.top(),549);
+            MaterialMotion.on=true;
+            // Another gesture can start while the residual layout correction
+            // is running. Both sheets still share the same interpolated edge.
+            from.beginGiftHandoff(555);from.finishGiftHandoff();
+            ValueAnimator retouch=from.giftHandoffAnimator;
+            p.viewPages[1]=b;p.setTranslationX(a,direction*w*.4f);
+            near(from.top(),to.top());retouch.tick(.5f);near(from.top(),to.top());
+            from.attached=false;retouch.tick(.6f);
+            check(from.giftHandoffAnimator==null&&retouch.update==null&&retouch.listener==null);
+        }
+    }
+}
+""".replace("\\n", "\n"))
+    subprocess.run(["java", str(probe)], check=True)
+    finish = java_block(GIFT, "private void finishGiftPaging()")
+    assert finish.index("container.beginGiftHandoff(settledTop)") < finish.index("set(selectedSheet.savedStarGift, giftsList)")
+    assert "finishGiftHandoff()" in java_block(GIFT, "protected void onLayout(boolean changed, int left, int top, int right, int bottom)", after="private class ContainerView")
+    assert "giftHandoffTop" not in java_block(GIFT, "private void resetGiftScroll()")
+    assert "clearGiftHandoff()" in java_block(GIFT, "protected void onDetachedFromWindow()", after="private class ContainerView")
+    assert "container.stopGiftHandoffAnimation()" in java_block(GIFT, "public void dismiss()")
+    assert "!isAttachedToWindow() || isDismissed()" in java_block(GIFT, "private void finishGiftHandoff()")

@@ -525,12 +525,14 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
                 return;
             }
             if (opened) {
-                liquidMotion.beginOpen();
+                if (animating && !liquidMotion.opening) liquidMotion.reopen();
+                else liquidMotion.beginOpen();
                 content.updateHeaderCascade(liquidMotion);
             } else {
                 liquidMotion.beginClose();
             }
-            liquidAnimationSeconds = Math.max(.001f, MaterialMotion.duration(opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS) / 1000f);
+            // animationTime() already follows the Android animator duration scale.
+            liquidAnimationSeconds = (opened ? LiquidMenuGeometry.OPEN_MS : LiquidMenuGeometry.CLOSE_MS) / 1000f;
         }
         lastMenuH = menuH;
         lastStepTime = 0;
@@ -969,24 +971,38 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     }
 
     private void drawLiquidHeader(Canvas canvas) {
-        float reveal = liquidMotion.backgroundAlpha();
+        float reveal = liquidMotion.surfaceAlpha();
+        // This animation draws the old button itself. Don't also draw its glass
+        // in SimpleActionBar underneath, which produces a double-opacity flash.
+        if (glassAlpha != 1f) {
+            glassAlpha = 1f;
+            bar.getMenuHostView().invalidate();
+        }
         dimPaint.setAlpha((int) ((bar.getMenuDimAlpha() >= 0 ? bar.getMenuDimAlpha() : 0x1A) * reveal));
         canvas.drawRect(0, 0, getWidth(), getHeight(), dimPaint);
         ActionBarPopupWindow.traceLiquidOutline(clipPath, liquidBounds, liquidRadii, liquidMotion, startRect, endRect);
-        int color = startFromPill ? bar.getButtonsGlassBackgroundColor() : 0;
-        if (Color.alpha(color) == 0) color = ChatHeaderUiHelper.getHeaderButtonFillColor(bar.getMenuResourcesProvider());
-        float surface = 1f - reveal;
-        int destination = ActionBarPopupWindow.liquidMenuColor(content, bar.getMenuResourcesProvider());
-        fallbackPaint.setColor(ColorUtils.blendARGB(color, destination, reveal));
-        fallbackPaint.setAlpha(Math.round(Color.alpha(fallbackPaint.getColor()) * surface));
-        canvas.drawPath(clipPath, fallbackPaint);
+
+        // The small original button remains under the expanding menu.
+        float anchorAlpha = liquidMotion.anchorAlpha();
+        if (anchorAlpha > .004f) {
+            int color = startFromPill ? bar.getButtonsGlassBackgroundColor() : 0;
+            if (Color.alpha(color) == 0) color = ChatHeaderUiHelper.getHeaderButtonFillColor(bar.getMenuResourcesProvider());
+            fallbackPaint.setColor(color);
+            fallbackPaint.setAlpha(Math.round(Color.alpha(fallbackPaint.getColor()) * anchorAlpha));
+            float corner = Math.min(startRect.width(), startRect.height()) * .5f;
+            canvas.drawRoundRect(startRect, corner, corner, fallbackPaint);
+            View icon = menuAnchorVisual();
+            if (icon != null) {
+                computeViewRect(icon, tmpRect);
+                saveFaded(canvas, tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom, anchorAlpha);
+                canvas.translate(tmpRect.left, tmpRect.top);
+                icon.draw(canvas);
+                canvas.restore();
+            }
+        }
         int saved = canvas.save();
         canvas.clipPath(clipPath);
-
-        // Fade seamlessly into the actual glass/menu rows. Segmented menus have
-        // no continuous final backing; keeping an opaque blob behind them until
-        // the last frame caused a noticeable flash on both open and close.
-        float backing = (1f - surface) * menuBackingAlpha(1f);
+        float backing = reveal * menuBackingAlpha(1f);
         if (glass != null) reserveGlass();
         if (backing > .004f) {
             if (glass != null) {
@@ -994,10 +1010,12 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
                 bar.setMenuGlassFrostedProgress(1f);
                 glass.updateColors();
                 glass.setStrokeWidth(strokeWidth(glassColors, true), strokeWidth(glassColors, false));
-                glass.setRadius(dp(MENU_RADIUS));
+                // The actual backing grows from the corner, not a fully rectangular
+                // glass drawable clipped by an unrelated translucent shape.
+                glass.setRadius(liquidBounds[4]);
                 final int pad = dp(6);
-                glass.setBounds(Math.round(endRect.left) - pad, Math.round(endRect.top) - pad,
-                        Math.round(endRect.right) + pad, Math.round(endRect.bottom) + pad);
+                glass.setBounds(Math.round(liquidBounds[0]) - pad, Math.round(liquidBounds[1]) - pad,
+                        Math.round(liquidBounds[2]) + pad, Math.round(liquidBounds[3]) + pad);
                 glass.setAlpha(Math.round(255 * backing));
                 glass.draw(canvas);
             } else {
@@ -1006,14 +1024,13 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
                 canvas.drawPath(clipPath, fallbackPaint);
             }
         }
-        View icon = menuAnchorVisual();
-        float ia = 1f - reveal;
-        if (icon != null && ia > .004f) {
-            computeViewRect(icon, tmpRect);
-            saveFaded(canvas, tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom, ia);
-            canvas.translate(tmpRect.left, tmpRect.top);
-            icon.draw(canvas);
-            canvas.restore();
+        // Segmented menus keep their actual individual card surfaces. The empty
+        // menu shape remains visible while their staggered content is absent.
+        float segmentedBacking = reveal * segmentedMenuFraction() * (1f - liquidMotion.contentAlpha());
+        if (segmentedBacking > .004f) {
+            fallbackPaint.setColor(ActionBarPopupWindow.liquidMenuColor(content, bar.getMenuResourcesProvider()));
+            fallbackPaint.setAlpha(Math.round(Color.alpha(fallbackPaint.getColor()) * segmentedBacking));
+            canvas.drawPath(clipPath, fallbackPaint);
         }
         float rows = liquidMotion.contentAlpha();
         if (rows > .004f) {
@@ -1108,7 +1125,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
             }
             // A press on the growing surface before there are visible rows
             // is consumed, not delivered to its final-sized invisible child.
-            if (liquidHeader && animating && (liquidMotion.contentAlpha() < .15f || liquidMotion.contentScale() < .98f)) {
+            if (liquidHeader && animating && !liquidMotion.acceptsRows()) {
                 trackingOutside = true;
                 return true;
             }
@@ -1123,7 +1140,7 @@ public class SimpleActionBarMenuOverlay extends FrameLayout {
     boolean acceptsGestureAt(float screenX, float screenY) {
         if (!liquidHeader || !animating) return true;
         getLocationOnScreen(windowLocation);
-        return liquidMotion.opening && liquidMotion.contentAlpha() >= .15f && liquidMotion.contentScale() >= .98f
+        return liquidMotion.acceptsRows()
                 && LiquidMenuGeometry.contains(liquidBounds, screenX - windowLocation[0], screenY - windowLocation[1]);
     }
 

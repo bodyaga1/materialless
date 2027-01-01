@@ -905,6 +905,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         occupyStatusBar = value;
     }
 
+    private int bottomPreviewStatusInset = -1;
+
+    public void setBottomPreviewStatusInset(int inset) {
+        if (bottomPreviewStatusInset == inset) return;
+        bottomPreviewStatusInset = inset;
+        requestLayout();
+    }
+
     public void setFeedAvatar() {
         feedMode = true;
         avatarDrawable.setInfo(UserConfig.getInstance(currentAccount).getClientUserId());
@@ -1081,7 +1089,8 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         final int avatarInsetPx = splitHeader ? 0 : ChatHeaderUiHelper.getAvatarInsetPx();
         final float avatarSizeDiff = avatarSizeInDp - 42f;
         final int actionBarHeight = ActionBar.getCurrentActionBarHeight();
-        final int viewTop = (actionBarHeight - avatarImageView.getMeasuredHeight() - avatarInsetPx * 2) / 2 + (occupyStatusBar ? AndroidUtilities.statusBarHeight : 0);
+        final int statusInset = bottomPreviewStatusInset >= 0 ? bottomPreviewStatusInset : AndroidUtilities.statusBarHeight;
+        final int viewTop = (actionBarHeight - avatarImageView.getMeasuredHeight() - avatarInsetPx * 2) / 2 + (occupyStatusBar ? statusInset : 0);
         final int subtitleTop = viewTop + dp(splitHeader ? 26.66f : material3 ? (glassMode ? 26.66f : 27f) : (glassMode ? 23.66f : 24f));
 
         int avatarLeft = avatarInsetPx + leftPadding;

@@ -14,6 +14,9 @@ public final class ProfileShapeAvatarView extends BackupImageView {
     private int frameThemeAccent;
     private int draftFrame = -1;
     private boolean cropEnabled = true;
+    private boolean measuredProfileFrame;
+    private float profileCollapseProgress;
+    private float maskCollapse = -1f;
     private AvatarPhotoCropValues photoCrop = AvatarPhotoCrop.read();
     private Consumer<ImageReceiver> imageObserver;
     private Runnable detachObserver;
@@ -25,6 +28,22 @@ public final class ProfileShapeAvatarView extends BackupImageView {
         shape = new ProfileAvatarShape.Morph(shapeId, this::postInvalidateOnAnimation);
         setRoundRadius(0);
         frameThemeAccent = themeAccent;
+    }
+
+    /** Only the live Settings header has ProfileActivity's measured-vs-transformed
+     * size difference and collapse. Chooser/Studio previews keep their full shape. */
+    public void useMeasuredProfileFrame() {
+        measuredProfileFrame = true;
+        invalidate();
+    }
+
+    public void setProfileCollapseProgress(float progress) {
+        if (!measuredProfileFrame) return;
+        progress = Float.isFinite(progress) ? Math.max(0f, Math.min(1f, progress)) : 0f;
+        if (profileCollapseProgress != progress) {
+            profileCollapseProgress = progress;
+            invalidate();
+        }
     }
 
     public void setCropEnabled(boolean enabled) {
@@ -93,7 +112,7 @@ public final class ProfileShapeAvatarView extends BackupImageView {
     protected void onDraw(Canvas canvas) {
         // Only BackupImageView's image rendering is transformed; the mask and frame remain still.
         int save = cropEnabled && animatedEmojiDrawable == null && AvatarPhotoCrop.canCrop(getImageReceiver())
-                ? AvatarPhotoCrop.apply(canvas, photoCrop, 0, 0, getWidth(), getHeight(), 1f) : 0;
+                ? AvatarPhotoCrop.apply(canvas, photoCrop, 0, 0, getWidth(), getHeight(), 1f - profileCollapseProgress) : 0;
         try {
             super.onDraw(canvas);
         } finally {
@@ -104,17 +123,24 @@ public final class ProfileShapeAvatarView extends BackupImageView {
     @Override
     public void draw(Canvas canvas) {
         final int shapeRevision = shape.update();
-        if (width != getWidth() || height != getHeight() || revision != shapeRevision) {
+        if (width != getWidth() || height != getHeight() || revision != shapeRevision
+                || maskCollapse != profileCollapseProgress) {
             width = getWidth();
             height = getHeight();
             revision = shapeRevision;
-            shape.write(mask, 0f, 0f, width, height, 0f, 0f);
+            maskCollapse = profileCollapseProgress;
+            shape.write(mask, 0f, 0f, width, height, 0f, maskCollapse);
         }
         int save = canvas.save();
         canvas.clipPath(mask);
         super.draw(canvas);
-        AvatarFrameStyle.draw(canvas, mask, width, height, 1f, frameThemeAccent,
-                draftFrame < 0 ? AvatarFrameStyle.current() : draftFrame);
+        final int frame = draftFrame < 0 ? AvatarFrameStyle.current() : draftFrame;
+        if (measuredProfileFrame) {
+            AvatarFrameStyle.drawMeasuredProfile(canvas, mask, width, height, 1f - profileCollapseProgress,
+                    frameThemeAccent, frame);
+        } else {
+            AvatarFrameStyle.draw(canvas, mask, width, height, 1f, frameThemeAccent, frame);
+        }
         canvas.restoreToCount(save);
     }
 }

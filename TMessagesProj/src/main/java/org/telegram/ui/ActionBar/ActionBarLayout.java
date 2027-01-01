@@ -620,6 +620,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         private EdgeToEdgeSupportMode edgeToEdgeSupportMode;
         private boolean isSupportEdgeToEdge;
         private boolean drawNavigationBar;
+        private float bottomPreviewInsetsProgress = -1f;
+
+        public void setBottomPreviewInsetsProgress(float progress) {
+            bottomPreviewInsetsProgress = progress;
+            applyInsets(this);
+        }
 
         public void setShouldHandleBottomInsets(EdgeToEdgeSupportMode edgeToEdgeSupportMode) {
             if (this.edgeToEdgeSupportMode != edgeToEdgeSupportMode) {
@@ -3851,12 +3857,28 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         // Preview headers have no status-bar inset. Stop their top at the final header
         // position, then give that space to the real chat when it gains its inset.
         final int statusInset = fragment.getActionBar() == null ? AndroidUtilities.statusBarHeight : fragment.getActionBar().getStatusBarInset();
-        final int targetTop = Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()));
-        final int targetHeight = Math.max(height, owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom() - targetTop);
+        final ChatActivity expandingChat = fragment instanceof ChatActivity ? (ChatActivity) fragment : null;
+        final boolean animateInsets = expandingChat != null && !isLayersLayout
+                && lastWindowInsetsCompat != null && fragment.getEdgeToEdgeSupportMode() != EdgeToEdgeSupportMode.NONE;
+        // Transfer the status-bar space into the actual header as the card rises.
+        // Leave no margin / height exchange for the semantic commit frame.
+        final int targetTop = animateInsets ? 0 : Math.min(top, Math.max(0, statusInset - owner.getPaddingTop()));
+        final int tabsHeight = getBottomTabsHeight(false);
+        final int finalBottomPadding = animateInsets
+                ? (tabsHeight > 0 ? systemAndDisplayInsets.bottom + tabsHeight : 0)
+                : owner.getPaddingBottom();
+        final int targetHeight = Math.max(0, owner.getHeight() - owner.getPaddingTop() - finalBottomPadding - targetTop);
         final int dim = previewBackgroundDrawable.getAlpha();
         final float ownerY = owner.getTranslationY();
-        final ChatActivity expandingChat = fragment instanceof ChatActivity ? (ChatActivity) fragment : null;
         if (expandingChat != null) expandingChat.beginBottomPreviewChromeExpansion();
+        if (animateInsets) {
+            // Transfer the navigation-bar space from parent padding into the live
+            // chat's insets in lockstep with the reveal, not in a second animation
+            // after the full-screen layout has already appeared.
+            expandingChat.setBottomPreviewStatusInset(0);
+            owner.setBottomPreviewInsetsProgress(0f);
+            owner.setShouldHandleBottomInsets(fragment.getEdgeToEdgeSupportMode());
+        }
         final ViewOutlineProvider previousOutline = live.getOutlineProvider();
         final boolean previousClipToOutline = live.getClipToOutline();
         final float menuY = menu.getTranslationY(), menuAlpha = menu.getAlpha();
@@ -3874,6 +3896,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             menu.setTranslationY(menuY);
             menu.setAlpha(menuAlpha);
             previewBackgroundDrawable.setAlpha(dim);
+            if (animateInsets) {
+                owner.setShouldHandleBottomInsets(EdgeToEdgeSupportMode.NONE);
+                owner.setBottomPreviewInsetsProgress(-1f);
+            }
             if (expandingChat != null) expandingChat.cancelBottomPreviewChromeExpansion();
             owner.invalidate();
             invalidate();
@@ -3898,6 +3924,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             }
             float f = (float) animator.getAnimatedValue();
             bottomPreviewExpandProgress = f;
+            if (animateInsets) {
+                owner.setBottomPreviewInsetsProgress(f);
+                expandingChat.setBottomPreviewStatusInset(Math.round(statusInset * f));
+            }
             if (expandingChat != null) expandingChat.setBottomPreviewChromeProgress(f);
             final int newTop = Math.round(lerp(top, targetTop, f));
             final int newHeight = Math.round(lerp(height, targetHeight, f));
@@ -3936,6 +3966,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                 live.setElevation(0f);
                 owner.setTranslationY(0f);
                 owner.setShouldHandleBottomInsets(fragment.getEdgeToEdgeSupportMode());
+                if (animateInsets) owner.setBottomPreviewInsetsProgress(-1f);
                 owner.setDrawNavigationBar(fragment.drawEdgeNavigationBar());
                 try {
                     AndroidUtilities.setLightStatusBar(parentActivity, fragment.isLightStatusBar());
@@ -5000,6 +5031,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private Insets systemAndDisplayInsets = Insets.NONE;
     private Insets systemAndDisplayAndImeInsets = Insets.NONE;
 
+    private static int interpolatePreviewInset(int preview, int full, float progress) {
+        return Math.round(preview + (full - preview) * progress);
+    }
+
     private void dispatchApplyWindowInsetsInternal(View child, WindowInsetsCompat insets) {
         if (isLayersLayout) {
             if (child instanceof LayoutContainer && ((LayoutContainer) child).isSupportEdgeToEdge) {
@@ -5046,6 +5081,21 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             final int consumedLeft = !isFullSupportEdgeToEdge || isRightLayout ? systemWithImeInsets.left : 0;
             final int consumedRight = !isFullSupportEdgeToEdge || isLeftLayout ? systemWithImeInsets.right : 0;
             final int consumedBottom;
+
+            if (layoutContainer.bottomPreviewInsetsProgress >= 0f
+                    && layoutContainer.edgeToEdgeSupportMode != EdgeToEdgeSupportMode.NONE) {
+                final float f = layoutContainer.bottomPreviewInsetsProgress;
+                final int previewPadding = Math.max(tabsInset, systemWithImeInsets.bottom);
+                final int animatedPadding = interpolatePreviewInset(previewPadding, tabsInset, f);
+                final int animatedLeft = interpolatePreviewInset(isRightLayout ? 0 : systemWithImeInsets.left, paddingLeft, f);
+                final int animatedRight = interpolatePreviewInset(isLeftLayout ? 0 : systemWithImeInsets.right, paddingRight, f);
+                final int animatedConsumedLeft = interpolatePreviewInset(systemWithImeInsets.left, consumedLeft, f);
+                final int animatedConsumedRight = interpolatePreviewInset(systemWithImeInsets.right, consumedRight, f);
+                child.setPadding(animatedLeft, 0, animatedRight, animatedPadding);
+                ViewCompat.dispatchApplyWindowInsets(child, f == 0f ? WindowInsetsCompat.CONSUMED
+                        : insets.inset(animatedConsumedLeft, 0, animatedConsumedRight, animatedPadding));
+                return;
+            }
 
             if (layoutContainer.edgeToEdgeSupportMode == EdgeToEdgeSupportMode.NONE) {
                 paddingBottom = Math.max(tabsInset, systemWithImeInsets.bottom);

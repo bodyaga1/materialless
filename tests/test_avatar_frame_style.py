@@ -16,6 +16,64 @@ def test_frame_preference_and_drawing(tmp_path):
     if not javac or not java:
         pytest.skip("JDK required")
     stubs = {
+        "android/content/Context.java": "package android.content; public class Context {}",
+        "org/telegram/messenger/ImageReceiver.java": "package org.telegram.messenger; public class ImageReceiver {}",
+        "org/telegram/ui/Components/BackupImageView.java": """
+package org.telegram.ui.Components;
+import android.content.Context;
+import android.graphics.Canvas;
+import org.telegram.messenger.ImageReceiver;
+public class BackupImageView {
+    public Object animatedEmojiDrawable;
+    public int width=240,height=240;
+    private final ImageReceiver receiver=new ImageReceiver();
+    public BackupImageView(Context c){}
+    public int getWidth(){return width;} public int getHeight(){return height;}
+    public ImageReceiver getImageReceiver(){return receiver;}
+    public void invalidate(){} public void postInvalidateOnAnimation(){}
+    public boolean isAttachedToWindow(){return true;}
+    public void setRoundRadius(int radius){}
+    protected void onImageReceiverContentChanged(ImageReceiver receiver){}
+    public void onNewImageSet(){}
+    protected void onAttachedToWindow(){} protected void onDetachedFromWindow(){}
+    protected void onDraw(Canvas canvas){}
+    public void draw(Canvas canvas){onDraw(canvas);}
+}
+""",
+        "app/exteraless/settingslist/ProfileAvatarShape.java": """
+package app.exteraless.settingslist;
+import android.graphics.Path;
+public class ProfileAvatarShape {
+    public static float lastCollapse;
+    public static int lastShape;
+    public static class Morph {
+        private int shape, revision;
+        public Morph(int shape,Runnable invalidate){this.shape=shape;}
+        public boolean select(int shape){this.shape=shape;revision++;return true;}
+        public int update(){return revision;}
+        public void write(Path path,float x,float y,float width,float height,float expand,float collapse){
+            lastShape=shape;lastCollapse=collapse;
+        }
+    }
+}
+""",
+        "app/exteraless/settingslist/AvatarPhotoCropValues.java": """
+package app.exteraless.settingslist;
+public class AvatarPhotoCropValues {}
+""",
+        "app/exteraless/settingslist/AvatarPhotoCrop.java": """
+package app.exteraless.settingslist;
+import android.graphics.Canvas;
+import org.telegram.messenger.ImageReceiver;
+public class AvatarPhotoCrop {
+    public static float lastStrength;
+    public static AvatarPhotoCropValues read(){return new AvatarPhotoCropValues();}
+    public static boolean canCrop(ImageReceiver receiver){return true;}
+    public static int apply(Canvas canvas,AvatarPhotoCropValues crop,int x,int y,int w,int h,float strength){
+        lastStrength=strength;return canvas.save();
+    }
+}
+""",
         "android/graphics/Matrix.java": """
 package android.graphics;
 public class Matrix {
@@ -80,6 +138,7 @@ public class Canvas {
     public int save() { return ++saves; }
     public void restoreToCount(int count) { if (count != saves--) throw new AssertionError("restore"); }
     public boolean clipOutPath(Path path) { clips++; return true; }
+    public boolean clipPath(Path path) { return true; }
     public boolean clipPath(Path path, Region.Op op) {
         if (op != Region.Op.DIFFERENCE) throw new AssertionError("clip");
         clips++; return true;
@@ -168,6 +227,45 @@ public class AvatarFrameStyleHarness {
                     && canvas.firstWidth == 20 && canvas.lastWidth < 10 && canvas.color == 0xff123456,
                     "double uses two strips of same contour with a balanced inward gap clip");
         }
+        // A 240px measured Settings avatar (120dp) vs Profile's 200px
+        // source (100dp) scaled 1.2 by its parent. Match the actual stroke,
+        // both strips of double and configured theme/custom/none.
+        ProfileShapeAvatarView settings = new ProfileShapeAvatarView(new android.content.Context(), 5, 0xffcda175);
+        settings.useMeasuredProfileFrame();
+        for (int wm : new int[]{MIN_HALF_DP,5,MAX_HALF_DP}) for(int m : new int[]{SINGLE,DOUBLE,NONE})
+            for(int spec : new int[]{STANDARD,THEME,customColor(0x00123456)}) {
+                int val=of(m,wm,spec);
+                settings.setDraftAppearance(5,val,new AvatarPhotoCropValues());
+                Canvas canonical=new Canvas(), measured=new Canvas();
+                AvatarFrameStyle.draw(canonical,contour,200,200,1f,0xffcda175,val);
+                settings.draw(measured);
+                expect(canonical.draws==measured.draws,"same visible frame mode");
+                if(canonical.draws>0) {
+                    expect(Math.abs(measured.firstWidth-canonical.firstWidth*1.2f)<.001f
+                           && Math.abs(measured.lastWidth-canonical.lastWidth*1.2f)<.001f
+                           && measured.color==canonical.color && measured.alpha==canonical.alpha
+                           && measured.lastGradient==null,"same normalized outline incl both double strips and actual color");
+                }
+            }
+        settings.setDraftAppearance(6,DEFAULT,new AvatarPhotoCropValues());
+        settings.setProfileCollapseProgress(.5f);
+        Canvas collapsing=new Canvas();settings.draw(collapsing);
+        expect(ProfileAvatarShape.lastShape==6 && ProfileAvatarShape.lastCollapse==.5f
+               && collapsing.alpha==128 && AvatarPhotoCrop.lastStrength==.5f,
+               "profile-equivalent morph, frame/crop fade");
+        settings.setProfileCollapseProgress(1f);
+        Canvas fullyCollapsed=new Canvas();settings.draw(fullyCollapsed);
+        expect(fullyCollapsed.draws==0,"frame hidden once fully collapsed");
+        settings.setProfileCollapseProgress(0f);
+        Canvas restored=new Canvas();settings.draw(restored);
+        expect(restored.draws==1&&restored.alpha==255&&restored.firstWidth==12f
+                && ProfileAvatarShape.lastCollapse==0f,"frame returns on reverse scroll");
+        ProfileShapeAvatarView preview = new ProfileShapeAvatarView(new android.content.Context(), 5, 0xffcda175);
+        preview.setDraftAppearance(5,DEFAULT,new AvatarPhotoCropValues());
+        preview.setProfileCollapseProgress(.8f);
+        Canvas chooser=new Canvas();preview.draw(chooser);
+        expect(chooser.firstWidth==10f && chooser.alpha==255 && ProfileAvatarShape.lastCollapse==0f,
+               "chooser/Studio preview metrics stay unchanged");
         Canvas tint = new Canvas();
         AvatarFrameStyle.draw(tint, contour, 100, 100, 1f, 0, draft, 0xfff0a000, .5f);
         expect(tint.draws == 1 && tint.color == 0xff816a2b && tint.firstWidth == 20,
@@ -211,7 +309,7 @@ public class AvatarFrameStyleHarness {
         path.write_text(content, encoding="utf-8")
         inputs.append(str(path))
     subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "AvatarFrameValues.java"),
-                    str(JAVA / "AvatarFrameStyle.java"), *inputs], check=True, timeout=30)
+                    str(JAVA / "AvatarFrameStyle.java"), str(JAVA / "ProfileShapeAvatarView.java"), *inputs], check=True, timeout=30)
     subprocess.run([java, "-cp", str(tmp_path),
                     "app.exteraless.settingslist.AvatarFrameStyleHarness"], check=True, timeout=30)
 
@@ -233,3 +331,15 @@ def test_picker_keeps_draft_until_apply_and_has_localized_labels():
         available.append({element.attrib["name"] for element in resources.getroot()})
     assert available[0] == available[1]
     assert all(f"R.string.{name}" in source for name in available[0])
+
+def test_live_settings_header_uses_profile_frame_scale_and_effective_studio_values():
+    settings = (JAVA / "ExpressiveSettings.java").read_text()
+    profile = (MAIN / "java/org/telegram/ui/ProfileActivity.java").read_text()
+    assert "avatarView.useMeasuredProfileFrame()" in settings
+    assert "avatarView.setProfileCollapseProgress(identity)" in settings
+    assert "avatarView.setDraftAppearance(own.shape(), own.frame(), AvatarPhotoCropValues.decode(own.crop()))" in settings
+    assert "ProfileDesignSync.ownSnapshot(profileOwner)" in settings
+    assert "avatarView.setFrameThemeAccent(colors.get(Theme.key_featuredStickers_addButton))" in settings
+    assert "Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), effectiveStudioFrame()" in profile
+    assert "ownSnapshot(userId)" in profile
+    assert "profileAvatarSize(listView.getMeasuredWidth()) / dp(100)" in profile

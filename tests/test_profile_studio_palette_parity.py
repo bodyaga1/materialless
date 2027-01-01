@@ -119,3 +119,25 @@ class Probe {
         path=Path(tmp)/"Probe.java"
         path.write_text(harness.replace("// METHODS", methods))
         subprocess.run(["java", "-ea", str(path)], check=True)
+
+
+def test_settings_header_actions_follow_avatar_even_with_native_cover_or_studio_palette_off():
+    settings = (STUDIO / "ExpressiveSettings.java").read_text()
+    sync = java_block(settings, "private void syncAvatarPalette()")
+    assert "avatarPalette.update(avatarView.getImageReceiver(), avatarView.isAttachedToWindow())" in sync
+    assert "profileColor" not in sync and "avatarPaletteEnabled()" not in sync
+    actions = java_block(settings, "private void applyProfileActionColors()")
+    assert "final int primary = avatarPaletteSeed != 0" in actions
+    assert "new ExpressiveStyle(colors.get(Theme.key_windowBackgroundGray), avatarPaletteSeed).primary" in actions
+    assert "useAvatarPalette()" not in actions and "profileColor" not in actions
+    assert "ExpressiveStyle.actionSurface(colors.get(Theme.key_windowBackgroundWhite), primary, onButton)" in actions
+    assert "accountsButton.setBackground" in actions and "editButton.setBackground" in actions
+    assert "cameraButton.setBackground" in actions
+    # The original cover and separate Studio preference remain unchanged.
+    cover_gate = java_block(settings, "private boolean useAvatarPalette()")
+    assert "avatarPaletteEnabled() && profileColor == null && avatarPaletteSeed != 0" in cover_gate
+    colors = java_block(settings, "public void applyColors()")
+    assert "profileColor.getBgColor1(dark)" in colors
+    assert "useAvatarPalette() ? avatarPaletteSeed : 0" in colors
+    assert "applyProfileActionColors()" in colors
+    assert "avatarView.observeImage(receiver -> syncAvatarPalette(), avatarPalette::clear)" in settings

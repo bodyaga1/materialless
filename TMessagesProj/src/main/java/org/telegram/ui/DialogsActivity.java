@@ -1156,11 +1156,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
             } else if (!inPreviewMode) {
-                if (progressToActionMode > 0) {
+                if (progressToActionMode > 0 && !usesSeparateDialogHeaderButtons()) {
                     actionBarSearchPaint.setColor(getChatBackdropColor());
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
                     drawBlurRect(canvas, 0, blurBounds, actionBarSearchPaint);
-                } else if (searchAnimationProgress > 0f || (!headerPlateOn && !onlySelect)) {
+                } else if (searchAnimationProgress > 0f || (!usesSeparateDialogHeaderButtons() && !onlySelect)) {
                     blurBounds.set(0, Math.max(0, top), getMeasuredWidth(), top + actionBarHeight - dp(2 * searchAnimationProgress));
                     drawBlurRect(canvas, 0, blurBounds, actionBarDefaultPaint);
                 }
@@ -3455,9 +3455,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         communityPendingRequests = null;
         topPanelLayout = null;
         headerPlate = null;
-        // A selected preset requests header pills, not a change to the independent backdrop switch.
-        headerPlateOn = (app.exteraless.appearance.HeaderPlate.enabled() || ChatHeaderUiHelper.getHeaderStyle() != 0)
-                && !onlySelect && !inPreviewMode && communityId == 0;
+        // All three Materialless header presets, including preset 0, request
+        // their capsules independently of the optional full-width backdrop.
+        headerPlateOn = usesMaterialDialogsHeader();
 
         ActionBarMenu menu = actionBar.createMenu();
         final boolean materialPickerHeader = usesMaterialPickerHeader();
@@ -3470,6 +3470,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else if (headerPlateOn) {
             actionBar.setupGlass(getBaseSimpleGlass().factoryColor, BlurredBackgroundProviderImpl.simpleActionBar(resourceProvider));
             actionBar.setDrawGlassMiddlePill(false);
+            actionBar.setTransparentHeaderSurface(true);
             // у каждой кнопки шапки (поиск, три точки) своя сплошная круглая подложка, отступы как в чате
             actionBar.setSeparateGlassButtons(true);
         } else {
@@ -5889,7 +5890,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         actionBar.setDrawBlurBackground(((ContentView) fragmentView)::drawBlurRect);
         // Keep blur capture for the controls and action mode without painting a full-width strip.
-        actionBar.setDrawBlurBackdrop(!headerPlateOn && !onlySelect);
+        actionBar.setDrawBlurBackdrop(!usesSeparateDialogHeaderButtons() && !onlySelect);
         actionBar.setHideIdleHeaderPills(false);
 
         rightSlidingDialogContainer = new RightSlidingDialogContainer(context) {
@@ -7059,7 +7060,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (headerPlate == null || actionBar == null) {
             return;
         }
-        final float fade = (1f - searchAnimationProgress) * (1f - progressToActionMode);
+        // The chosen common backdrop is independent of the current selection.
+        final float fade = 1f - searchAnimationProgress;
         headerPlate.setAlpha(fade);
         final int visibility = fade > 0.001f ? View.VISIBLE : View.GONE;
         if (headerPlate.getVisibility() != visibility) {
@@ -7239,8 +7241,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         final ActionBarMenu actionMode = actionBar.createActionMode(false, tag);
         actionModeViews.clear();
-        // actionMode.setBackgroundColor(Color.TRANSPARENT);
-        // actionMode.drawBlur = false;
+        // The action items draw their own capsules. Do not cover the chosen
+        // header backdrop (or its intentional absence) with a legacy blur.
+        actionMode.drawBlur = !usesSeparateDialogHeaderButtons();
 
         // При своей шторке слева уже есть бургер/стрелка.
         actionModeCloseView = null;
@@ -15774,9 +15777,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return app.exteraless.features.BuiltInFeatures.expressiveSettings();
     }
 
+    private boolean usesMaterialDialogsHeader() {
+        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                && !onlySelect && !inPreviewMode && communityId == 0;
+    }
+
     private boolean usesMaterialPickerHeader() {
-        return !inPreviewMode && (onlySelect || initialDialogsType == DIALOGS_TYPE_FORWARD)
-                && usesMaterialFolderSpacing();
+        return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                && !inPreviewMode && (onlySelect || initialDialogsType == DIALOGS_TYPE_FORWARD);
     }
 
     private boolean usesSeparateDialogHeaderButtons() {

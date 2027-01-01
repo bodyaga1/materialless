@@ -66,7 +66,7 @@ final class ClaudeOrangeModelView extends TextureView implements TextureView.Sur
         return true;
     }
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
-        if(!ready && target!=null && target.hasFrame && !failed) {
+        if(!ready && target!=null && !failed) {
             ready=true; redrawHost.run();
         }
     }

@@ -18,6 +18,23 @@ project owner's supplied 3D models. The front/back PNGs and alpha WebP
 atlases retain the original shape and materials. Each yaw atlas has
 24 viewpoints (15-degree yaw), 6 columns by 4 rows; intrinsic loop
 atlases have 24 or 48 evenly sampled frames, 6 columns by 4 or 8 rows.
-The Android renderer interpolates neighbouring frames, decodes atlases
-off the UI thread, shares a byte-bounded cache, and uses static artwork if
-motion is disabled or an atlas cannot be read. Art is cosmetic only.
+The Android renderer decodes atlases off the UI thread, shares a byte-bounded
+cache, and uses static artwork if motion is disabled or an atlas cannot be
+read. The latest detail renderer deliberately does not alpha-blend different
+viewpoints. Art is cosmetic only.
+
+Closed beta detail upgrade: each user-supplied model has 320px transparent
+native animated WebP at its actual visible 24fps loop (Crystal 4s repeated,
+Totem 3s repeated, Skippy 4s repeated, Golden Apple 3s). The earlier approval
+videos of Crystal/Skippy included two repeated loops; no idle full-turn is
+substituted for the Totem or Skippy. Crystal's core and rune ring hover
+together, and the original fixed stand remains separate. All 96 sampled
+poses have positive world-space clearance from the stand (minimum 0.1795).
+Manual yaw uses 48 actual camera views in four 1280x960 atlas pages; no
+crossfade of competing silhouettes. Legacy and small orbit views retain
+48 loop / 24 yaw 192px atlases of the same corrected poses.
+Raw frames were rendered with the actual supplied GLBs / Apple .blend and
+denoised offline by Intel Open Image Denoise CPU, preserving the original
+alpha channel. No denoising library, video decoder or audio dependency
+ships in the Android app. Regenerate via Tools/render_collectible_model.py
+and Tools/pack_collectible_model.py.

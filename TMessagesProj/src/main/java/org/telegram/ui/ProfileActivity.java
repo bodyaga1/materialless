@@ -7685,15 +7685,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 listView.smoothScrollBy(0, firstRow.getTop() - getHeaderExtraHeight(), CubicBezierInterpolator.EASE_OUT_QUINT);
             }
         } else {
-            final boolean hasActions = getActionsExtraHeight() > 0;
-            if (hasActions && extraHeight > 0 && (extraHeight < getHeaderExtraHeight() * 0.6f || velocityY < -1000f) && extraHeight > getActionsExtraHeight() * .6f) {
-                listView.smoothScrollBy(0, (int) (extraHeight - getActionsExtraHeight()), CubicBezierInterpolator.EASE_OUT_QUINT);
-            } else if (hasActions && extraHeight > 0 && extraHeight < getActionsExtraHeight() * .6f) {
-                listView.smoothScrollBy(0, (int) extraHeight, CubicBezierInterpolator.EASE_OUT_QUINT);
-            } else if (!hasActions && extraHeight > 0 && velocityY < -1000f) {
-                listView.smoothScrollBy(0, (int) extraHeight, CubicBezierInterpolator.EASE_OUT_QUINT);
-            } else if (extraHeight > 0) {
-                listView.smoothScrollBy(0, firstRow.getTop() - getHeaderExtraHeight(), CubicBezierInterpolator.EASE_OUT_QUINT);
+            if (extraHeight > 0) {
+                final int full = getHeaderExtraHeight();
+                final float target = app.exteraless.settingslist.ProfileHeaderCollapse.target(
+                        extraHeight, full, getActionsExtraHeight(), velocityY);
+                int delta = target == full ? firstRow.getTop() - full : (int) (extraHeight - target);
+                listView.smoothScrollBy(0, delta, CubicBezierInterpolator.EASE_OUT_QUINT);
             }
         }
     }

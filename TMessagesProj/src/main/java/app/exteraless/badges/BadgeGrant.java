@@ -424,20 +424,21 @@ public final class BadgeGrant {
         }
         for (int i = 0; i < e.badges.size(); i++) {
             BadgesRepository.Badge badge = e.badges.get(i);
-            labels.add(tr("Бейдж ", "Badge ") + (i + 1) + ": " + (badge.text.isEmpty() ? "—" : badge.text));
+            labels.add(BadgePicker.entryLabel(badge, i));
         }
-        final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
-        if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
-        labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, e, null, canRevokeSeals, which -> {
+        final int revokeSealsIndex = BadgesRepository.INSTANCE.revocableSeals(e).isEmpty() ? -1 : labels.size();
+        if (revokeSealsIndex >= 0) labels.add(tr("Забрать все печати", "Revoke all seals"));
+        final int revokeBadgesIndex = e.badges.stream().anyMatch(badge -> !SupporterBadge.reserved(badge.documentId, badge.text)) ? labels.size() : -1;
+        if (revokeBadgesIndex >= 0) labels.add(tr("Забрать все обычные бейджи", "Revoke all ordinary badges"));
+        BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, e, null, which -> {
             if (!ready(f)) {
                 return;
             }
             if (canAdd && which == 0) {
                 addBadge(f, e.id);
-            } else if (canRevokeSeals && which == labels.size() - 2) {
+            } else if (which == revokeSealsIndex) {
                 BulkSealRevoke.show(f, e);
-            } else if (which == labels.size() - 1) {
+            } else if (which == revokeBadgesIndex) {
                 if (changed(f, BadgesRepository.INSTANCE.removeAllOrdinaryBadges(e))) publish(f, tr("Бейджи забраны", "Badges revoked"));
             } else {
                 showBadgeMenu(f, e, which - (canAdd ? 1 : 0));
@@ -458,7 +459,7 @@ public final class BadgeGrant {
         }
         final BadgesRepository.Badge badge = e.badges.get(index);
         if (SupporterBadge.reserved(badge.documentId, badge.text)) {
-            BadgePicker.showActions(f, badge.text, new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
+            BadgePicker.showActions(f, BadgePicker.entryLabel(badge, index), new CharSequence[]{tr("Забрать печать", "Revoke seal")}, which -> {
                 if (ready(f) && changed(f, BadgesRepository.INSTANCE.removeBadge(e, index))) {
                     publish(f, tr("Печать забрана", "Seal revoked"));
                 }

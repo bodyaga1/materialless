@@ -144,15 +144,15 @@ public class BadgesController {
     methods.append(java_block(grant, 'private static boolean changed('))
     picker = (JAVA / 'app/exteraless/badges/BadgePicker.java').read_text(encoding='utf-8')
     picker_methods = '\n'.join(java_block(picker, signature) for signature in (
-        'public static void showBadgeListActions(', 'public static void showActions(', 'private static void showActions(',
+        'public static CharSequence entryLabel(', 'public static void showBadgeListActions(', 'public static void showActions(', 'private static void showActions(',
     ))
     # Keep production menu construction and row dispatch; replace only the Android host/sheet types.
     picker_methods = picker_methods.replace('BaseFragment fragment', 'BadgeMenuTest fragment').replace(
         'Context context', 'Object context',
-    ).replace('app.exteraless.settingslist.ExpressiveActionSheet', 'ExpressiveActionSheet')
+    ).replace('app.exteraless.settingslist.ExpressiveActionSheet', 'ExpressiveActionSheet').replace('FloatingDockConfig.tr(', 'tr(')
     menu = (ROOT / 'tests/android/BadgeMenuTest.java').read_text(encoding='utf-8')
     (out / 'BadgeMenuTest.java').write_text(
-        menu.replace('// PICKER_ACTIONS', picker_methods).replace('// ADMIN_MENU', '\n'.join(methods)),
+        menu.replace('// PICKER_ACTIONS', picker_methods).replace('// SUPPORTER_NAME', java_block((JAVA / 'app/exteraless/badges/SupporterSheet.java').read_text(), 'public static String kindName(')).replace('// ADMIN_MENU', '\n'.join(methods)),
         encoding='utf-8',
     )
     # Existing owner-catalogue tests exercise a build with the event issuer

@@ -4,9 +4,11 @@ Archive SHA-256: ff5f57d52505f7791b802e60a06ec503af53fa6b2309a036f82c1bd1ab2a18a
 Blend SHA-256: 29bcc6da21934b643a0bac35b79ea29badfa02a69fee701788e6e9d35ac34588
 Rendered directly from the six authored meshes and their original pixel texture, using the
 native Enchanted gold material including its 72-frame procedural purple shimmer driver.
-Only the studio camera/lighting and render transforms were added. Front/back are 512x512;
-yaw and loop atlases are 6 columns x 4 rows, 192x192 RGBA per tile, row-major, 24 tiles.
-Yaw: 15 degrees per frame. Loop: source animation sampled every third frame over 3 seconds
-(72 frames at 24fps), with one revolution and a small periodic vertical float.
+Only the studio camera/lighting and render transforms were added. Front/back are 320x320;
+detail yaw is 48 real views in four 4x3 pages (320px cells), and detail loop is a
+72-frame native transparent 24fps WebP over 3 seconds, one revolution and a small
+periodic vertical float. Small fallback yaw/loop atlases contain 24/48 192px cells.
+Standard color management and tuned exposure preserve the source saturated gold and glint.
+Offline Open Image Denoise CPU removes sampling noise without changing alpha.
 No author name or license was bundled in the source archive. Do not infer publication rights
 from this provenance record; obtain appropriate permission before public distribution.

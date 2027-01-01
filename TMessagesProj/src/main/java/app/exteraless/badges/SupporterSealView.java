@@ -256,6 +256,7 @@ final class SupporterSealView extends FrameLayout {
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(ambientWakeup);
         if (claudeFrames != null) claudeFrames.release();
+        if (collectibleFrames != null) collectibleFrames.release();
         if (celebration) {
             animate().cancel();
             setScaleX(1f);
@@ -278,7 +279,9 @@ final class SupporterSealView extends FrameLayout {
 
     private boolean canAutoRotate() {
         return !thumbnailOnly && isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
-                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect) && velocity == null;
+                && MaterialMotion.enabled() && getLocalVisibleRect(visibleRect) && velocity == null
+                && (claudeFrames == null || (claudeModel != null && !claudeModel.hasFailed()
+                    ? claudeModel.isReady() : claudeFrames.readyForSpin()));
     }
 
     private void cancelIdleTurn() {
@@ -311,7 +314,7 @@ final class SupporterSealView extends FrameLayout {
         float direction = random.nextBoolean() ? 1f : -1f;
         // Every collectible (including the tree) starts with a full turn.
         // On idle, choose a different motion rather than looping one animation.
-        int styleCount = kind == SupporterBadge.Kind.TREE || claudeFrames != null
+        int styleCount = claudeFrames != null ? 3 : kind == SupporterBadge.Kind.TREE
                 ? SupporterSealGeometry.CLASSIC_SHOWCASE_COUNT : SupporterSealGeometry.SHOWCASE_COUNT;
         int style;
         if (intro) {
@@ -327,7 +330,8 @@ final class SupporterSealView extends FrameLayout {
         stopMotion();
         automaticMotion = true;
         motion = ValueAnimator.ofFloat(0f, 1f);
-        motion.setDuration(intro ? 2100 : style == SupporterSealGeometry.DOUBLE_TURN
+        motion.setDuration(claudeFrames != null ? SupporterSealGeometry.CLAUDE_SHOWCASE_MS
+                : intro ? 2100 : style == SupporterSealGeometry.DOUBLE_TURN
                 || style == SupporterSealGeometry.FEINT || style == SupporterSealGeometry.TUMBLE
                 ? random.nextLong(3400, 4201) : random.nextLong(2400, 3401));
         motion.setInterpolator(new LinearInterpolator());
@@ -339,8 +343,13 @@ final class SupporterSealView extends FrameLayout {
                 return;
             }
             float t = (float) a.getAnimatedValue();
-            yaw = SupporterSealGeometry.wrap(SupporterSealGeometry.showcaseYaw(style, t, direction));
-            pitch = clampClaudePitch(SupporterSealGeometry.showcasePitch(style, t, tilt));
+            yaw = SupporterSealGeometry.wrap(claudeFrames != null
+                    ? SupporterSealGeometry.claudeShowcaseYaw(style, t, direction)
+                    : SupporterSealGeometry.showcaseYaw(style, t, direction));
+            // Miniatures use discrete pitch atlases; keep auto-rotation on one
+            // atlas to avoid an abrupt 25-degree jump around the avatar.
+            pitch = claudeFrames == null ? SupporterSealGeometry.showcasePitch(style, t, tilt)
+                    : claudeModel != null && claudeModel.isReady() ? SupporterSealGeometry.claudeShowcasePitch(t, tilt) : 0f;
             invalidate();
         });
         motion.addListener(new AnimatorListenerAdapter() {
@@ -376,7 +385,7 @@ final class SupporterSealView extends FrameLayout {
         if (MaterialMotion.enabled() && isAttachedToWindow() && isShown()
                 && getWindowVisibility() == VISIBLE && getLocalVisibleRect(visibleRect)) {
             animateRotation(yaw, pitch, SupporterSealGeometry.nearestRest(yaw),
-                    SupporterSealGeometry.nearestRest(pitch), 580);
+                    SupporterSealGeometry.nearestRest(pitch), claudeFrames != null ? 950 : 580);
         } else {
             stopMotion();
             yaw = pitch = 0;
@@ -392,19 +401,16 @@ final class SupporterSealView extends FrameLayout {
         }
     }
 
-    private float clampClaudePitch(float value) {
-        return claudeFrames == null ? value : Math.max(-55f, Math.min(55f, value));
-    }
-
     private void animateRotation(float fromYaw, float fromPitch, float toYaw, float toPitch, long millis) {
         stopMotion();
         motion = ValueAnimator.ofFloat(0, 1);
         motion.setDuration(millis);
-        motion.setInterpolator(new DecelerateInterpolator(1.7f));
+        motion.setInterpolator(claudeFrames != null && millis == 950
+                ? new android.view.animation.AccelerateDecelerateInterpolator() : new DecelerateInterpolator(1.7f));
         motion.addUpdateListener(a -> {
             float t = (float) a.getAnimatedValue();
             yaw = SupporterSealGeometry.wrap(fromYaw + (toYaw - fromYaw) * t);
-            pitch = clampClaudePitch(SupporterSealGeometry.wrap(fromPitch + (toPitch - fromPitch) * t));
+            pitch = SupporterSealGeometry.wrap(fromPitch + (toPitch - fromPitch) * t);
             invalidate();
         });
         motion.start();
@@ -420,7 +426,9 @@ final class SupporterSealView extends FrameLayout {
                 opening = false;
                 stopMotion();
                 finishTouch();
-                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                // Model seals offer horizontal orbit controls. Let a vertical
+                // swipe scroll/dismiss the parent rather than consuming it as a dead pitch gesture.
+                if (getParent() != null && collectibleFrames == null) getParent().requestDisallowInterceptTouchEvent(true);
                 velocity = VelocityTracker.obtain();
                 velocity.addMovement(event);
                 downX = lastX = event.getX();
@@ -437,11 +445,20 @@ final class SupporterSealView extends FrameLayout {
                 velocity.addMovement(event);
                 float x = event.getX(), y = event.getY();
                 if (!dragging && Math.hypot(x - downX, y - downY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+                    if (collectibleFrames != null && Math.abs(y - downY) > Math.abs(x - downX)) {
+                        finishTouch();
+                        scheduleReturn();
+                        return false;
+                    }
                     dragging = true;
+                    if (collectibleFrames != null && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 }
                 if (dragging) {
-                    yaw = SupporterSealGeometry.wrap(yaw + (x - lastX) * 280f / Math.max(1, getWidth()));
-                    pitch = clampClaudePitch(SupporterSealGeometry.wrap(pitch - (y - lastY) * 280f / Math.max(1, getHeight())));
+                    float yawSensitivity = collectibleFrames == null ? 280f : 220f;
+                    yaw = SupporterSealGeometry.wrap(yaw + (x - lastX) * yawSensitivity / Math.max(1, getWidth()));
+                    if (collectibleFrames == null) {
+                        pitch = SupporterSealGeometry.wrap(pitch - (y - lastY) * (claudeFrames != null ? 360f : 280f) / Math.max(1, getHeight()));
+                    }
                     invalidate();
                 }
                 lastX = x;
@@ -454,8 +471,17 @@ final class SupporterSealView extends FrameLayout {
                     if (dragging && MaterialMotion.enabled()) {
                         float dyaw = velocity.getXVelocity() * 65f / Math.max(1, getWidth());
                         float dpitch = -velocity.getYVelocity() * 65f / Math.max(1, getHeight());
+                        if (collectibleFrames != null) {
+                            // A short, bounded fling instead of a jarring half/full turn.
+                            dyaw = Math.max(-48f, Math.min(48f, dyaw * .45f));
+                            dpitch = 0f;
+                        } else if (claudeFrames != null) {
+                            dyaw = SupporterSealGeometry.claudeFlingDelta(dyaw);
+                            dpitch = SupporterSealGeometry.claudeFlingDelta(dpitch);
+                        }
                         if (Math.abs(dyaw) + Math.abs(dpitch) > 4f) {
-                            animateRotation(yaw, pitch, yaw + dyaw, pitch + dpitch, 450);
+                            animateRotation(yaw, pitch, yaw + dyaw, pitch + dpitch,
+                                    claudeFrames != null ? 500 : collectibleFrames == null ? 450 : 300);
                         }
                     } else if (!dragging) {
                         finishTouch();
@@ -792,6 +818,7 @@ final class SupporterSealView extends FrameLayout {
     }
 
     private void resetAmbient() {
+        if (collectibleFrames != null) collectibleFrames.pause();
         ambientTime = 0;
         ambientElapsed = ambientPhase = 0f;
         ambientSpeed = 1f;
