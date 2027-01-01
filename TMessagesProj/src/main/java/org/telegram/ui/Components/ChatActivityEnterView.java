@@ -10704,6 +10704,14 @@ public class ChatActivityEnterView extends FrameLayout implements
     private float iosRoundPreviewReveal;
     private long iosRoundResumeTap;
 
+    public boolean roundRecorderOriginOnScreen(int[] xy) {
+        if (audioVideoButtonContainer == null || audioVideoButtonContainer.getWidth() <= 0) return false;
+        audioVideoButtonContainer.getLocationOnScreen(xy);
+        xy[0] += audioVideoButtonContainer.getWidth()/2;
+        xy[1] += audioVideoButtonContainer.getHeight()/2;
+        return true;
+    }
+
     public void setRoundRecorderIosSession(boolean ios) {
         roundRecorderIosSession = ios;
         iosRoundResumeTap = 0;

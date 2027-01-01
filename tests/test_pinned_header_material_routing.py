@@ -56,14 +56,14 @@ class PinnedRoutingProbe {
     static boolean originalTelegramHeaders(){return original;}
     static class ActionBar {boolean separate;boolean hasSeparateGlassButtons(){return separate;}}
     ActionBar actionBar = new ActionBar();
-    static boolean isSeparateButtonsStyle(){return global;}
+    static boolean isSeparateButtonsStyle(){return !original&&global;}
     """ + method + """
     static void check(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args) {
         PinnedRoutingProbe p = new PinnedRoutingProbe();
         for(boolean o:new boolean[]{false,true}) for(boolean g:new boolean[]{false,true}) for(boolean actual:new boolean[]{false,true}) {
             original=o; global=g; p.actionBar.separate=actual;
-            check(p.pinnedPlateStyle()==(!o&&(g||actual)));
+            check(p.pinnedPlateStyle()==(!o&&g));
         }
         p.actionBar=null; check(!p.pinnedPlateStyle());
     }

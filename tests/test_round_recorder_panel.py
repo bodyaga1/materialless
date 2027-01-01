@@ -219,6 +219,8 @@ class RecorderTouchProbe {
     static class Panel extends View {
         static final int OVERHANG=76;
         boolean bound=true, iosStyle;
+        static class Zentiba { boolean hit(float x,float y){return x==1&&y==2;} }
+        Zentiba zentiba;
         View cameraRow=new View(16,88,96,44), actions=new View(0,0,220,56), pause=new View(264,88,40,40);
         View onceGlyph=new View(16,28,40,40), lockHint=new View(264,5,40,58), shape=new View(64,24,48,48);
         int downs,ups,cancels,moves;

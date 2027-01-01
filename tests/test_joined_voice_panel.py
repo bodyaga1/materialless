@@ -219,7 +219,7 @@ class SpeechProgressProbe {
     subprocess.run(["java", "-cp", str(tmp_path), "SpeechProgressProbe"], check=True)
 
 @pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
-def test_speech_bar_uses_actual_chat_header_not_global_preference(tmp_path):
+def test_speech_bar_uses_selected_chat_header_not_stale_actionbar_state(tmp_path):
     voice = (ROOT / "org/telegram/ui/Components/FragmentContextView.java").read_text()
     chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
     methods = "\n".join(java_block(voice, signature) for signature in (
@@ -234,7 +234,7 @@ class SpeechRoutingProbe {
     static boolean expressive=true, original, global;
     static boolean expressiveSettings(){return expressive;}
     static boolean originalTelegramHeaders(){return original;}
-    static boolean isSeparateButtonsStyle(){return global;}
+    static boolean isSeparateButtonsStyle(){return !original&&global;}
     static final int STYLE_AUDIO_PLAYER=7;
     int currentStyle=STYLE_AUDIO_PLAYER;
     boolean md3Music, chatSpeech=true;
@@ -253,7 +253,7 @@ class SpeechRoutingProbe {
         for(boolean g:new boolean[]{false,true})
         for(boolean actual:new boolean[]{false,true}) {
             original=o; global=g; chat.actionBar.separate=actual;
-            check(p.hasChatSpeechBar()==(!o&&(g||actual)));
+            check(p.hasChatSpeechBar()==(!o&&g));
         }
         original=true;
         p.fragment=new DialogsActivity();

@@ -44,7 +44,7 @@ def test_geometry_and_preference_fallback(tmp_path):
         pytest.skip("JDK required")
     methods = "\n".join(java_block(HELPER, name) for name in (
         "public static int getHeaderStyle()", "public static boolean isSeparateButtonsStyle()",
-        "public static boolean isSeparateControlsStyle()",
+        "public static boolean isSeparateControlsStyle()", "public static void applyChatHeaderGlassStyle(ActionBar actionBar)",
         "public static int getInputEdgeMargin()", "public static int getInputGap()",
         "public static int getEdgeMargin()", "public static int getEdgeMargin(int style)",
         "public static int getLeftGap()", "public static int getRightGap()",
@@ -58,9 +58,10 @@ def test_geometry_and_preference_fallback(tmp_path):
 class HeaderPresetProbe {
     static double density=1;
     static class AndroidUtilities {static int dp(int d){return (int)Math.ceil(d*density);}}
-    static boolean legacy=false;
+    static boolean legacy=false, backdrop=false, ios=false;
     static boolean isMaterial3ChatHeaderStyle(){return legacy;}
-    static class HeaderPlate {static boolean enabled(){return false;}}
+    static class HeaderPlate {static boolean enabled(){return backdrop;}}
+    static class ActionBar { boolean separate; void setSeparateGlassButtons(boolean value){separate=value;} }
     static class ApplicationLoader {static Object applicationContext=new Object();}
     static class BuiltInFeatures {
         static final String HEADER_STYLE="header_style";
@@ -84,7 +85,16 @@ class HeaderPresetProbe {
                 check(getRightGap()==getLeftGap());
                 check(getRightGap()==(style==0?gap:AndroidUtilities.dp(6)));
                 check(getTitleInsetWithBackButton()==getEdgeMargin()+AndroidUtilities.dp(46)+getLeftGap());
-                check(isSeparateButtonsStyle()==(style!=0));
+                // Every Materialless preset, even style 0 with no backdrop, owns opaque capsules.
+                check(isSeparateButtonsStyle());
+                for(boolean b:new boolean[]{false,true}) for(boolean l:new boolean[]{false,true}) for(boolean i:new boolean[]{false,true}) {
+                    backdrop=b; legacy=l; ios=i;
+                    check(isSeparateButtonsStyle());
+                    ActionBar bar=new ActionBar(); applyChatHeaderGlassStyle(bar); check(bar.separate);
+                    // The prior composer behavior is not dragged along with the header fix.
+                    check(isSeparateControlsStyle()==(style!=0||b||l));
+                }
+                backdrop=legacy=ios=false;
                 for(int screenDp:new int[]{240,320,360,600,1080}) {
                     int w=AndroidUtilities.dp(screenDp), l=getTitleInsetWithBackButton();
                     int button=AndroidUtilities.dp(46);
@@ -112,8 +122,12 @@ class HeaderPresetProbe {
         check(getHeaderStyle()==2 && isSeparateButtonsStyle());
         BuiltInFeatures.stored=3; check(getHeaderStyle()==3 && !isSeparateButtonsStyle());
         check(BuiltInFeatures.originalTelegramHeaders() && !BuiltInFeatures.headerRedesignsEnabled() && isSeparateControlsStyle());
-        legacy=true; check(!isSeparateButtonsStyle() && isSeparateControlsStyle());
+        legacy=true; backdrop=true; ios=true; check(!isSeparateButtonsStyle() && isSeparateControlsStyle());
+        ActionBar reused=new ActionBar(); reused.separate=true;
+        applyChatHeaderGlassStyle(reused); check(!reused.separate);
         BuiltInFeatures.master=false; check(!isSeparateControlsStyle());
+        BuiltInFeatures.stored=0; check(!isSeparateButtonsStyle());
+        reused.separate=true; applyChatHeaderGlassStyle(reused); check(!reused.separate);
         BuiltInFeatures.master=true; legacy=false;
         for(Object malformed : new Object[]{-1,4,"2"}) {
             BuiltInFeatures.stored=malformed; check(getHeaderStyle()==0);

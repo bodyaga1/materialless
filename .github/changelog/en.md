@@ -13,10 +13,12 @@
 - Fixed lost buttons when importing partial presets, inconsistent search placement, clipped labels, oversized icons and inaccurate 40–47 dp previews. Corrected menu and press motion settings, lifecycle refresh and stale actions.
 
 **Appearance and accessibility**
+- Closed.24: Fixed header switching: disabling the iOS layout keeps the selected Materialless header and its connected panels (pinned message, translation and voice mini-player) on opaque themed surfaces. Original Telegram headers and independent blur, backdrop and composer preferences are preserved.
 - Improved legibility of primary and secondary text on generated light/dark palettes, tinted settings cards and destructive sheet actions, preserving colors that already meet contrast requirements.
 - Prevented repeated callbacks when rapidly pressing dismissing action sheets. Text and cards adapt better to narrow displays and larger font sizes.
 
 **Media and mini player**
+- Closed.24: Reworked the optional Telegram iOS-style recorder using the supplied open Zentiba prototype: live circle/heart/hexagon/squircle spring morphs, expanding drag-to-select shape picker, lower contour progress, curved zoom, real-camera genie opening/reverse cancel, controls collapsing into the bin on pause, native trimming and a spring flight to the chat bubble. Shapes are local to the recorder preview; Telegram's protocol, classic and M3 Expressive recorders are unchanged.
 - Closed.23: added a separate optional Telegram iOS-inspired round-video recorder style: circular camera, floating 40 dp controls, a white progress arc, short pinch retains zoom and a long pinch resets to 1×. Muting the paused preview does not remove outgoing audio. Native trimming, resumed recording, the send-to-message transition and long video messages remain supported; existing classic and M3 Expressive interfaces are unchanged.
 - The mini player adapts secondary controls to available width while preserving the title and essential controls; wider windows restore user-selected artwork and actions.
 - Fixed round-video preview polling after an error and stale events from a replaced player.

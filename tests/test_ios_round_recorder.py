@@ -74,7 +74,8 @@ def test_ios_mode_entry_snapshot_and_geometry():
         assert "configureRecorderGlass(factory, colorProvider)" in source
         assert "recorderShapeValue()" in source
         assert "RoundRecorderStyle.keepZoom(" in source
-    assert "RoundVideoShapes.CIRCLE" in java_block(BASE, "protected final int recorderShapeValue(")
+    assert "zentibaVisual.selected()" in java_block(BASE, "protected final int recorderShapeValue(")
+    assert "LocalRoundVideoShape.selected()" in java_block(BASE, "protected final int recorderShapeValue(")
     for method in ("protected final int recorderPanelPreviewSize(", "protected final float recorderPanelPreviewOffset("):
         assert "!hasRecorderPanelControls() && !recorderIosPanelPresented" in java_block(BASE, method)
     assert "getCameraRect()" in V2 and "getCameraRect()" in LEGACY

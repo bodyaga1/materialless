@@ -49,3 +49,8 @@ bounds across recorder-panel/trim handoff.
 Exact visual parity, Android vendor camera/zoom behavior, preview frame
 delivery, hardware encode/audio sync and end-to-end send are device-test
 items; host/JVM probes cannot verify them.
+
+**New iteration:** the current optional recorder takes its new geometry and
+motion from the user's open Zentiba prototype rather than the older Swift
+reference described above. See [Zentiba recorder notes](zentiba-round-recorder.md)
+for the current implementation and its boundaries.

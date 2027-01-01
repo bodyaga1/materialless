@@ -137,21 +137,17 @@ public final class ChatHeaderUiHelper {
         return AndroidUtilities.computePerceivedBrightness(color) > 0.721f;
     }
 
-    /**
-     * Стиль «отдельные круглые подложки»: у каждой кнопки шапки (назад, поиск, звонок, три точки,
-     * закреп) своя круглая стеклянная подложка 46dp, а заголовок лежит на вытянутой плашке
-     * между кнопками. Сейчас включён вместе с M3-стилем; чтобы вынести в настройку, достаточно
-     * поменять это условие.
-     */
+    /** All three Materialless header presets use opaque, separate themed capsules.
+     *  The iOS layout, legacy M3 option and optional shared backdrop are independent. */
     public static boolean isSeparateButtonsStyle() {
-        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                && (getHeaderStyle() != 0 || app.exteraless.appearance.HeaderPlate.enabled() || isMaterial3ChatHeaderStyle());
+        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled();
     }
 
-    /** Composer/recording controls must not be disabled by the independent header preset. */
+    /** Keep existing composer/recording controls independent of the header routing fix. */
     public static boolean isSeparateControlsStyle() {
         return app.exteraless.features.BuiltInFeatures.redesignsEnabled()
-                && (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() || isSeparateButtonsStyle());
+                && (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                    || getHeaderStyle() != 0 || HeaderPlate.enabled() || isMaterial3ChatHeaderStyle());
     }
 
     /**
@@ -316,15 +312,7 @@ public final class ChatHeaderUiHelper {
     }
 
     public static void applyChatHeaderGlassStyle(ActionBar actionBar) {
-        if (isSeparateButtonsStyle()) {
-            actionBar.setSeparateGlassButtons(true);
-            return;
-        }
-        /* M3 без отдельных кнопок убирает среднюю стеклянную плашку под заголовком и её тень. */
-        if (isMaterial3ChatHeaderStyle()) {
-            actionBar.setDrawGlassMiddlePill(false);
-            actionBar.setGlassShadowAlpha(0.0f);
-        }
+        actionBar.setSeparateGlassButtons(isSeparateButtonsStyle());
     }
 
     public static void setupGlassAvatarContainer(ChatAvatarContainer avatarContainer) {

@@ -32,6 +32,8 @@ final class RoundRecorderPanel extends FrameLayout {
     static final int CAMERA_ROW = 48;
     private final Theme.ResourcesProvider colors;
     private final boolean iosStyle;
+    private ZentibaRoundControls zentiba;
+    private boolean resumeZentiba;
     private org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory glassFactory;
     private org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundColorProvider glassColors;
     private final java.util.HashMap<View, org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable> glassViews = new java.util.HashMap<>();
@@ -247,7 +249,7 @@ final class RoundRecorderPanel extends FrameLayout {
         releaseGlassSubscriptions();
         glassFactory = factory;
         glassColors = provider;
-        if (bound) {
+        if (bound && zentiba == null) {
             refreshIosGlass();
             if (switchCamera != null) switchCamera.setBackground(glassFor(switchCamera, tonal, 20));
             if (flash != null) flash.setBackground(glassFor(flash, tonal, 20));
@@ -290,6 +292,24 @@ final class RoundRecorderPanel extends FrameLayout {
         return drawable;
     }
 
+    void configureZentiba(app.exteraless.camera.ZentibaRoundVisual visual, java.util.function.IntConsumer shapeAction, boolean resume) {
+        if (!iosStyle) return;
+        resumeZentiba = resume;
+        if (zentiba == null) {
+            zentiba = new ZentibaRoundControls(getContext(), colors, host, visual, shapeAction);
+            addView(zentiba, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        }
+    }
+
+    private void hideLegacyIosControls() {
+        cameraRow.setVisibility(GONE);
+        ((View)actions.getParent()).setVisibility(GONE);
+        pause.setVisibility(GONE);
+        lockHint.setVisibility(GONE);
+        onceGlyph.setVisibility(GONE);
+        if (shape != null) shape.setVisibility(GONE);
+    }
+
     boolean isIosStyle() { return iosStyle; }
 
     private ImageView icon(int resource, int tint) {
@@ -315,6 +335,7 @@ final class RoundRecorderPanel extends FrameLayout {
         if (bottomInset == inset && getLayoutParams() instanceof FrameLayout.LayoutParams
                 && ((FrameLayout.LayoutParams)getLayoutParams()).bottomMargin == -parentPadding) return;
         bottomInset = inset;
+        if (zentiba != null) zentiba.inset(inset);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(LayoutHelper.MATCH_PARENT, dp(HEIGHT + OVERHANG) + inset, Gravity.BOTTOM);
         lp.bottomMargin = -parentPadding;
         setLayoutParams(lp);
@@ -326,6 +347,7 @@ final class RoundRecorderPanel extends FrameLayout {
     /** Only the actual visible panel surface or floating controls own a new gesture. */
     boolean hitRecorderControl(float x, float y) {
         if (!bound || getVisibility() != VISIBLE) return false;
+        if (zentiba != null) return zentiba.hit(x, y);
         if (iosStyle) {
             return hitVisibleControl(cameraRow, x, y)
                     || hitVisibleControl((View) actions.getParent(), x, y)
@@ -346,6 +368,7 @@ final class RoundRecorderPanel extends FrameLayout {
 
     void freezeInteractions() {
         // Never allow a late tap on the outgoing recording UI to send/cancel a preview.
+        if (zentiba != null) zentiba.freeze();
         trashGlyph.setEnabled(false);
         pause.setEnabled(false);
         send.setEnabled(false);
@@ -416,11 +439,17 @@ final class RoundRecorderPanel extends FrameLayout {
             zoom.setPlateStyle(true, ColorUtils.blendARGB(surface, onSurface, .045f), accent, onAccent);
         }
         camera2ZoomRow.setVisibility(!iosStyle && zoom == null ? VISIBLE : GONE);
+        if (zentiba != null) {
+            releaseGlassSubscriptions();
+            hideLegacyIosControls();
+            zentiba.bind(flash, camera, (view, radius) -> glassFor(view, tonal, radius), resumeZentiba);
+        }
     }
 
     void unbind() {
         if (!bound) return;
         bound = false;
+        if (zentiba != null) zentiba.unbind();
         releaseGlassSubscriptions();
         setVisibility(GONE);
         cameraRow.removeView(switchCamera);
@@ -449,6 +478,11 @@ final class RoundRecorderPanel extends FrameLayout {
 
     /** All positions are fixed through the actual native lock animation. */
     void update(float alpha) {
+        if (zentiba != null) {
+            setAlpha(alpha);
+            zentiba.update();
+            return;
+        }
         boolean locked = host.isRecordLocked();
         float t = MaterialMotion.enabled() ? host.roundRecorderLockProgress() : (locked ? 1f : 0f);
         t = Math.max(0f, Math.min(1f, t));

@@ -14141,11 +14141,8 @@ public class ChatActivity extends BaseFragment implements
 
     /** Effective material top-panel style, shared by every row and the voice mini-player. */
     public boolean pinnedPlateStyle() {
-        // Use the effective header, not only the global M3/stack option. The
-        // centered chat and Saved Messages can use the same opaque pills independently.
-        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                && actionBar != null && (actionBar.hasSeparateGlassButtons()
-                || app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
+        // A selected preset owns the whole stack, even before the ActionBar is laid out.
+        return actionBar != null && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
     }
 
     /** Сдвиг содержимого панели вправо: линия закрепа встаёт внутрь подложки, а не на её скруглённый край. */
@@ -45066,21 +45063,46 @@ public class ChatActivity extends BaseFragment implements
                                     cameraContainer.setImageReceiver(imageReceiver);
 
                                     AnimatorSet allAnimators = new AnimatorSet();
-                                    animatorSet.playTogether(
-                                            ObjectAnimator.ofFloat(cameraContainer, View.SCALE_X, scale),
-                                            ObjectAnimator.ofFloat(cameraContainer, View.SCALE_Y, scale),
-                                            ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_Y, position[1] - rect.top),
-                                            ObjectAnimator.ofFloat(instantCameraView.getButtonsLayout(), View.ALPHA, 0.0f),
+                                    if (instantCameraView.usesZentibaSendTransition()) {
+                                        instantCameraView.beginZentibaSendTransition();
+                                        final float dx = position[0] - rect.left, dy = position[1] - rect.top;
+                                        final float fromX = cameraContainer.getTranslationX(), fromY = cameraContainer.getTranslationY();
+                                        final float fromScaleX = cameraContainer.getScaleX(), fromScaleY = cameraContainer.getScaleY();
+                                        final float mx = dx * .3f, my = Math.min(0f, dy) - AndroidUtilities.dp(46);
+                                        ValueAnimator flight = ValueAnimator.ofFloat(0f, .6f);
+                                        flight.setInterpolator(new android.view.animation.LinearInterpolator());
+                                        flight.addUpdateListener(animation -> {
+                                            float t = (float) animation.getAnimatedValue();
+                                            float k = t >= .599f ? 1f : (float) app.exteraless.camera.ZentibaRoundGeometry.spring(0, 0, 1, t, .5, .78)[0];
+                                            float rest = 1f-k;
+                                            cameraContainer.setTranslationX(fromX + 2f*rest*k*mx + k*k*dx);
+                                            cameraContainer.setTranslationY(fromY + 2f*rest*k*my + k*k*dy);
+                                            float size = Math.min(1.02f,k);
+                                            cameraContainer.setScaleX(fromScaleX + (scale-fromScaleX)*size);
+                                            cameraContainer.setScaleY(fromScaleY + (scale-fromScaleY)*size);
+                                        });
+                                        allAnimators.playTogether(flight,
+                                            ObjectAnimator.ofFloat(instantCameraView.getButtonsLayout(), View.ALPHA, 0f),
                                             ObjectAnimator.ofInt(instantCameraView.getPaint(), AnimationProperties.PAINT_ALPHA, 0),
-                                            ObjectAnimator.ofFloat(instantCameraView.getMuteImageView(), View.ALPHA, 0.0f)
-                                    );
-                                    animatorSet.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-                                    ObjectAnimator o = ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, position[0] - rect.left);
-                                    o.setInterpolator(CubicBezierInterpolator.DEFAULT);
+                                            ObjectAnimator.ofFloat(instantCameraView.getMuteImageView(), View.ALPHA, 0f));
+                                        allAnimators.setDuration(600);
+                                    } else {
+                                        animatorSet.playTogether(
+                                                ObjectAnimator.ofFloat(cameraContainer, View.SCALE_X, scale),
+                                                ObjectAnimator.ofFloat(cameraContainer, View.SCALE_Y, scale),
+                                                ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_Y, position[1] - rect.top),
+                                                ObjectAnimator.ofFloat(instantCameraView.getButtonsLayout(), View.ALPHA, 0.0f),
+                                                ObjectAnimator.ofInt(instantCameraView.getPaint(), AnimationProperties.PAINT_ALPHA, 0),
+                                                ObjectAnimator.ofFloat(instantCameraView.getMuteImageView(), View.ALPHA, 0.0f)
+                                        );
+                                        animatorSet.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+                                        ObjectAnimator o = ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, position[0] - rect.left);
+                                        o.setInterpolator(CubicBezierInterpolator.DEFAULT);
 
-                                    allAnimators.playTogether(o, animatorSet);
-//                                    allAnimators.setStartDelay(120);
-                                    allAnimators.setDuration(300);
+                                        allAnimators.playTogether(o, animatorSet);
+                                        allAnimators.setDuration(300);
+
+                                    }
 
                                     if (instantCameraView != null) {
                                         instantCameraView.setIsMessageTransition(true);

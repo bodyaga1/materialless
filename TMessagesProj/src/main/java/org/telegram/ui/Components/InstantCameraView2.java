@@ -181,6 +181,15 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                if (usesIosRecorderStyle()) {
+                    int save = canvas.save();
+                    clipZentiba(canvas, 0, 0, getWidth(), getHeight());
+                    super.dispatchDraw(canvas);
+                    canvas.restoreToCount(save);
+                    zentibaVisual.rim(canvas, getWidth()/2f, getHeight()/2f, Math.min(getWidth(), getHeight())/2f, dp(1), 1f);
+                    if (zentibaVisual.moving()) postInvalidateOnAnimation();
+                    return;
+                }
                 final int shape = recorderShapeValue();
                 if (shape == 0 && recorderShapeMorph == null) {
                     super.dispatchDraw(canvas);
@@ -416,6 +425,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             configureRecorderMuteBadge(muteImageView);
         }
         progressView.setIosStyle(usesIosRecorderStyle());
+        progressView.setZentibaVisual(usesIosRecorderStyle() ? zentibaVisual : null);
         setVisibilityFromPause = fromPaused;
         setVisibility(VISIBLE);
         progressView.getPaint().setAlpha(255);
@@ -495,7 +505,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 ObjectAnimator.ofFloat(muteImageView, View.ALPHA, muted && open ? 1f : 0f),
                 translationYAnimator
         );
-        visibilityAnimator.setDuration(180L);
+        visibilityAnimator.setDuration(usesIosRecorderStyle() && hasZentibaPour() && !open ? 300L : 180L);
         visibilityAnimator.setInterpolator(new DecelerateInterpolator());
         if (!open) {
             visibilityAnimator.addListener(new AnimatorListenerAdapter() {
@@ -512,6 +522,17 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             setTranslationX(0f);
         }
         visibilityAnimator.start();
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (!usesIosRecorderStyle() || hasZentibaPour() || cameraContainer.getAlpha() <= 0f
+                || textureView.getWidth() <= 0) return;
+        RectF bounds = getCameraRect();
+        getLocationOnScreen(screenPosition);
+        bounds.offset(-screenPosition[0],-screenPosition[1]);
+        zentibaVisual.under(canvas,bounds.centerX(),bounds.centerY(),Math.min(bounds.width(),bounds.height())/2,
+                longRoundSession.ringFraction(getCurrentDurationMs()),getWidth()/440f,cameraContainer.getAlpha());
     }
 
     @Override
@@ -608,7 +629,11 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         // A send that is already finishing is not cancelled by a late back press or gesture.
         if (isSendFinishing()) return;
         // Refused once the result was delivered: the recording is being sent.
-        if (session == null || !session.cancel()) return;
+        if (session == null) return;
+        final RoundVideoSession.State state = session.getStateInfo().getState();
+        if (state == RoundVideoSession.State.RELEASED || state == RoundVideoSession.State.COMPLETED) return;
+        prepareZentibaPour(true);
+        if (!session.cancel()) return;
         pendingSend = null;
         postRecordStopped(byGesture ? 0 : 6);
         if (upload != null) upload.release(true);
@@ -775,6 +800,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             lastVisibleDurationMs = Math.max(lastVisibleDurationMs, info.getRecordedDurationMs());
             if (info.getState() == RoundVideoSession.State.RECORDING) {
                 stopHeavyOperations();
+                prepareZentibaPour(false);
                 hideInitialPlaceholder();
                 setRecordingUiFrameClockActive(true);
                 updateRecordingUiFrame();
@@ -1137,7 +1163,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             return false;
         }
         if (usesIosRecorderStyle() && stateInfo.getState() == RoundVideoSession.State.PREVIEWING) {
-            boolean inside = app.exteraless.camera.RoundRecorderStyle.insideCircle(
+            boolean inside = app.exteraless.camera.ZentibaRoundGeometry.contains(zentibaVisual.motion.at(app.exteraless.camera.ZentibaRoundVisual.now()),
                     event.getX(), event.getY(), view.getWidth(), view.getHeight());
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -1301,7 +1327,10 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     @Override
     protected void updateRecorderPanelZoom(RoundRecorderPanel panel) {
         final float max = capabilities == null ? 1f : Math.max(1f, capabilities.getMaximumZoomRatio());
-        panel.updateCamera2Zoom(max, 1f + zoomProgress * (max - 1f), recorderPanelZoomAction);
+        if (usesIosRecorderStyle()) {
+            updateZentibaZoom(1f, stateInfo != null && stateInfo.canControlCamera() ? max : 1f,
+                    1f + zoomProgress*(max-1f), recorderPanelZoomAction);
+        } else panel.updateCamera2Zoom(max, 1f + zoomProgress * (max - 1f), recorderPanelZoomAction);
     }
 
     private void updateTranslationY() {
@@ -1599,7 +1628,9 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             }
             canvas.translate(-imageReceiver.getImageX(), -imageReceiver.getImageY());
             final int localShape = recorderShapeValue();
-            if (localShape != 0 || recorderShapeMorph != null) {
+            if (clipZentiba(canvas, imageReceiver.getImageX(), imageReceiver.getImageY(),
+                    imageReceiver.getImageWidth(), imageReceiver.getImageHeight())) { /* outgoing shape */ }
+            else if (localShape != 0 || recorderShapeMorph != null) {
                 if (localShapeMask == null) localShapeMask = new app.exteraless.camera.LocalRoundVideoShape.Mask();
                 if (recorderShapeMorph != null) localShapeMask.clipMorph(canvas, recorderShapeMorph,
                         imageReceiver.getImageX(), imageReceiver.getImageY(), imageReceiver.getImageWidth(), imageReceiver.getImageHeight());

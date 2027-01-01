@@ -32,6 +32,8 @@ public final class RoundVideoProgressView extends FrameLayout {
     private boolean recording;
     private boolean recorderPanel;
     private boolean iosStyle;
+    private app.exteraless.camera.ZentibaRoundVisual zentibaVisual;
+    public void setZentibaVisual(app.exteraless.camera.ZentibaRoundVisual v) {zentibaVisual = v; invalidate();}
     private final Paint iosProgressPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Theme.ResourcesProvider resourcesProvider;
     private RoundVideoPlaybackProgress expressiveRing;
@@ -102,7 +104,7 @@ public final class RoundVideoProgressView extends FrameLayout {
             float inset = AndroidUtilities.dp(4);
             arcBounds.set(inset, inset, getWidth() - inset, getHeight() - inset);
             iosProgressPaint.setAlpha(Math.round(progressPaint.getAlpha() * .6f));
-            canvas.drawArc(arcBounds, -90f, progress * 360f, false, iosProgressPaint);
+            if (zentibaVisual == null) canvas.drawArc(arcBounds, -90f, progress * 360f, false, iosProgressPaint);
         } else if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
             if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
             expressiveRing.drawShapedRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,

@@ -353,6 +353,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
+                if (usesIosRecorderStyle()) {
+                    int save = canvas.save();
+                    clipZentiba(canvas, 0, 0, getWidth(), getHeight());
+                    super.dispatchDraw(canvas);
+                    canvas.restoreToCount(save);
+                    zentibaVisual.rim(canvas, getWidth()/2f, getHeight()/2f, Math.min(getWidth(), getHeight())/2f, dp(1), 1f);
+                    if (zentibaVisual.moving()) postInvalidateOnAnimation();
+                    return;
+                }
                 final int shape = recorderShapeValue();
                 if (shape == 0 && recorderShapeMorph == null) {
                     super.dispatchDraw(canvas);
@@ -562,7 +571,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             @Override
             protected void onDraw(Canvas canvas) {
                 int save = canvas.save();
-                if (recorderShapeMorph != null) shapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
+                if (clipZentiba(canvas, 0, 0, getWidth(), getHeight())) { /* active harmonic mask */ }
+                else if (recorderShapeMorph != null) shapeMask.clipMorph(canvas, recorderShapeMorph, 0, 0, getWidth(), getHeight());
                 else shapeMask.clip(canvas, recorderShapeValue(), 0, 0, getWidth(), getHeight());
                 super.onDraw(canvas);
                 if (needDrawFlickerStub) {
@@ -817,6 +827,15 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         updateTranslationY();
     }
 
+    private final java.util.function.DoubleConsumer zentibaZoomAction = value -> {
+        if (useRatioZoom && hasRatioZoomSession() && cameraReady) applyZoomStep((float)value, true);
+    };
+
+    @Override protected void updateRecorderPanelZoom(RoundRecorderPanel panel) {
+        if (usesIosRecorderStyle() && useRatioZoom && hasRatioZoomSession() && cameraReady)
+            updateZentibaZoom(zoomMinRatio(), zoomMaxRatio(), currentCameraZoomRatio(), zentibaZoomAction);
+    }
+
     private int internalPaddingBottom;
 
     public void setInternalPadding(int padding) {
@@ -989,10 +1008,14 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
+    @Override protected boolean isZentibaPreviewChild(View child) {
+        return super.isZentibaPreviewChild(child) || child == textureOverlayView;
+    }
+
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        if (!usesIosRecorderStyle() || progress <= 0f || cameraContainer.getAlpha() <= 0f) return;
+        if (!usesIosRecorderStyle() || hasZentibaPour() || cameraContainer.getAlpha() <= 0f) return;
         // Draw over the actual preview's clipped circle, not behind its texture.
         float inset = dp(4);
         float x = cameraContainer.getX(), y = cameraContainer.getY();
@@ -1006,7 +1029,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         canvas.save();
         if (!flipAnimationInProgress) canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(),
                 iosRecordingRect.centerX(), iosRecordingRect.centerY());
-        canvas.drawArc(iosRecordingRect, -90f, 360f * progress, false, iosRecordingProgress);
+        zentibaVisual.under(canvas, iosRecordingRect.centerX(), iosRecordingRect.centerY(),
+                Math.min(iosRecordingRect.width(), iosRecordingRect.height()) / 2f, progress, getWidth()/440f, paint.getAlpha()/255f);
         canvas.restore();
     }
 
@@ -1282,7 +1306,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             @Override
             public void onSurfaceTextureUpdated(SurfaceTexture surface) {
-
+                if (cameraReady) prepareZentibaPour(false);
             }
         });
         cameraContainer.addView(textureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -1384,7 +1408,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             setTranslationX(0);
         }
         final boolean expressiveMotion = app.exteraless.appearance.MaterialMotion.enabled();
-        animatorSet.setDuration(expressiveMotion ? 260 : 180);
+        animatorSet.setDuration(usesIosRecorderStyle() && hasZentibaPour() && !open ? 300 : expressiveMotion ? 260 : 180);
         animatorSet.setInterpolator(expressiveMotion ? CubicBezierInterpolator.EASE_OUT_QUINT : new DecelerateInterpolator());
         animatorSet.start();
     }
@@ -1544,6 +1568,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void cancel(boolean byGesture) {
+        prepareZentibaPour(true);
         clearInitialCameraTimeout();
         cancelCameraFlip();
         cancelZoomGestures();
@@ -4670,7 +4695,8 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     private boolean insideIosPreview(float x, float y) {
         float width = cameraContainer.getWidth();
         float height = cameraContainer.getHeight();
-        return app.exteraless.camera.RoundRecorderStyle.insideCircle(
+        return app.exteraless.camera.ZentibaRoundGeometry.contains(
+                zentibaVisual.motion.at(app.exteraless.camera.ZentibaRoundVisual.now()),
                 x - cameraContainer.getX(), y - cameraContainer.getY(), width, height);
     }
 
