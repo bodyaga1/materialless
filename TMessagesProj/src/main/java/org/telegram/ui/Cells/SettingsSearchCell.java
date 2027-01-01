@@ -38,6 +38,9 @@ public class SettingsSearchCell extends FrameLayout {
     private boolean needDivider;
     private int left;
     private boolean materialMultiline;
+    private boolean localSetting, materialLocalText;
+    private float materialFontScale = 1f;
+    private int materialDensityDpi;
 
     public static class VerticalImageSpan extends ImageSpan {
 
@@ -82,6 +85,7 @@ public class SettingsSearchCell extends FrameLayout {
 
     public SettingsSearchCell(Context context) {
         super(context);
+        materialDensityDpi = getResources().getConfiguration().densityDpi;
 
         textView = new TextView(context);
         textView.setTypeface(AndroidUtilities.regular());
@@ -113,14 +117,26 @@ public class SettingsSearchCell extends FrameLayout {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         final boolean material = RecyclerListView.isMaterialSettingsRow(this);
-        if (materialMultiline != material) {
+        final boolean scaleLocalText = material && localSetting;
+        final float fontScale = scaleLocalText ? getResources().getConfiguration().fontScale : 1f;
+        final int densityDpi = getResources().getConfiguration().densityDpi;
+        final boolean fullText = scaleLocalText && fontScale > 1f;
+        if (materialMultiline != material || materialLocalText != scaleLocalText
+                || materialFontScale != fontScale || materialDensityDpi != densityDpi) {
             materialMultiline = material;
+            materialLocalText = scaleLocalText;
+            materialFontScale = fontScale;
+            materialDensityDpi = densityDpi;
+            int unit = scaleLocalText ? TypedValue.COMPLEX_UNIT_SP : TypedValue.COMPLEX_UNIT_DIP;
+            int maxLines = fullText ? Integer.MAX_VALUE : material ? 2 : 1;
+            textView.setTextSize(unit, 16);
             textView.setSingleLine(!material);
-            textView.setMaxLines(material ? 2 : 1);
-            textView.setEllipsize(TextUtils.TruncateAt.END);
+            textView.setMaxLines(maxLines);
+            textView.setEllipsize(fullText ? null : TextUtils.TruncateAt.END);
+            valueTextView.setTextSize(unit, 13);
             valueTextView.setSingleLine(!material);
-            valueTextView.setMaxLines(material ? 2 : 1);
-            valueTextView.setEllipsize(material ? TextUtils.TruncateAt.END : null);
+            valueTextView.setMaxLines(maxLines);
+            valueTextView.setEllipsize(material && !fullText ? TextUtils.TruncateAt.END : null);
         }
 
         final int width = MeasureSpec.getSize(widthMeasureSpec);
@@ -161,7 +177,15 @@ public class SettingsSearchCell extends FrameLayout {
         }
     }
 
+    private void setLocalSetting(boolean value) {
+        if (localSetting != value) {
+            localSetting = value;
+            requestLayout();
+        }
+    }
+
     public void setTextAndValueAndIcon(CharSequence text, String[] value, int icon, boolean divider) {
+        setLocalSetting(true);
         textView.setText(text);
         LayoutParams layoutParams = (LayoutParams) textView.getLayoutParams();
         layoutParams.leftMargin = AndroidUtilities.dp(LocaleController.isRTL ? 16 : 71);
@@ -202,6 +226,7 @@ public class SettingsSearchCell extends FrameLayout {
     }
 
     public void setTextAndValue(CharSequence text, String[] value, boolean faq, boolean divider) {
+        setLocalSetting(!faq);
         LayoutParams layoutParams = (LayoutParams) textView.getLayoutParams();
         if (faq) {
             valueTextView.setText(text);

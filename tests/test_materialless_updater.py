@@ -541,8 +541,12 @@ public class SaveHeaderTest {
         from java_source import java_block
         source = (JAVA / "org/telegram/ui/Cells/SettingsSearchCell.java").read_text(encoding="utf-8")
         measure = java_block(source, "protected void onMeasure(")
+        binding = java_block(source, "private void setLocalSetting(")
+        self.assertIn("setLocalSetting(true);", java_block(source, "public void setTextAndValueAndIcon("))
+        self.assertIn("setLocalSetting(!faq);", java_block(source, "public void setTextAndValue("))
         harness = (ROOT / "tests/updater/SettingsSearchLayoutTest.java").read_text(encoding="utf-8")
-        self.run_java("SettingsSearchLayoutTest", harness.replace("// PRODUCTION_MEASURE", measure))
+        self.run_java("SettingsSearchLayoutTest", harness.replace("// PRODUCTION_MEASURE", measure)
+                      .replace("// PRODUCTION_BINDING_POLICY", binding))
 
     def test_settings_search_resolves_resource_aliases(self):
         source = (JAVA / "tw/nekomimi/nekogram/helpers/SettingsHelper.java").read_text(encoding="utf-8")

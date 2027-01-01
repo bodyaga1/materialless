@@ -310,6 +310,8 @@ public class PillStackView extends FrameLayout {
             cancelSwipe(isSwipingUp);
             return;
         }
+        // The finger can reverse or travel further between the last MOVE and UP.
+        handleSwipeProgress(dy);
         boolean canSwitch = true;
         if (!PillStackConfig.infiniteScrolling()) {
             int next = isSwipingUp ? currentIndex + 1 : currentIndex - 1;
@@ -339,6 +341,8 @@ public class PillStackView extends FrameLayout {
             float overscroll = getHeight() * (float) (1.0 - 1.0 / (progress * 0.18f + 1.0));
             current.setTranslationY(up ? -overscroll : overscroll);
             current.setAlpha(1f);
+            current.setScaleX(1f);
+            current.setScaleY(1f);
             return;
         }
         float value = Math.min(progress, 1f);

@@ -86,6 +86,7 @@ final class MaterialAccentActivity extends BaseFragment {
         presetScroll.setFillViewport(true);
         presetButtons = new LinearLayout(context);
         presetButtons.setOrientation(LinearLayout.HORIZONTAL);
+        presetButtons.setGravity(Gravity.CENTER_VERTICAL);
         presetScroll.addView(presetButtons);
         form.addView(presetScroll, ExpressiveStyle.row(-1, -2, 0, 0));
 
@@ -241,7 +242,7 @@ final class MaterialAccentActivity extends BaseFragment {
         button.setOrientation(LinearLayout.VERTICAL);
         button.setGravity(Gravity.CENTER);
         button.setMinimumWidth(dp(52));
-        button.setMinimumHeight(dp(48));
+        button.setMinimumHeight(dp(54));
         button.setPadding(dp(4), dp(5), dp(4), dp(5));
         button.setBackground(ExpressiveStyle.button(fill, 18, 0));
         TextView number = ExpressiveStyle.label(button.getContext(), title, 16, ExpressiveStyle.ink(fill), true);
@@ -266,7 +267,7 @@ final class MaterialAccentActivity extends BaseFragment {
         button.setSelected(selected);
         button.setContentDescription(title.equals("+") ? tr("Добавить пресет", "Add preset") : tr("Пресет ", "Preset ") + title);
         button.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(54), 1);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
         if (presetButtons.getChildCount() > 0) params.setMarginStart(dp(5));
         presetButtons.addView(button, params);
     }
