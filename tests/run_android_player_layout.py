@@ -7,11 +7,13 @@ import re
 import shutil
 import sys
 import tempfile
+import io
+import zipfile
 from pathlib import Path
 
 from java_source import java_block
 from run_android_expressive import graphics_jar
-from run_android_formatting import JAVA, ROOT, between, run_instrumentation, source
+from run_android_formatting import GRADLE, JAVA, ROOT, between, run_instrumentation, source
 
 PACKAGE = 'app.materialless.playerlayouttest'
 PLAYER = 'app/exteraless/player/'
@@ -30,6 +32,7 @@ def generate(out):
         write(name, source(PLAYER + name + '.java'))
     write('LayoutHelper', source('org/telegram/ui/Components/LayoutHelper.java'))
     sheet = source(PLAYER + 'PlayerSheet.java')
+    bottom = source('org/telegram/ui/ActionBar/BottomSheet.java')
     style = source(PLAYER + 'PlayerStyle.java')
     utilities = source('org/telegram/messenger/AndroidUtilities.java')
     config = (ROOT / 'TMessagesProj/src/main/kotlin/app/exteraless/appearance/AppearanceConfig.kt').read_text(encoding='utf-8')
@@ -106,6 +109,22 @@ def generate(out):
         ('// CONFIG', '\n'.join(local_config)), ('// ICONS', icons), ('// ROWS', rows),
         ('// APPLY_STYLE', style_layout), ('// ACTION_STYLE', action_layout), ('// PLAYER_LAYOUT', geometry), ('// PLAYER_VIEWPORT', java_block(sheet, 'private class PlayerViewport extends ViewGroup')),
         ('// COVER_GESTURE', java_block(sheet, 'private boolean onCoverTouch(') + '\n' + java_block(sheet, 'private void setCoverDrag(')),
+        ('// BOTTOMSHEET_GATE', '\n'.join(java_block(bottom, signature) for signature in (
+            'protected boolean isNestedScrollAllowed(', 'protected boolean tracksNestedTranslationOwnership(',
+            'protected boolean isolatesNestedScrollSessions('))),
+        ('// PLAYER_GATE', '\n'.join(java_block(sheet, signature) for signature in (
+            'protected boolean isNestedScrollAllowed(', 'protected boolean tracksNestedTranslationOwnership(',
+            'protected boolean isolatesNestedScrollSessions('))),
+        ('// BOTTOMSHEET_NESTED', '\n'.join(java_block(bottom, signature) for signature in (
+            'public boolean onStartNestedScroll(', 'public void onNestedScrollAccepted(',
+            'public void onStopNestedScroll(', 'public void onNestedScroll(',
+            'public void onNestedPreScroll(', 'public boolean onNestedFling(',
+            'public boolean onNestedPreFling(', 'public int getNestedScrollAxes(',
+            'private boolean isNestedSessionAllowed(', 'private void clearNestedSession(',
+            'public void suppressOwnedNestedSession(',
+            'private boolean canOwnNestedTranslation(', 'private void noteOwnedNestedTranslation(',
+            'public void settleOwnedNestedTranslation(')).replace(
+            'ViewCompat.SCROLL_AXIS_VERTICAL', 'View.SCROLL_AXIS_VERTICAL')),
     ):
         if test.count(marker) != 1:
             raise ValueError(f'Expected one {marker} fixture placeholder')
@@ -117,8 +136,17 @@ def generate(out):
     shutil.copyfile(JAVA.parent / 'assets/fonts/rmedium.ttf', assets / 'rmedium.ttf')
 
 
+def graphics_and_nested_jar(temp):
+    jar = graphics_jar(temp)
+    core = next((GRADLE / 'caches/modules-2/files-2.1/androidx.core/core/1.19.0').glob('*/*.aar'))
+    helper = 'androidx/core/view/NestedScrollingParentHelper.class'
+    with zipfile.ZipFile(core) as aar, zipfile.ZipFile(io.BytesIO(aar.read('classes.jar'))) as src, zipfile.ZipFile(jar, 'a') as dest:
+        dest.writestr(helper, src.read(helper))
+    return jar
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as temp:
         run_instrumentation(sys.argv[1], PACKAGE, 'PlayerLayoutTest', 'player viewport reachability prototype', generate,
-                            [graphics_jar(temp)], screenshots=Path(sys.argv[2]), timeout=90,
+                            [graphics_and_nested_jar(temp)], screenshots=Path(sys.argv[2]), timeout=90,
                             components='<activity android:name=".PlayerLayoutTest$Host" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>')

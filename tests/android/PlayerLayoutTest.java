@@ -1,6 +1,8 @@
 import static app.materialless.playerlayouttest.AndroidUtilities.dp;
 
 import android.app.Instrumentation;
+import android.animation.AnimatorSet;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.Context;
@@ -502,6 +504,166 @@ public class PlayerLayoutTest extends Instrumentation {
         return bounds;
     }
 
+    // Exact extracted callbacks on real native nested View state. Dismiss and
+    // animation endpoints are counters, not a full BottomSheet/LyricsView runtime.
+    static class NestedGateBase extends FrameLayout {
+        protected boolean allowNestedScroll=true;
+        NestedGateBase(Context c){super(c);}
+        // BOTTOMSHEET_GATE
+    }
+
+    static final class NestedGate extends NestedGateBase {
+        final Probe.PlayerLayout layout;
+        final View containerView;
+        final View container=this;
+        final androidx.core.view.NestedScrollingParentHelper nestedScrollingParentHelper;
+        View nestedScrollChild,nestedSessionTarget;
+        boolean dismissed,startedTracking,closing,nestedSessionSuppressed;
+        float nestedOwnedTranslation=Float.NaN,morphProgress=-1f;
+        AnimatorSet currentAnimation,currentSheetAnimation;
+        ValueAnimator keyboardContentAnimator;
+        Runnable startAnimationRunnable;
+        int cancelCalls,dismissChecks,translationCalls;
+        NestedGate(Context c,Probe p) {
+            super(c);layout=p.layout;containerView=p.root;
+            nestedScrollingParentHelper=new androidx.core.view.NestedScrollingParentHelper(this);
+        }
+        boolean canDismissWithSwipe(){return false;}
+        void cancelCurrentAnimation(){if(currentAnimation!=null){currentAnimation.cancel();currentAnimation=null;}cancelCalls++;}
+        void checkDismiss(float x,float y){dismissChecks++;}
+        void onContainerViewTranslation(){translationCalls++;}
+        // PLAYER_GATE
+        // BOTTOMSHEET_NESTED
+    }
+
+    private void resizeNested(Probe p,int w,int h) {
+        p.root.setLayoutParams(new FrameLayout.LayoutParams(dp(w),dp(h)));
+        p.layoutAt(w,h,0,0);
+    }
+
+    private void nestedChain(Probe p,NestedGate gate,View child) {
+        check(child.isAttachedToWindow(),"nested chain not attached");
+        final int axes=View.SCROLL_AXIS_VERTICAL;
+        NestedGateBase defaultGate=new NestedGateBase(p.root.getContext());
+        check(defaultGate.isNestedScrollAllowed() && !defaultGate.tracksNestedTranslationOwnership()
+                && !defaultGate.isolatesNestedScrollSessions(),"other-sheet default changed");
+        defaultGate.allowNestedScroll=false;
+        check(!defaultGate.isNestedScrollAllowed(),"other-sheet disabled flag changed");
+        check(!p.layout.compact && child.startNestedScroll(axes),"normal native nested chain not accepted");
+        check(gate.getNestedScrollAxes()==axes && p.viewport.scroll.getNestedScrollAxes()==0,"normal ScrollView stole old BottomSheet route");
+        child.dispatchNestedScroll(0,0,0,-dp(24),null);
+        check(p.root.getTranslationY()==dp(24),"normal real BottomSheet callback did not translate");
+        int[] consumed={0,0};
+        child.dispatchNestedPreScroll(0,dp(24),consumed,null);
+        check(consumed[1]==dp(24) && p.root.getTranslationY()==0,"normal real BottomSheet pre-scroll changed");
+        child.stopNestedScroll();
+        check(gate.getNestedScrollAxes()==0 && gate.dismissChecks==1,"normal nested stop bookkeeping changed");
+
+        check(child.startNestedScroll(axes),"normal nested parent lost before resize");
+        child.dispatchNestedScroll(0,0,0,-dp(24),null);
+        check(p.root.getTranslationY()==dp(24),"owned drag did not translate before resize");
+        resizeNested(p,480,220);
+        check(p.layout.compact && !gate.isNestedScrollAllowed(),"compact gate did not update");
+        int cancelBefore=gate.cancelCalls, dismissBefore=gate.dismissChecks;
+        gate.suppressOwnedNestedSession();
+        check(p.root.getTranslationY()==0,"owned pre-compact drag translation stranded");
+        child.dispatchNestedScroll(0,0,0,-dp(24),null);
+        consumed[0]=consumed[1]=0;
+        child.dispatchNestedPreScroll(0,dp(24),consumed,null);
+        check(p.root.getTranslationY()==0 && consumed[1]==0 && gate.cancelCalls==cancelBefore,"stale sheet nested parent consumed compact gesture");
+        child.stopNestedScroll();
+        check(gate.getNestedScrollAxes()==0 && gate.dismissChecks==dismissBefore,"stale nested stop dismissed sheet or lost bookkeeping");
+
+        check(child.startNestedScroll(axes),"compact native nested chain not accepted");
+        check(gate.getNestedScrollAxes()==0 && p.viewport.scroll.getNestedScrollAxes()==axes,"compact unconsumed route escaped viewport");
+        int offset=p.viewport.scroll.getScrollY();
+        child.dispatchNestedScroll(0,0,0,dp(48),null);
+        check(p.viewport.scroll.getScrollY()>offset && p.root.getTranslationY()==0,"compact native handoff did not scroll viewport independently");
+        child.dispatchNestedScroll(0,0,0,-dp(48),null);
+        check(p.viewport.scroll.getScrollY()==offset && p.root.getTranslationY()==0,"reverse compact nested handoff failed");
+        resizeNested(p,390,780);
+        check(!p.layout.compact && gate.isNestedScrollAllowed(),"fitting gate not restored");
+        child.dispatchNestedScroll(0,0,0,dp(48),null);
+        check(p.viewport.scroll.getScrollY()==0 && p.root.getTranslationY()==0,"stale viewport consumed fitting nested event");
+        child.stopNestedScroll();
+        check(p.viewport.scroll.getNestedScrollAxes()==0,"viewport nested stop bookkeeping lost");
+        check(child.startNestedScroll(axes) && gate.getNestedScrollAxes()==axes,"normal nested parent not restored after resize");
+        child.dispatchNestedScroll(0,0,0,-dp(20),null);
+        resizeNested(p,480,220);
+        dismissBefore=gate.dismissChecks;
+        child.stopNestedScroll();
+        check(p.root.getTranslationY()==0 && gate.dismissChecks==dismissBefore,"suppressed stop failed owned settlement fallback");
+
+        // Negative controls: translation not owned by nested drag must survive.
+        for(int variant=0;variant<4;variant++) {
+            resizeNested(p,390,780);
+            p.root.setTranslationY(variant==0?dp(12):0);
+            check(child.startNestedScroll(axes),"normal negative-control chain not accepted");
+            child.dispatchNestedScroll(0,0,0,-dp(24),null);
+            if(variant==1) p.root.setTranslationY(dp(37));
+            if(variant==2) gate.currentSheetAnimation=new AnimatorSet();
+            if(variant==3) gate.morphProgress=.5f;
+            float untouched=p.root.getTranslationY();
+            resizeNested(p,480,220);
+            dismissBefore=gate.dismissChecks;
+            gate.suppressOwnedNestedSession();
+            child.stopNestedScroll();
+            check(p.root.getTranslationY()==untouched && gate.dismissChecks==dismissBefore,"non-owned/competing animation translation reset variant="+variant);
+            gate.currentSheetAnimation=null;
+            gate.morphProgress=-1f;
+            p.root.setTranslationY(0);
+        }
+        // Fitting -> compact -> fitting while the original native nested parent is
+        // still accepted: reopening the global gate must not revive that sequence.
+        resizeNested(p,390,780);
+        check(child.startNestedScroll(axes),"roundtrip normal chain not accepted");
+        child.dispatchNestedScroll(0,0,0,-dp(24),null);
+        check(p.root.getTranslationY()==dp(24),"roundtrip initial owned translation missing");
+        resizeNested(p,480,220);
+        gate.suppressOwnedNestedSession();
+        resizeNested(p,390,780);
+        check(gate.isNestedScrollAllowed() && child.hasNestedScrollingParent() && gate.getNestedScrollAxes()==axes,
+                "roundtrip incorrectly ended original native session");
+        check(!gate.onStartNestedScroll(child,child,axes),"same suppressed target accepted before matching stop");
+        cancelBefore=gate.cancelCalls;dismissBefore=gate.dismissChecks;
+        child.dispatchNestedScroll(0,0,0,-dp(24),null);
+        consumed[0]=consumed[1]=0;
+        child.dispatchNestedPreScroll(0,dp(24),consumed,null);
+        check(p.root.getTranslationY()==0 && consumed[1]==0 && gate.cancelCalls==cancelBefore,"roundtrip reopened stale nested translation");
+        child.stopNestedScroll();
+        check(gate.getNestedScrollAxes()==0 && gate.dismissChecks==dismissBefore,"roundtrip stale stop dismissed or lost bookkeeping");
+        check(child.startNestedScroll(axes),"fresh same-target session rejected after matching stop");
+        child.dispatchNestedScroll(0,0,0,-dp(20),null);
+        check(p.root.getTranslationY()==dp(20),"fresh same-target nested translation blocked");
+        child.dispatchNestedPreScroll(0,dp(20),consumed,null);
+        child.stopNestedScroll();
+        check(p.root.getTranslationY()==0 && gate.dismissChecks==dismissBefore+1,"fresh session did not finish normally");
+
+        // A different actual native child may start a fresh accepted session before
+        // the suppressed child's stop. The stale child's callbacks must not clear it.
+        View fresh=new View(p.root.getContext());
+        fresh.setNestedScrollingEnabled(true);
+        p.lyricsPanel.addView(fresh,new LinearLayout.LayoutParams(1,1));
+        check(fresh.isAttachedToWindow() && child.startNestedScroll(axes),"replacement-child roundtrip not attached/accepted");
+        child.dispatchNestedScroll(0,0,0,-dp(20),null);
+        resizeNested(p,480,220);
+        gate.suppressOwnedNestedSession();
+        resizeNested(p,390,780);
+        check(fresh.startNestedScroll(axes) && gate.getNestedScrollAxes()==axes,"legitimate new target not accepted");
+        cancelBefore=gate.cancelCalls;dismissBefore=gate.dismissChecks;
+        child.dispatchNestedScroll(0,0,0,-dp(20),null);
+        child.stopNestedScroll();
+        check(p.root.getTranslationY()==0 && gate.cancelCalls==cancelBefore && gate.dismissChecks==dismissBefore
+                && gate.getNestedScrollAxes()==axes,"superseded old target consumed or cleared fresh accepted session");
+        fresh.dispatchNestedScroll(0,0,0,-dp(20),null);
+        check(p.root.getTranslationY()==dp(20),"legitimate new target translation blocked");
+        fresh.dispatchNestedPreScroll(0,dp(20),consumed,null);
+        fresh.stopNestedScroll();
+        check(p.root.getTranslationY()==0 && gate.getNestedScrollAxes()==0 && gate.dismissChecks==dismissBefore+1,"fresh replacement target did not finish normally");
+        p.lyricsPanel.removeView(fresh);
+        evidence.append("native nested parent chain + exact BottomSheet callback gates and ownership (synthetic child/counter endpoints, not full LyricsView/BottomSheet)\n");
+    }
+
     private void attachedScrollAndTouch(Probe p) {
         check(p.root.isAttachedToWindow(), "touch host not attached");
         compactReachability(p);
@@ -602,6 +764,27 @@ public class PlayerLayoutTest extends Instrumentation {
                         check(attachedClicks[0]==1 && attachedClicks[1]==1 && attachedClicks[2]==1,"attached play/header targets not clicked exactly once");
                         check(attached[0].viewport.scroll.getScrollY()>0,"native accessibility scroll did not advance");
                     }catch(Throwable e){error[0]=e;}});
+                }
+                if(error[0]==null) {
+                    Probe[] nestedProbe={null};
+                    NestedGate[] nestedGate={null};
+                    View[] nestedChild={null};
+                    runOnMainSync(()->{
+                        Context context=context(160,1f,false,false);
+                        configure(PlayerStyle.COVER_CARD,1,true,true,false,"");
+                        Probe p=new Probe(context,false);
+                        NestedGate gate=new NestedGate(activity,p);
+                        View child=new View(context);
+                        child.setNestedScrollingEnabled(true);
+                        p.lyricsPanel.setVisibility(View.VISIBLE);
+                        p.lyricsPanel.addView(child,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+                        activity.setContentView(gate);
+                        gate.addView(p.root,new FrameLayout.LayoutParams(dp(390),dp(780)));
+                        p.layoutAt(390,780,0,0);
+                        nestedProbe[0]=p;nestedGate[0]=gate;nestedChild[0]=child;
+                    });
+                    waitForIdleSync();
+                    runOnMainSync(()->{try {nestedChain(nestedProbe[0],nestedGate[0],nestedChild[0]);}catch(Throwable e){error[0]=e;}});
                 }
             }catch(Throwable e){error[0]=e;}
             finally { if(host!=null) { Host activity=host;runOnMainSync(activity::finish); } }

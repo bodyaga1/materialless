@@ -360,6 +360,9 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         private Rect rect = new Rect();
         private Paint backgroundPaint = new Paint();
         private boolean keyboardChanged;
+        private float nestedOwnedTranslation = Float.NaN;
+        private View nestedSessionTarget;
+        private boolean nestedSessionSuppressed;
 
         /**
          * Сброс состояния перетаскивания. Нужен predictive back'у: жест «назад» приходит
@@ -399,39 +402,58 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         @Override
         public boolean onStartNestedScroll(@NonNull View child, @NonNull View target, int nestedScrollAxes) {
             return !(nestedScrollChild != null && child != nestedScrollChild) &&
-                    !dismissed && allowNestedScroll && nestedScrollAxes == ViewCompat.SCROLL_AXIS_VERTICAL && !canDismissWithSwipe();
+                    !(isolatesNestedScrollSessions() && nestedSessionSuppressed && target == nestedSessionTarget) &&
+                    !dismissed && isNestedScrollAllowed() && nestedScrollAxes == ViewCompat.SCROLL_AXIS_VERTICAL && !canDismissWithSwipe();
         }
 
         @Override
         public void onNestedScrollAccepted(@NonNull View child, @NonNull View target, int nestedScrollAxes) {
+            if (isolatesNestedScrollSessions()) {
+                if (nestedSessionSuppressed && target == nestedSessionTarget) return;
+                if (nestedSessionSuppressed) settleOwnedNestedTranslation();
+                nestedSessionTarget = target;
+                nestedSessionSuppressed = !isNestedScrollAllowed();
+            }
             nestedScrollingParentHelper.onNestedScrollAccepted(child, target, nestedScrollAxes);
-            if (dismissed || !allowNestedScroll) {
+            nestedOwnedTranslation = Float.NaN;
+            if (dismissed || !isNestedSessionAllowed(target)) {
                 return;
             }
             cancelCurrentAnimation();
+            if (canOwnNestedTranslation() && containerView.getTranslationY() == 0f) {
+                nestedOwnedTranslation = 0f;
+            }
         }
 
         @Override
         public void onStopNestedScroll(@NonNull View target) {
+            if (isolatesNestedScrollSessions() && target != nestedSessionTarget) return;
             nestedScrollingParentHelper.onStopNestedScroll(target);
-            if (dismissed || !allowNestedScroll) {
+            if (dismissed || !isNestedSessionAllowed(target)) {
+                if (!dismissed) settleOwnedNestedTranslation();
+                clearNestedSession();
+                nestedOwnedTranslation = Float.NaN;
                 return;
             }
+            clearNestedSession();
+            nestedOwnedTranslation = Float.NaN;
             checkDismiss(0, 0);
         }
 
         @Override
         public void onNestedScroll(@NonNull View target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed) {
-            if (dismissed || !allowNestedScroll) {
+            if (dismissed || !isNestedSessionAllowed(target)) {
                 return;
             }
             cancelCurrentAnimation();
             if (dyUnconsumed != 0) {
                 float currentTranslation = containerView.getTranslationY();
+                float before = currentTranslation;
                 currentTranslation -= dyUnconsumed;
                 if (currentTranslation < 0) {
                     currentTranslation = 0;
                 }
+                noteOwnedNestedTranslation(before, currentTranslation);
                 containerView.setTranslationY(currentTranslation);
                 onContainerViewTranslation();
                 container.invalidate();
@@ -440,17 +462,19 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
 
         @Override
         public void onNestedPreScroll(@NonNull View target, int dx, int dy, @NonNull int[] consumed) {
-            if (dismissed || !allowNestedScroll) {
+            if (dismissed || !isNestedSessionAllowed(target)) {
                 return;
             }
             cancelCurrentAnimation();
             float currentTranslation = containerView.getTranslationY();
             if (currentTranslation > 0 && dy > 0) {
+                float before = currentTranslation;
                 currentTranslation -= dy;
                 consumed[1] = dy;
                 if (currentTranslation < 0) {
                     currentTranslation = 0;
                 }
+                noteOwnedNestedTranslation(before, currentTranslation);
                 containerView.setTranslationY(currentTranslation);
                 onContainerViewTranslation();
                 container.invalidate();
@@ -470,6 +494,55 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
         @Override
         public int getNestedScrollAxes() {
             return nestedScrollingParentHelper.getNestedScrollAxes();
+        }
+
+        private boolean isNestedSessionAllowed(View target) {
+            if (!isolatesNestedScrollSessions()) return isNestedScrollAllowed();
+            if (target != nestedSessionTarget || nestedSessionSuppressed) return false;
+            if (!isNestedScrollAllowed()) {
+                nestedSessionSuppressed = true;
+                return false;
+            }
+            return true;
+        }
+
+        private void clearNestedSession() {
+            if (!isolatesNestedScrollSessions()) return;
+            nestedSessionTarget = null;
+            nestedSessionSuppressed = false;
+        }
+
+        public void suppressOwnedNestedSession() {
+            if (isolatesNestedScrollSessions() && nestedSessionTarget != null) {
+                nestedSessionSuppressed = true;
+            }
+            settleOwnedNestedTranslation();
+        }
+
+        private boolean canOwnNestedTranslation() {
+            return tracksNestedTranslationOwnership() && containerView != null && !startedTracking
+                    && currentAnimation == null && currentSheetAnimation == null && startAnimationRunnable == null
+                    && (keyboardContentAnimator == null || !keyboardContentAnimator.isStarted());
+        }
+
+        private void noteOwnedNestedTranslation(float before, float after) {
+            if (Float.isNaN(nestedOwnedTranslation)) return;
+            if (!canOwnNestedTranslation() || before != nestedOwnedTranslation) {
+                nestedOwnedTranslation = Float.NaN;
+                return;
+            }
+            nestedOwnedTranslation = after;
+        }
+
+        public void settleOwnedNestedTranslation() {
+            if (isNestedScrollAllowed() && !nestedSessionSuppressed) return;
+            float owned = nestedOwnedTranslation;
+            nestedOwnedTranslation = Float.NaN;
+            if (dismissed || Float.isNaN(owned) || owned <= 0f || !canOwnNestedTranslation()
+                    || containerView.getTranslationY() != owned) return;
+            containerView.setTranslationY(0f);
+            onContainerViewTranslation();
+            container.invalidate();
         }
 
         private void checkDismiss(float velX, float velY) {
@@ -1349,6 +1422,18 @@ public class BottomSheet extends Dialog implements BaseFragment.AttachedSheet {
                 info.setSelected(true);
             }
         }
+    }
+
+    protected boolean isNestedScrollAllowed() {
+        return allowNestedScroll;
+    }
+
+    protected boolean tracksNestedTranslationOwnership() {
+        return false;
+    }
+
+    protected boolean isolatesNestedScrollSessions() {
+        return false;
     }
 
     public void setAllowNestedScroll(boolean value) {

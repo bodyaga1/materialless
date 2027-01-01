@@ -49,3 +49,19 @@ def test_native_player_fixture_generation(tmp_path, monkeypatch):
     assert java_block(screen, 'private boolean onCoverTouch(') in fixture
     assert java_block(screen, 'private void setCoverDrag(') in fixture
     assert fixture.count('setOnTouchListener(') == 1
+
+    bottom = source('org/telegram/ui/ActionBar/BottomSheet.java')
+    for signature in ('protected boolean isNestedScrollAllowed(', 'protected boolean tracksNestedTranslationOwnership(',
+                      'protected boolean isolatesNestedScrollSessions('):
+        assert java_block(bottom, signature) in fixture
+        assert java_block(screen, signature) in fixture
+    for signature in ('public boolean onStartNestedScroll(', 'public void onNestedScrollAccepted(',
+                      'public void onStopNestedScroll(', 'public void onNestedScroll(', 'public void onNestedPreScroll(',
+                      'private boolean isNestedSessionAllowed(', 'private void clearNestedSession(', 'public void suppressOwnedNestedSession(',
+                      'private boolean canOwnNestedTranslation(', 'private void noteOwnedNestedTranslation(', 'public void settleOwnedNestedTranslation('):
+        expected = java_block(bottom, signature).replace('@NonNull ', '').replace('ViewCompat.SCROLL_AXIS_VERTICAL', 'View.SCROLL_AXIS_VERTICAL')
+        assert expected in fixture, signature
+    assert 'native nested parent chain + exact BottomSheet callback gates and ownership' in fixture
+    assert 'container.suppressOwnedNestedSession();' in java_block(screen, 'protected void onContainerLayout(')
+    assert 'roundtrip reopened stale nested translation' in fixture
+    assert 'superseded old target consumed or cleared fresh accepted session' in fixture

@@ -614,6 +614,21 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     @Override
+    protected boolean isNestedScrollAllowed() {
+        return super.isNestedScrollAllowed() && (layout == null || !layout.compact);
+    }
+
+    @Override
+    protected boolean tracksNestedTranslationOwnership() {
+        return morphProgress < 0f && !closing;
+    }
+
+    @Override
+    protected boolean isolatesNestedScrollSessions() {
+        return true;
+    }
+
+    @Override
     public void show() {
         super.show();
         instance = this;
@@ -656,8 +671,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         super.onContainerLayout(l, t, r, b);
         // Insets have been resolved by BottomSheet's measurement, even when
         // the full-window root keeps the same width and height.
-        if (layout != null && layout.compact && morphProgress >= 0f) {
-            root.post(this::finishMorphForCompactViewport);
+        if (layout != null && layout.compact) {
+            container.suppressOwnedNestedSession();
+            if (morphProgress >= 0f) root.post(this::finishMorphForCompactViewport);
         }
         if (editing && (editorMeasuredTopInset != getStatusBarHeight()
                 || editorMeasuredBottomInset != editorBottomInset())) {
@@ -2714,6 +2730,31 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 @Override
                 public boolean onTouchEvent(MotionEvent event) {
                     return compact && super.onTouchEvent(event);
+                }
+
+                @Override
+                public boolean onStartNestedScroll(View child, View target, int axes) {
+                    return compact && super.onStartNestedScroll(child, target, axes);
+                }
+
+                @Override
+                public void onNestedPreScroll(View target, int dx, int dy, int[] consumed) {
+                    if (compact) super.onNestedPreScroll(target, dx, dy, consumed);
+                }
+
+                @Override
+                public void onNestedScroll(View target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed) {
+                    if (compact) super.onNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed);
+                }
+
+                @Override
+                public boolean onNestedPreFling(View target, float velocityX, float velocityY) {
+                    return compact && super.onNestedPreFling(target, velocityX, velocityY);
+                }
+
+                @Override
+                public boolean onNestedFling(View target, float velocityX, float velocityY, boolean consumed) {
+                    return compact && super.onNestedFling(target, velocityX, velocityY, consumed);
                 }
             };
             scroll.setBackground(null);
