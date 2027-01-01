@@ -48,6 +48,7 @@ import android.view.RoundedCorner;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewConfiguration;
 import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -141,8 +142,52 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         private boolean wasPortrait;
         private final Path bottomPreviewOutline = new Path();
         private final Paint bottomPreviewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private boolean bottomPreviewHandleTouch;
-        private float bottomPreviewHandleY;
+        private boolean bottomPreviewHandleTouch, bottomPreviewDragCandidate, bottomPreviewDragging;
+        private float bottomPreviewDownX, bottomPreviewDownY, bottomPreviewDragDistance;
+        private int bottomPreviewStartTop, bottomPreviewStartHeight;
+        private ValueAnimator bottomPreviewReturnAnimator;
+
+        private void stopBottomPreviewReturn() {
+            if (bottomPreviewReturnAnimator != null) {
+                bottomPreviewReturnAnimator.cancel();
+                bottomPreviewReturnAnimator = null;
+            }
+        }
+
+        private void applyBottomPreviewDrag(View live, float distance) {
+            bottomPreviewDragDistance = distance;
+            // Stretch the live chat upwards while keeping the actions anchored at the bottom.
+            // Downwards, the entire sheet follows the finger without moving the underlying chats.
+            final int growth = Math.round(MathUtils.clamp(-distance, 0f,
+                    Math.max(0, bottomPreviewStartTop - AndroidUtilities.statusBarHeight - dp(28))));
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) live.getLayoutParams();
+            int top = bottomPreviewStartTop - growth, height = bottomPreviewStartHeight + growth;
+            if (lp.topMargin != top || lp.height != height) {
+                lp.topMargin = top;
+                lp.height = height;
+                live.setLayoutParams(lp);
+            }
+            setTranslationY(Math.max(0f, distance));
+            invalidate();
+            ActionBarLayout.this.invalidate();
+        }
+
+        private void settleBottomPreviewDrag(View live) {
+            stopBottomPreviewReturn();
+            if (!routeMotionEnabled || bottomPreviewDragDistance == 0f) {
+                applyBottomPreviewDrag(live, 0f);
+                return;
+            }
+            bottomPreviewReturnAnimator = ValueAnimator.ofFloat(bottomPreviewDragDistance, 0f);
+            bottomPreviewReturnAnimator.setDuration(MaterialMotion.duration(220));
+            bottomPreviewReturnAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            bottomPreviewReturnAnimator.addUpdateListener(a -> {
+                if (this == containerView && inPreviewMode && live.getParent() == this) {
+                    applyBottomPreviewDrag(live, (float) a.getAnimatedValue());
+                }
+            });
+            bottomPreviewReturnAnimator.start();
+        }
 
         private int bottomPreviewSheetTop() {
             return Math.max(0, getChildAt(0).getTop() - dp(24));
@@ -483,26 +528,68 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             if (this == containerView && inPreviewMode && previewMenu != null && previewMenu.bottomChatPreview
                     && getChildCount() > 0) {
                 final View live = getChildAt(0);
-                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    bottomPreviewHandleTouch = false;
+                if (transitionAnimationInProgress || previewOpenAnimationInProgress) return true;
+                final int action = ev.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    if (bottomPreviewReturnAnimator != null && bottomPreviewReturnAnimator.isRunning()) {
+                        stopBottomPreviewReturn();
+                        applyBottomPreviewDrag(live, 0f);
+                    }
+                    bottomPreviewHandleTouch = bottomPreviewDragCandidate = bottomPreviewDragging = false;
                     if (ev.getY() < bottomPreviewSheetTop()) {
                         finishPreviewFragment();
                         return true;
                     }
                     bottomPreviewHandleTouch = ev.getY() < live.getTop();
-                    bottomPreviewHandleY = ev.getY();
+                    // The handle, chat header and action tiles can move the sheet. The history
+                    // itself keeps its own vertical scrolling, and a submenu keeps its gestures.
+                    bottomPreviewDragCandidate = ev.getY() < live.getTop() + ActionBar.getCurrentActionBarHeight()
+                            || ev.getY() >= live.getBottom() && !previewMenu.canScrollBottomPreviewMenu()
+                            && (previewMenu.getSwipeBack() == null
+                            || previewMenu.getSwipeBack().transitionProgress == 0f);
+                    bottomPreviewDownX = ev.getRawX();
+                    bottomPreviewDownY = ev.getRawY();
+                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) live.getLayoutParams();
+                    bottomPreviewStartTop = lp.topMargin;
+                    bottomPreviewStartHeight = lp.height;
+                    bottomPreviewDragDistance = 0f;
                 }
-                if (bottomPreviewHandleTouch) {
-                    if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                        bottomPreviewHandleTouch = false;
-                        final float dy = ev.getY() - bottomPreviewHandleY;
-                        if (dy < -dp(48)) expandPreviewFragment();
-                        else if (dy > dp(48)) finishPreviewFragment();
-                    } else if (ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-                        bottomPreviewHandleTouch = false;
+                if (bottomPreviewDragCandidate || bottomPreviewDragging) {
+                    final float dx = ev.getRawX() - bottomPreviewDownX, dy = ev.getRawY() - bottomPreviewDownY;
+                    if (action == MotionEvent.ACTION_MOVE && !bottomPreviewDragging) {
+                        int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                        if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                            bottomPreviewDragging = true;
+                            if (!bottomPreviewHandleTouch) {
+                                MotionEvent cancel = MotionEvent.obtain(ev);
+                                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                                super.dispatchTouchEvent(cancel);
+                                cancel.recycle();
+                            }
+                            getParent().requestDisallowInterceptTouchEvent(true);
+                        } else if (Math.abs(dx) > slop && Math.abs(dx) >= Math.abs(dy)) {
+                            bottomPreviewDragCandidate = false;
+                        }
                     }
-                    return true;
+                    if (bottomPreviewDragging && action == MotionEvent.ACTION_MOVE) {
+                        applyBottomPreviewDrag(live, dy);
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+                        boolean consumed = bottomPreviewDragging || bottomPreviewHandleTouch;
+                        boolean dragged = bottomPreviewDragging;
+                        bottomPreviewDragging = bottomPreviewDragCandidate = bottomPreviewHandleTouch = false;
+                        if (dragged) {
+                            if (action == MotionEvent.ACTION_UP) applyBottomPreviewDrag(live, dy);
+                            if (action == MotionEvent.ACTION_UP && dy < -dp(48)) expandPreviewFragment();
+                            else if (action == MotionEvent.ACTION_UP && dy > dp(48)) finishPreviewFragment();
+                            else settleBottomPreviewDrag(live);
+                            getParent().requestDisallowInterceptTouchEvent(false);
+                        }
+                        if (consumed) return true;
+                    }
                 }
+                if (bottomPreviewHandleTouch) return true;
                 // Gaps belong to the same sheet; never forward a touch to the dialogs behind it.
                 return super.dispatchTouchEvent(ev) || ev.getY() >= bottomPreviewSheetTop();
             }
@@ -2702,7 +2789,13 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (transitionAnimationPreviewMode) {
             return false;
         }
-        if (transitionAnimationInProgress && (transitionAnimationStartTime < System.currentTimeMillis() - 1500 || inPreviewMode)) {
+        // An outside press starts the bottom preview dismissal on ACTION_DOWN.
+        // Its ACTION_UP (or another touch) must not force-finish the running spring.
+        // Keep intercepting touches until the regular close callback, or the timeout.
+        final boolean closingBottomPreview = inPreviewMode && previewMenu != null
+                && previewMenu.bottomChatPreview && onCloseAnimationEndRunnable != null;
+        if (transitionAnimationInProgress && (transitionAnimationStartTime < System.currentTimeMillis() - 1500
+                || inPreviewMode && !closingBottomPreview)) {
             onAnimationEndCheck(true);
         }
         return transitionAnimationInProgress;
@@ -2762,7 +2855,11 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         containerViewBack.setVisibility(View.INVISIBLE);
     }
 
+    private float bottomPreviewCloseStartY;
+
     private void startLayoutAnimation(final boolean open, final boolean first, final boolean preview) {
+        if (first) bottomPreviewCloseStartY = !open && preview && previewMenu != null && previewMenu.bottomChatPreview
+                ? containerViewBack.getTranslationY() : 0f;
         if (first && preview && previewMenu != null && previewMenu.bottomChatPreview && !routeMotionEnabled) {
             previewBackgroundDrawable.setAlpha(open ? 0x99 : 0);
             onAnimationEndCheck(false);
@@ -2871,7 +2968,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         containerViewBack.setTranslationY(0);
 
                         boolean bottomPreview = previewMenu != null && previewMenu.bottomChatPreview;
-                        if (bottomPreview) containerViewBack.setTranslationY(dp(60) * (1f - clampedReverseInterpolated));
+                        if (bottomPreview) containerViewBack.setTranslationY(bottomPreviewCloseStartY + dp(60) * (1f - clampedReverseInterpolated));
                         float scale = bottomPreview ? 1f : 0.5f + (1f - interpolated) * 0.5f;
                         containerViewBack.setScaleX(scale);
                         containerViewBack.setScaleY(scale);
@@ -3021,7 +3118,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             boolean bottomPreview = previewMenu != null && previewMenu.bottomChatPreview;
                             containerViewBack.setScaleX(bottomPreview ? 1f : 0.9f + 0.1f * (1.0f - interpolated));
                             containerViewBack.setScaleY(bottomPreview ? 1f : 0.9f + 0.1f * (1.0f - interpolated));
-                            if (bottomPreview) containerViewBack.setTranslationY(dp(60) * (1f - clampedReverseInterpolated));
+                            if (bottomPreview) containerViewBack.setTranslationY(bottomPreviewCloseStartY + dp(60) * (1f - clampedReverseInterpolated));
                             previewBackgroundDrawable.setAlpha((int) ((previewMenu != null && previewMenu.bottomChatPreview ? 0x99 : 0x2e) * clampedReverseInterpolated));
                             if (previewMenu == null) {
                                 Theme.moveUpDrawable.setAlpha((int) (255 * clampedReverseInterpolated));
@@ -3624,7 +3721,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     public void expandPreviewFragment() {
         if (!inPreviewMode || transitionAnimationPreviewMode || previewOpenAnimationInProgress || fragmentsStack.size() < 2) return;
         final boolean bottomPreview = previewMenu != null && previewMenu.bottomChatPreview;
+        if (bottomPreview && routeMotionEnabled) {
+            animateBottomPreviewExpansion();
+            return;
+        }
         if (bottomPreview) {
+            containerView.stopBottomPreviewReturn();
             AndroidUtilities.removeFromParent(previewMenu);
             previewMenu = null;
         }
@@ -3728,9 +3830,83 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         fragment.setInMenuMode(false);
     }
 
+    private ValueAnimator bottomPreviewExpandAnimator;
+
+    /** The bottom preview grows from its current drag geometry, without scaling the chat text. */
+    private void animateBottomPreviewExpansion() {
+        final BaseFragment previous = fragmentsStack.get(fragmentsStack.size() - 2);
+        final BaseFragment fragment = getLastFragment();
+        final View live = fragment.fragmentView;
+        final LayoutContainer owner = containerView;
+        final ActionBarPopupWindow.ActionBarPopupWindowLayout menu = previewMenu;
+        owner.stopBottomPreviewReturn();
+        previewOpenAnimationInProgress = true;
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) live.getLayoutParams();
+        final int top = lp.topMargin, height = lp.height, left = lp.leftMargin, right = lp.rightMargin;
+        final int targetHeight = Math.max(height, owner.getHeight() - owner.getPaddingTop() - owner.getPaddingBottom());
+        final int dim = previewBackgroundDrawable.getAlpha();
+        final float ownerY = owner.getTranslationY();
+        // Round corners morph with the expanding card; its child content is measured at its real size.
+        final float[] progress = {0f};
+        live.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(29) * (1f - progress[0]));
+            }
+        });
+        bottomPreviewExpandAnimator = ValueAnimator.ofFloat(0f, 1f);
+        bottomPreviewExpandAnimator.setDuration(MaterialMotion.duration(300));
+        bottomPreviewExpandAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+        bottomPreviewExpandAnimator.addUpdateListener(animator -> {
+            float f = (float) animator.getAnimatedValue();
+            progress[0] = f;
+            lp.topMargin = Math.round(top * (1f - f));
+            lp.height = Math.round(lerp(height, targetHeight, f));
+            lp.leftMargin = Math.round(left * (1f - f));
+            lp.rightMargin = Math.round(right * (1f - f));
+            live.setLayoutParams(lp);
+            live.invalidateOutline();
+            owner.setTranslationY(ownerY * (1f - f));
+            menu.setTranslationY(menu.getHeight() * f);
+            menu.setAlpha(1f - f);
+            previewBackgroundDrawable.setAlpha(Math.round(dim * (1f - f)));
+            owner.invalidate();
+            invalidate();
+        });
+        bottomPreviewExpandAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (bottomPreviewExpandAnimator != animation) return;
+                bottomPreviewExpandAnimator = null;
+                AndroidUtilities.removeFromParent(menu);
+                previewMenu = null;
+                inPreviewMode = false;
+                previewOpenAnimationInProgress = false;
+                lp.height = LayoutHelper.MATCH_PARENT;
+                lp.topMargin = lp.bottomMargin = lp.leftMargin = lp.rightMargin = 0;
+                live.setLayoutParams(lp);
+                live.setOutlineProvider(null);
+                live.setClipToOutline(false);
+                live.setElevation(0f);
+                owner.setTranslationY(0f);
+                owner.setShouldHandleBottomInsets(fragment.getEdgeToEdgeSupportMode());
+                owner.setDrawNavigationBar(fragment.drawEdgeNavigationBar());
+                try {
+                    AndroidUtilities.setLightStatusBar(parentActivity, fragment.isLightStatusBar());
+                } catch (Exception ignore) {}
+                presentFragmentInternalRemoveOld(false, previous);
+                fragment.setInPreviewMode(false);
+                fragment.setInMenuMode(false);
+                fragment.onPreviewOpenAnimationEnd();
+                invalidate();
+            }
+        });
+        bottomPreviewExpandAnimator.start();
+        if (!NekoConfig.disableVibration.Bool()) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+    }
+
     private SpringAnimation previewExpandAnimation;
 
     private void endPreviewExpandAnimation() {
+        if (bottomPreviewExpandAnimator != null) bottomPreviewExpandAnimator.end();
         final SpringAnimation animation = previewExpandAnimation;
         if (animation != null) {
             previewExpandAnimation = null;
@@ -3769,6 +3945,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             return;
         }
         endPreviewExpandAnimation();
+        if (inPreviewMode && previewMenu != null && previewMenu.bottomChatPreview) {
+            containerView.stopBottomPreviewReturn();
+        }
         if (transitionAnimationPreviewMode && transitionAnimationInProgress) {
             final boolean alreadyClosing = onCloseAnimationEndRunnable != null;
             onAnimationEndCheck(true);

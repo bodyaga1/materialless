@@ -22,7 +22,7 @@ def photo_probe():
     methods = ('private float calculateHeaderExtraDiff()', 'private int getHeaderOnlyExtraHeight()',
                'private double profileAvatarTargetCenter(', 'private int profileTextPosition()',
                'private float profileCenteredAmount()', 'private float profileAvatarSize(',
-               'private int getActionRowSpace()', 'private int getActionsExtraHeight()', 'private int getActionsExtraHeight(boolean',
+               'private int getActionRowSpace()', 'private int getActionsExtraHeight()', 'private int getActionsExtraHeight(boolean', 'private int getHeaderPillHeight()',
                'private int getHeaderExtraHeight()', 'private void refreshNameAndOnlineYBasedOnExpand(',
                'private float expressiveAvatarX()', 'private void positionPhotoTitles(', 'private void needLayoutText(float diff,',
                'private void layoutPhotoFrame(')
@@ -383,7 +383,7 @@ class BuiltInFeatures {
     static int scrollAppearBounce(){return 50;}
     static boolean garland(){return lights;}
 }
-class BuildVars {static String displayVersion(String version){return version;}}
+class BuildVars {static String BUILD_VERSION_STRING="1.9.5-beta.3-closed.17";static String displayVersion(String version){return version;}}
 class PlayerBarView {static void styleChanged(){}}
 class ApplicationLoader {static android.content.Context applicationContext;}
 class ForegroundDetector {

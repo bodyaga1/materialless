@@ -1038,7 +1038,7 @@ public class BadgesAdminActivity extends BaseFragment {
         final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
         if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
+        BadgePicker.showBadgeListActions(this, userTitle(e.id), labels.toArray(new CharSequence[0]), canAdd, e, campaign, canRevokeSeals, which -> {
             if (which == campaignIndex) {
                 showCampaignTree(e.id, false);
                 return;

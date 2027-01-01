@@ -58,11 +58,133 @@ class BottomAvatarChatPreviewTest(unittest.TestCase):
         self.assertIn("previewMenu.bottomChatPreview && !routeMotionEnabled", LAYOUT)
         self.assertIn("if (bottomPreview && !routeMotionEnabled)", java_block(LAYOUT, "public void expandPreviewFragment()"))
         self.assertIn("if (ev.getY() < bottomPreviewSheetTop())", LAYOUT)
-        self.assertIn("else if (dy > dp(48)) finishPreviewFragment();", LAYOUT)
+        self.assertIn("else if (action == MotionEvent.ACTION_UP && dy > dp(48)) finishPreviewFragment();", LAYOUT)
         self.assertIn("drawBottomChatPreviewSheet(canvas)", LAYOUT)
         self.assertIn("new float[]{radius, radius, radius, radius, 0, 0, 0, 0}", LAYOUT)
         self.assertIn("return super.dispatchTouchEvent(ev) || ev.getY() >= bottomPreviewSheetTop()", LAYOUT)
         self.assertIn("setBackground(null)", java_block(POPUP, "public void setBottomChatPreview()"))
+
+    @unittest.skipUnless(shutil.which("java"), "JDK required")
+    def test_drag_preview_stretches_up_and_follows_down_without_moving_actions(self):
+        method = java_block(LAYOUT, "private void applyBottomPreviewDrag(")
+        harness = """
+class BottomPreviewDragTest {
+    static int dp(int d) { return d; }
+    static class AndroidUtilities { static int statusBarHeight = 24; }
+    static class MathUtils { static float clamp(float x, float lo, float hi) { return Math.max(lo, Math.min(hi, x)); } }
+    static class FrameLayout { static class LayoutParams { int topMargin = 140, height = 220; } }
+    static class View {
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams();
+        FrameLayout.LayoutParams getLayoutParams() { return lp; }
+        void setLayoutParams(FrameLayout.LayoutParams v) { assert v == lp; }
+    }
+    float bottomPreviewDragDistance, translationY;
+    int bottomPreviewStartTop = 140, bottomPreviewStartHeight = 220, invalidations;
+    void setTranslationY(float y) { translationY = y; }
+    void invalidate() { invalidations++; }
+    // METHOD
+    public static void main(String[] args) {
+        BottomPreviewDragTest t = new BottomPreviewDragTest(); View live = new View();
+        // Upward movement expands the actual live chat with its bottom anchored.
+        t.applyBottomPreviewDrag(live, -40);
+        assert live.lp.topMargin == 100 && live.lp.height == 260;
+        assert live.lp.topMargin + live.lp.height == 360 && t.translationY == 0;
+        t.applyBottomPreviewDrag(live, -900);
+        assert live.lp.topMargin == 52 && live.lp.topMargin + live.lp.height == 360;
+        // Reversing the gesture restores size and then moves the sheet down.
+        t.applyBottomPreviewDrag(live, 75);
+        assert live.lp.topMargin == 140 && live.lp.height == 220 && t.translationY == 75;
+        t.applyBottomPreviewDrag(live, 0);
+        assert live.lp.topMargin == 140 && live.lp.height == 220 && t.translationY == 0;
+        assert t.invalidations == 4;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "BottomPreviewDragTest.java"
+            path.write_text(harness.replace("// METHOD", method.replace("ActionBarLayout.this.invalidate();", "")))
+            subprocess.run(["java", "-ea", str(path)], check=True)
+        touch = java_block(LAYOUT, "public boolean dispatchTouchEvent(MotionEvent ev)")
+        self.assertIn("super.dispatchTouchEvent(cancel)", touch)
+        self.assertIn("settleBottomPreviewDrag(live)", touch)
+        self.assertIn("action == MotionEvent.ACTION_UP && dy < -dp(48)", touch)
+        self.assertIn("action == MotionEvent.ACTION_UP && dy > dp(48)", touch)
+        self.assertIn("ev.getY() < live.getTop() + ActionBar.getCurrentActionBarHeight()", touch)
+        self.assertIn("ev.getY() >= live.getBottom()", touch)
+        self.assertIn("!previewMenu.canScrollBottomPreviewMenu()", touch)
+        self.assertEqual(LAYOUT.count("bottomPreviewCloseStartY + dp(60) * (1f - clampedReverseInterpolated)"), 2)
+
+    def test_bottom_preview_expansion_keeps_menu_and_reflows_live_chat_until_end(self):
+        expand = java_block(LAYOUT, "private void animateBottomPreviewExpansion()")
+        self.assertIn("lp.topMargin = Math.round(top * (1f - f))", expand)
+        self.assertIn("lp.height = Math.round(lerp(height, targetHeight, f))", expand)
+        self.assertIn("menu.setTranslationY(menu.getHeight() * f)", expand)
+        self.assertIn("menu.setAlpha(1f - f)", expand)
+        self.assertIn("previewBackgroundDrawable.setAlpha(Math.round(dim * (1f - f)))", expand)
+        self.assertGreater(expand.index("AndroidUtilities.removeFromParent(menu)"), expand.index("public void onAnimationEnd("))
+        self.assertGreater(expand.index("fragment.setInPreviewMode(false)"), expand.index("public void onAnimationEnd("))
+        self.assertIn("bottomPreviewExpandAnimator.end()", java_block(LAYOUT, "private void endPreviewExpandAnimation()"))
+        self.assertIn("bottomPreview && routeMotionEnabled", java_block(LAYOUT, "public void expandPreviewFragment()"))
+
+    @unittest.skipUnless(shutil.which("java"), "JDK required")
+    def test_outside_tap_up_does_not_finish_bottom_preview_close_early(self):
+        methods = "\n".join(java_block(LAYOUT, signature) for signature in (
+            "public boolean checkTransitionAnimation()", "public void finishPreviewFragment()",
+        ))
+        harness = """
+class BottomPreviewDismissTest {
+    static class Menu { boolean bottomChatPreview = true; }
+    static class AndroidUtilities { static void cancelRunOnUIThread(Runnable r) {} }
+    boolean inPreviewMode = true, transitionAnimationPreviewMode, transitionAnimationInProgress;
+    long transitionAnimationStartTime;
+    Menu previewMenu = new Menu();
+    Runnable onCloseAnimationEndRunnable, delayedOpenAnimationRunnable;
+    int closes, completions;
+    void closeLastFragment(boolean animated) {
+        assert animated;
+        closes++;
+        transitionAnimationInProgress = true;
+        transitionAnimationStartTime = System.currentTimeMillis();
+        onCloseAnimationEndRunnable = () -> {};
+    }
+    void onAnimationEndCheck(boolean forced) {
+        assert forced;
+        completions++;
+        transitionAnimationInProgress = false;
+        onCloseAnimationEndRunnable = null;
+        inPreviewMode = false;
+    }
+    // METHODS
+    public static void main(String[] args) {
+        BottomPreviewDismissTest p = new BottomPreviewDismissTest();
+        // The real outside ACTION_DOWN calls finishPreviewFragment. Its following
+        // ACTION_UP and intercept checks must leave the dismissal animation running.
+        p.finishPreviewFragment();
+        assert p.closes == 1;
+        for (int i = 0; i < 10; i++) assert p.checkTransitionAnimation();
+        p.finishPreviewFragment();
+        assert p.closes == 1 && p.completions == 0;
+        // Existing stuck-animation recovery still works, not an infinite input lock.
+        p.transitionAnimationStartTime -= 2000;
+        assert !p.checkTransitionAnimation() && p.completions == 1;
+        p.finishPreviewFragment();
+        assert p.closes == 1;
+        // Keep legacy preview behavior and the opening-preview guard unchanged.
+        BottomPreviewDismissTest legacy = new BottomPreviewDismissTest();
+        legacy.previewMenu.bottomChatPreview = false;
+        legacy.finishPreviewFragment();
+        assert !legacy.checkTransitionAnimation() && legacy.completions == 1;
+        BottomPreviewDismissTest opening = new BottomPreviewDismissTest();
+        opening.transitionAnimationPreviewMode = true;
+        opening.transitionAnimationInProgress = true;
+        assert !opening.checkTransitionAnimation() && opening.completions == 0;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "BottomPreviewDismissTest.java"
+            path.write_text(harness.replace("// METHODS", methods))
+            subprocess.run(["java", "-ea", str(path)], check=True)
 
     def test_preview_blur_has_terminal_cleanup_independent_of_spring_direction(self):
         main_tabs = (UI / "MainTabsActivity.java").read_text()

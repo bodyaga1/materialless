@@ -105,6 +105,7 @@ import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.ActionBarMenuSlider;
 import org.telegram.ui.ActionBar.ActionBarMenuSubItem;
+import org.telegram.ui.ActionBar.ActionBarPopupWindow;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -774,6 +775,15 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         speedItems[3] = playbackSpeedButton.addSubItem(3, R.drawable.msg_speed_fast, LocaleController.getString(R.string.SpeedFast));
         speedItems[4] = playbackSpeedButton.addSubItem(4, R.drawable.msg_speed_veryfast, LocaleController.getString(R.string.SpeedVeryFast));
         speedItems[5] = playbackSpeedButton.addSubItem(5, R.drawable.msg_speed_superfast, LocaleController.getString(R.string.SpeedSuperFast));
+        if (expressiveVoicePlayer) {
+            for (ActionBarMenuSubItem item : speedItems) {
+                // Reserve the same trailing column in every row, including when not selected.
+                item.setRightIcon(R.drawable.msg_check);
+                item.getRightIcon().setScaleX(1f);
+                item.getRightIcon().setAlpha(0f);
+                item.getRightIcon().setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
+        }
         if (AndroidUtilities.density >= 3.0f) {
             playbackSpeedButton.setPadding(0, 1, 0, 0);
         }
@@ -804,7 +814,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             ThemeBind.backgroundColor(speedSlider, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
             updatePlaybackButton(false);
             playbackSpeedButton.setDimMenu(.15f);
-            playbackSpeedButton.toggleSubMenu(speedSlider, null);
+            if (expressiveVoicePlayer) playbackSpeedButton.toggleSubMenuFromLongPress(speedSlider);
+            else playbackSpeedButton.toggleSubMenu(speedSlider, null);
             MessagesController.getGlobalNotificationsSettings().edit().putInt("speedhint", -15).apply();
             return true;
         });
@@ -2034,11 +2045,25 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         boolean isFinal = !slidingSpeed;
         slidingSpeed = false;
 
+        updateSpeedItemColors(currentPlaybackSpeed, isFinal);
+    }
+
+    private void updateSpeedItemColors(float currentPlaybackSpeed, boolean isFinal) {
+        // The global pressed-accent key may be effectively invisible on a tonal popup.
+        final int surface = ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider);
+        final int normal = getThemedColor(Theme.key_actionBarDefaultSubmenuItem);
+        final int active = expressiveVoicePlayer ? ExpressiveStyle.dialog(resourcesProvider).primary
+                : getThemedColor(Theme.key_featuredStickers_addButtonPressed);
         for (int a = 0; a < speedItems.length; a++) {
-            if (isFinal && equals(currentPlaybackSpeed, speeds[a])) {
-                speedItems[a].setColors(getThemedColor(Theme.key_featuredStickers_addButtonPressed), getThemedColor(Theme.key_featuredStickers_addButtonPressed));
-            } else {
-                speedItems[a].setColors(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItem));
+            if (speedItems[a] == null) continue;
+            final boolean selected = isFinal && equals(currentPlaybackSpeed, speeds[a]);
+            final int preferred = selected ? active : normal;
+            final int color = expressiveVoicePlayer ? ExpressiveStyle.readableInk(preferred, surface) : preferred;
+            speedItems[a].setColors(color, color);
+            if (expressiveVoicePlayer) {
+                speedItems[a].setSelected(selected);
+                speedItems[a].getRightIcon().setColorFilter(color, PorterDuff.Mode.SRC_IN);
+                speedItems[a].getRightIcon().setAlpha(selected ? 1f : 0f);
             }
         }
     }
@@ -4054,11 +4079,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 speedIcon.setColor(color);
             }
             Theme.setSelectorDrawableColor(playbackSpeedButton.getBackground(), color & 0x19ffffff, true);
-            for (int a = 0; a < speedItems.length; a++) {
-                if (speedItems[a] == null) continue;
-                final int c = getThemedColor(equals(currentPlaybackSpeed, speeds[a]) ? Theme.key_featuredStickers_addButtonPressed : Theme.key_actionBarDefaultSubmenuItem);
-                speedItems[a].setColors(c, c);
-            }
+            updateSpeedItemColors(currentPlaybackSpeed, !slidingSpeed);
         }
         if (castItem != null) {
             castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));

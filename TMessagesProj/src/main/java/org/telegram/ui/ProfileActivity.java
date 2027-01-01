@@ -524,7 +524,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (hasOptionalProfileShortcut() || selectedId == gift_premium) mask &= ~(1 << ProfileActionsView.KEY_GIFT);
         if (hasChatEditTile() || hasBotEditTile()) mask |= 1 << ProfileActionsView.KEY_EDIT_INFO;
         if (hasAliasTile()) mask |= 1 << ExpressiveProfile.KEY_LOCAL_NAME;
-        if (expressiveProfile.bind(mask, actionsView.notificationsEnabled(), ongoing) && listView != null) {
+        if (expressiveProfile.bind(mask, actionsView.notificationsEnabled(), ongoing,
+                canAnimateLateProfileHeader()) && listView != null) {
             lastMeasuredContentWidth = 0;
             RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(Math.max(emptyRow, emptyRow2));
             if (holder != null && holder.getItemViewType() == ListAdapter.VIEW_TYPE_EXPRESSIVE_ACTIONS) {
@@ -3282,6 +3283,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         clearProfileAvatarPalette();
         stopSharedAppearanceRefresh();
         stopProfileAvatarPlacementMotion();
+        cancelMaterialPillHeightAnimation();
         profileAvatarDrag = null;
         super.onFragmentDestroy();
         if (miniPlayer != null) {
@@ -3493,6 +3495,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         readProfileStudioAvatarOverrides();
         profileAvatarPosition = previousProfileAvatarPosition = studioAvatarPosition();
         laidOutHeaderExtraHeight = 0;
+        cancelMaterialPillHeightAnimation();
         clearProfileAvatarPalette();
         avatarPhotoCrop = readStudioCrop();
         expressiveProfile = BuiltInFeatures.expressiveSettings() && hasProfileActions
@@ -4003,17 +4006,34 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             public boolean dispatchTouchEvent(MotionEvent ev) {
                 if (pinchToZoomHelper.isInOverlayMode()) {
                     if (profileAvatarDrag != null) profileAvatarDrag.cancel();
+                    if (sealOrbitView != null) sealOrbitView.cancelExteraGesture();
                     return pinchToZoomHelper.onTouchEvent(ev);
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.isInFastScroll() && sharedMediaLayout.isPinnedToTop()) {
                     if (profileAvatarDrag != null) profileAvatarDrag.cancel();
+                    if (sealOrbitView != null) sealOrbitView.cancelExteraGesture();
                     return sharedMediaLayout.dispatchFastScrollEvent(ev);
                 }
                 if (sharedMediaLayout != null && sharedMediaLayout.checkPinchToZoom(ev)) {
                     if (profileAvatarDrag != null) profileAvatarDrag.cancel();
+                    if (sealOrbitView != null) sealOrbitView.cancelExteraGesture();
                     return true;
                 }
                 if (expressiveProfile != null) {
+                    if (sealOrbitView != null) {
+                        boolean wasSpinning = sealOrbitView.hasActiveSealTouch();
+                        getProfileChildOffset(sealOrbitView, giftsOffset);
+                        if (sealOrbitView.onExteraSpinTouch(ev, ev.getX() - giftsOffset[0], ev.getY() - giftsOffset[1])) {
+                            if (!wasSpinning) {
+                                if (profileAvatarDrag != null) profileAvatarDrag.cancel();
+                                final MotionEvent cancel = MotionEvent.obtain(ev);
+                                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                                super.dispatchTouchEvent(cancel);
+                                cancel.recycle();
+                            }
+                            return true;
+                        }
+                    }
                     return profileAvatarDrag == null ? super.dispatchTouchEvent(ev)
                             : profileAvatarDrag.dispatchTouchEvent(ev, super::dispatchTouchEvent);
                 }
@@ -4271,6 +4291,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         layout = true;
                     } else if (expressiveProfile != null && !isPulledDown && pos == 0
                             && laidOutHeaderExtraHeight > 0 && laidOutHeaderExtraHeight != getHeaderExtraHeight()
+                            && listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE
                             && Math.abs(top - laidOutHeaderExtraHeight) <= 1) {
                         // Balance and music can arrive after opening. Keep a fully visible card fully expanded.
                         layoutManager.scrollToPositionWithOffset(0, getHeaderExtraHeight() - paddingTop);
@@ -6945,6 +6966,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 TLRPC.User user = getMessagesController().getUser(userId);
                 if (!isFinished && user != null) app.exteraless.badges.SupporterSheet.show(this, user, badge);
             });
+            sealOrbitView.setExteraBackdrop(topView, avatarImage.getMaterialAvatarShape());
             avatarContainer2.addView(sealOrbitView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         }
         if (expressiveProfile != null) {
@@ -7892,7 +7914,74 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (userId != 0 && imageUpdater != null && !myProfile)
             return 0;
         // Reserve the card gap and balance the row's 8dp top / 14dp bottom padding.
-        return getActionRowSpace() + dp(withPills && (hasMusic || hasBalance || hasSealPill) ? (expressiveProfile != null ? 48 : 25) : 0);
+        return getActionRowSpace() + (withPills ? getHeaderPillHeight() : 0);
+    }
+
+    private ValueAnimator materialPillHeightAnimator;
+    private int materialPillHeight = -1;
+    private int materialPillTargetHeight;
+
+    private int getHeaderPillHeight() {
+        if (expressiveProfile != null && materialPillHeight >= 0) return materialPillHeight;
+        return dp(hasMusic || hasBalance || hasSealPill ? (expressiveProfile != null ? 48 : 25) : 0);
+    }
+
+    /** Late UserFull data can introduce both calls and a music/balance row after the
+     * opening animation. Only animate an existing foreign Material profile; the
+     * initial layout and other screens must retain their normal height immediately. */
+    private boolean canAnimateLateProfileHeader() {
+        if (expressiveProfile == null || userId <= 0 || myProfile || imageUpdater != null
+                || isFinished || isPaused() || !fragmentOpened || openAnimationInProgress
+                || transitionAnimationInProress || isPulledDown || searchMode || savedScrollToSharedMedia
+                || listView == null || layoutManager == null || !listView.isLaidOut() || !listView.isAttachedToWindow()
+                || listView.getScrollState() != RecyclerView.SCROLL_STATE_IDLE || !MaterialMotion.enabled()) return false;
+        View first = layoutManager.findViewByPosition(0);
+        // Animate a fully expanded live hero only. A scrolled profile keeps
+        // its existing visible-list anchor instead of re-expanding the header.
+        return first != null && laidOutHeaderExtraHeight > 0 && first.getTop() > 0
+                && Math.abs(first.getTop() - laidOutHeaderExtraHeight) <= dp(1);
+    }
+
+    private void cancelMaterialPillHeightAnimation() {
+        if (materialPillHeightAnimator != null) {
+            ValueAnimator previous = materialPillHeightAnimator;
+            materialPillHeightAnimator = null;
+            previous.cancel();
+        }
+        materialPillHeight = -1;
+    }
+
+    private void animateMaterialPillHeight(int previousHeight) {
+        int target = dp(hasMusic || hasBalance || hasSealPill ? 48 : 0);
+        if (materialPillHeightAnimator != null && materialPillTargetHeight == target && MaterialMotion.enabled()) return;
+        cancelMaterialPillHeightAnimation();
+        if (previousHeight == target || !canAnimateLateProfileHeader()) return;
+        materialPillHeight = previousHeight;
+        materialPillTargetHeight = target;
+        ValueAnimator animator = ValueAnimator.ofInt(previousHeight, target);
+        materialPillHeightAnimator = animator;
+        animator.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
+        animator.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+        animator.addUpdateListener(value -> {
+            if (materialPillHeightAnimator != value || isFinished) return;
+            int height = (int) value.getAnimatedValue();
+            if (materialPillHeight == height) return;
+            materialPillHeight = height;
+            // onMeasure's existing reanchor follows this same height; never
+            // change extraHeight or translate the list independently here.
+            if (fragmentView != null) fragmentView.requestLayout();
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (materialPillHeightAnimator == animation) {
+                    materialPillHeightAnimator = null;
+                    materialPillHeight = -1;
+                    if (fragmentView != null && !isFinished) fragmentView.requestLayout();
+                }
+            }
+        });
+        animator.start();
     }
 
     private boolean hasMaterialLevel() {
@@ -11827,20 +11916,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (newUserInfo != null) {
                     userInfo = newUserInfo;
                 }
-                updateRowsIds();
+                updateListAnimated(false);
                 updateSelectedMediaTabText();
-                if (listView != null && listView.isComputingLayout()) {
-                    listView.post(() -> {
-                        if (listView.isComputingLayout()) {
-                            return;
-                        }
-                        if (listAdapter != null) {
-                            listAdapter.notifyDataSetChanged();
-                        }
-                    });
-                } else if (listAdapter != null) {
-                    listAdapter.notifyDataSetChanged();
-                }
             }
         } else if (id == NotificationCenter.updatedChatRanks) {
             final long chatId = (long) args[0];
@@ -12155,6 +12232,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void onPause() {
         if (avatarPalette != null) avatarPalette.clear();
         stopSharedAppearanceRefresh();
+        cancelMaterialPillHeightAnimation();
         super.onPause();
         stopProfileAvatarPlacementMotion();
         updateCoverMotion();
@@ -12187,8 +12265,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     /** The gifts' view in the screen's coordinates (the fragment's view). */
     private void getGiftsViewOffset(float[] out) {
+        getProfileChildOffset(giftsView, out);
+    }
+
+    private void getProfileChildOffset(View view, float[] out) {
         float x = 0, y = 0;
-        View view = giftsView;
         while (view != null && view != fragmentView) {
             x += view.getX();
             y += view.getY();
@@ -12206,6 +12287,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
         if (profileAvatarDrag != null && profileAvatarDrag.isDragging() || sealOrbitView != null && sealOrbitView.hasActiveSealTouch()) return false;
+        if (sealOrbitView != null && event != null) {
+            getProfileChildOffset(sealOrbitView, giftsOffset);
+            if (sealOrbitView.isExteraSpinArea(event.getX() - giftsOffset[0], event.getY() - giftsOffset[1])) {
+                return false;
+            }
+        }
         if (expressiveProfile == null && giftsView != null && event != null) {
             // a horizontal swipe round the avatar turns the gifts
             getGiftsViewOffset(giftsOffset);
@@ -12310,6 +12397,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         super.onBecomeFullyHidden();
         fullyVisible = false;
         stopProfileAvatarPlacementMotion();
+        cancelMaterialPillHeightAnimation();
         updateCoverMotion();
     }
 
@@ -13286,6 +13374,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void updateRowsIds() {
         updateNotifications(false);
         final int previousHeaderExtraHeight = getHeaderExtraHeight();
+        final int previousHeaderPillHeight = getHeaderPillHeight();
 
         boolean hasJoinRow = false;
 
@@ -13964,6 +14053,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (sharedMediaRow == -1) {
             bottomPaddingRow = rowCount++;
         }
+        animateMaterialPillHeight(previousHeaderPillHeight);
         new DiffCallback().fillPositions(profileRowIds);
         final int actionBarHeight = actionBar != null ? ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) : 0;
         if (listView == null || prevRowsCount != rowCount || hadSharedMedia != (sharedMediaRow != -1) || listContentHeight != 0 && listContentHeight + actionBarHeight + getHeaderExtraHeight() < listView.getMeasuredHeight()) {
@@ -14427,9 +14517,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             musicView.setAlpha(avatarAnimationProgress);
             musicView.updatePosition(listView.getMeasuredWidth() + getActionRowSpace(), getActionsExtraHeight() - getActionRowSpace());
         } else {
-            if (openAnimationInProgress) {
-                musicView.setAlpha(avatarAnimationProgress);
-            }
+            musicView.setAlpha(openAnimationInProgress ? avatarAnimationProgress : 1f);
 
 //            musicView.clipHeight = -1;
             float bottom = extraHeight + newTop + getActionRowSpace() + (expressiveProfile != null ? searchTransitionOffset : 0);

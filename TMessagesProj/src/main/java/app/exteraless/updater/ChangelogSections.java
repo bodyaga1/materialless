@@ -38,6 +38,7 @@ public final class ChangelogSections extends LinearLayout {
     private String release, notes, revisionNotes;
     private ReleaseChangelog.Revision selectedRevision;
     private int background, accentColor;
+    private boolean fullDocument;
     private ExpressiveStyle colors;
 
     public ChangelogSections(Context context) {
@@ -116,6 +117,11 @@ public final class ChangelogSections extends LinearLayout {
     }
 
     void bind(String text, String page, ExpressiveStyle style, boolean animate) {
+        bind(text, page, style, animate, false);
+    }
+
+    void bind(String text, String page, ExpressiveStyle style, boolean animate, boolean fullDocument) {
+        this.fullDocument = fullDocument;
         colors = style;
         removeAllViews();
         final boolean ru = tr("ru", "en").equals("ru");
@@ -206,7 +212,7 @@ public final class ChangelogSections extends LinearLayout {
 
     private void bindGroup(LinearLayout rows, ChangelogEntries.Section group, String key, int accent, boolean ru) {
         rows.removeAllViews();
-        boolean open = expanded.contains(key);
+        boolean open = fullDocument || expanded.contains(key);
         int count = group.entries.size();
         for (int i = 0; i < (open ? count : Math.min(count, 2)); i++) {
             ChangelogEntries.Entry item = group.entries.get(i);
@@ -214,12 +220,12 @@ public final class ChangelogSections extends LinearLayout {
             MaterialMotion.pressCard(card, true);
             card.setOrientation(VERTICAL);
             card.setPadding(dp(15), dp(13), dp(15), dp(13));
-            card.setBackground(ExpressiveStyle.shape(colors.surface, i == 0 ? 22 : 5, i == count - 1 && count <= 2 ? 22 : 5));
+            card.setBackground(ExpressiveStyle.shape(colors.surface, i == 0 ? 22 : 5, i == count - 1 && (fullDocument || count <= 2) ? 22 : 5));
             if (!item.title.isEmpty()) card.addView(note(item.title, true));
             if (!item.body.isEmpty()) card.addView(note(item.body, false), row(MATCH_PARENT, WRAP_CONTENT, 0, item.title.isEmpty() ? 0 : 4));
             rows.addView(card, row(MATCH_PARENT, WRAP_CONTENT, 0, i == 0 ? 0 : 3));
         }
-        if (count <= 2) return;
+        if (fullDocument || count <= 2) return;
         LinearLayout more = new LinearLayout(getContext());
         more.setGravity(Gravity.CENTER_VERTICAL);
         more.setMinimumHeight(dp(48));

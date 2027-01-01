@@ -20,6 +20,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import app.exteraless.appearance.FloatingDockConfig;
 
@@ -152,8 +154,7 @@ public final class ChangelogHelper {
     }
 
     /**
-     * Лог изменений по кнопке «Лог изменений» в настройках: одна версия на страницу,
-     * открывается на текущей версии, к старым можно перейти через вкладки или свайпом.
+     * Лог изменений: полное описание версии с отдельным архивом технических сборок.
      */
     public static void showAll(android.app.Activity activity) {
         try {
@@ -169,42 +170,8 @@ public final class ChangelogHelper {
         String current = ReleaseChangelog.isBeta(BuildVars.BUILD_VERSION_STRING)
                 ? ReleaseChangelog.base(BuildVars.BUILD_VERSION_STRING) : BuildConfig.OFFICIAL_VERSION;
         String lang = FloatingDockConfig.tr("ru", "en");
-        List<ReleaseChangelog.Revision> revisions = ReleaseChangelog.revisions(read("revisions-" + lang));
-        List<Section> sections = parse(read(lang));
-        // A curated revision can exist before a matching base-version aggregate was written.
-        // Keep it visible, including in an APK with a different public beta version.
-        for (ReleaseChangelog.Revision revision : revisions) {
-            if (sections.stream().noneMatch(section -> section.version.equals(revision.base))) {
-                sections.add(new Section(revision.base, ""));
-            }
-        }
-        // Use the generated archive once; modern Beta archives follow published tags.
-        sections.removeIf(section -> ReleaseChangelog.isBeta(section.version)
-                && revisions.stream().anyMatch(revision -> revision.base.equals(ReleaseChangelog.base(section.version))));
-        sections.sort((a, b) -> {
-            int baseOrder = compare(b.version, a.version);
-            return baseOrder != 0 ? baseOrder : Integer.compare(
-                    ReleaseChangelog.betaNumber(b.version), ReleaseChangelog.betaNumber(a.version));
-        });
-        int start = -1;
-        for (Section section : sections) {
-            String body = section.body.trim();
-            int first = versions.size();
-            boolean hasRevisions = false;
-            for (ReleaseChangelog.Revision revision : revisions) {
-                if (revision.base.equals(section.version) && !revision.body.isEmpty()
-                        && (!section.version.equals(current) || revision.number <= BuildConfig.BUILD_SUB_VERSION)) {
-                    versions.add(revision.label);
-                    bodies.add(revision.body);
-                    hasRevisions = true;
-                }
-            }
-            if (!hasRevisions && !body.isEmpty()) {
-                versions.add(section.version);
-                bodies.add(body);
-            }
-            if (start < 0 && versions.size() > first && compare(section.version, current) <= 0) start = first;
-        }
+        int start = buildHistory(read(lang), read("revisions-" + lang), current,
+                BuildConfig.BUILD_SUB_VERSION, versions, bodies);
         String title = FloatingDockConfig.tr("Лог изменений", "Changelog");
         if (versions.isEmpty()) {
             versions.add(BuildVars.BUILD_VERSION_STRING);
@@ -219,6 +186,75 @@ public final class ChangelogHelper {
         ChangelogSheet sheet = new ChangelogSheet(activity, null, title, versions, bodies, Math.max(0, start));
         sheet.show();
         return sheet.isShowing();
+    }
+
+    /** Prefer the authored release document; generated commit deltas belong in its archive. */
+    static int buildHistory(String markdown, String archive, String current, int subVersion,
+                            List<String> versions, List<String> bodies) {
+        List<Section> authored = parse(markdown);
+        authored.sort((a, b) -> {
+            int order = compare(b.version, a.version);
+            return order != 0 ? order : Integer.compare(ReleaseChangelog.betaNumber(b.version), ReleaseChangelog.betaNumber(a.version));
+        });
+        List<ReleaseChangelog.Revision> revisions = ReleaseChangelog.revisions(archive);
+        Set<String> baseSet = new LinkedHashSet<>();
+        for (Section section : authored) baseSet.add(ReleaseChangelog.base(section.version));
+        for (ReleaseChangelog.Revision revision : revisions) baseSet.add(ReleaseChangelog.base(revision.base));
+        List<String> bases = new ArrayList<>(baseSet);
+        bases.sort((a, b) -> compare(b, a));
+        int start = -1;
+        for (String base : bases) {
+            if (compare(base, current) > 0) continue;
+            List<String> declared = new ArrayList<>();
+            String summary = "";
+            for (Section section : authored) {
+                if (!base.equals(ReleaseChangelog.base(section.version)) || section.body.trim().isEmpty()) continue;
+                if (base.equals(section.version)) summary = section.body.trim();
+                else declared.add(section.body.trim());
+            }
+            List<ReleaseChangelog.Revision> matching = new ArrayList<>();
+            for (ReleaseChangelog.Revision revision : revisions) {
+                if (base.equals(ReleaseChangelog.base(revision.base)) && !revision.body.isEmpty()
+                        && (!base.equals(current) || revision.number <= subVersion)) matching.add(revision);
+            }
+            if (summary.isEmpty()) summary = ChangelogEntries.cumulative(declared, false);
+            if (summary.isEmpty()) {
+                List<String> generated = new ArrayList<>();
+                for (ReleaseChangelog.Revision revision : matching) generated.add(revision.body);
+                summary = ChangelogEntries.cumulative(generated, true);
+                if (summary.isEmpty()) summary = ChangelogEntries.cumulative(generated, false);
+            }
+            if (summary.isEmpty()) continue;
+            if (start < 0) start = versions.size();
+            versions.add(base);
+            bodies.add(summary);
+            // Preserve authored beta labels and full historical bodies. Drop only exact aliases.
+            Set<String> labels = new LinkedHashSet<>(), documents = new LinkedHashSet<>();
+            documents.add(summary);
+            for (Section section : authored) {
+                if (!base.equals(section.version) && base.equals(ReleaseChangelog.base(section.version))) {
+                    appendArchive(section.version, section.body, versions, bodies, labels, documents);
+                }
+            }
+            for (ReleaseChangelog.Revision revision : matching) {
+                appendArchive(revision.label, revision.body, versions, bodies, labels, documents);
+            }
+        }
+        return Math.max(start, 0);
+    }
+
+    private static void appendArchive(String label, String body, List<String> versions, List<String> bodies,
+                                      Set<String> labels, Set<String> documents) {
+        body = body.trim();
+        if (body.isEmpty() || !documents.add(body)) return;
+        if (labels.contains(label)) {
+            int existing = versions.indexOf(label);
+            bodies.set(existing, ChangelogEntries.cumulative(List.of(bodies.get(existing), body), false));
+            return;
+        }
+        labels.add(label);
+        versions.add(label);
+        bodies.add(body);
     }
 
     /** Приложение обновили поверх старой версии, а не поставили с нуля. */

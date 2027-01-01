@@ -25,6 +25,9 @@ class BadgeMenuTest {
         void addAction(CharSequence label, int icon, boolean destructive, Runnable select) {
             actions.add(new Action(label, icon, destructive, select));
         }
+        void addPreviewAction(CharSequence label, int icon, Runnable select) {
+            addAction(label, icon, false, select);
+        }
     }
     ExpressiveActionSheet sheet;
     Consumer<String> input;
@@ -52,6 +55,7 @@ class BadgeMenuTest {
     }
     static class BaseFragment extends BadgeMenuTest {}
     static class BadgePicker {
+        static int sealPreview(Object context, SupporterBadge.Kind kind) {return 100 + kind.ordinal();}
         // PICKER_ACTIONS
         static void show(BadgeMenuTest host, CharSequence recipient, long id, String text, BiConsumer<Long, String> apply) {
             assert recipient.equals("12");
@@ -68,7 +72,29 @@ class BadgeMenuTest {
     void showCampaignTree(long id, boolean canAdd) {throw new AssertionError("Unexpected campaign grant");}
     // ADMIN_MENU
 
+    void verifySealArt() {
+        var gold = new SupporterBadge(SupporterBadge.Kind.SUPPORTER_GOLD, 4, java.time.LocalDate.of(2026, 12, 31));
+        var silver = new SupporterBadge(SupporterBadge.Kind.SUPPORTER_SILVER, 2, gold.since);
+        var tree = new SupporterBadge(SupporterBadge.Kind.TREE, 7, gold.since);
+        var entry = new BadgesRepository.Entry(12, new ArrayList<>(List.of(
+                new BadgesRepository.Badge(0, gold.caption()), new BadgesRepository.Badge(51, "ordinary"),
+                new BadgesRepository.Badge(0, silver.caption()))));
+        final int[] clicked = {-1};
+        BadgePicker.showBadgeListActions(this, "12", new CharSequence[]{"Add", "Gold", "Ordinary", "Silver", "Tree", "Revoke seals", "Revoke badges"},
+                true, entry, tree, true, i -> clicked[0] = i);
+        checkActions(List.of("Add", "Gold", "Ordinary", "Silver", "Tree", "Revoke seals", "Revoke badges"), new int[]{
+                R.drawable.msg_add, 100 + gold.kind.ordinal(), R.drawable.baseline_code_24, 100 + silver.kind.ordinal(),
+                100 + tree.kind.ordinal(), 100 + SupporterBadge.Kind.SUPPORTER.ordinal(), R.drawable.msg_delete});
+        tap(4); assert clicked[0] == 4;
+        BadgePicker.showBadgeListActions(this, "12", new CharSequence[]{"Gold", "Ordinary", "Silver", "Revoke badges"},
+                false, entry, null, false, i -> clicked[0] = i);
+        checkActions(List.of("Gold", "Ordinary", "Silver", "Revoke badges"), new int[]{100 + gold.kind.ordinal(),
+                R.drawable.baseline_code_24, 100 + silver.kind.ordinal(), R.drawable.msg_delete});
+        tap(2); assert clicked[0] == 2;
+    }
+
     void run(String scenario) {
+        verifySealArt();
         var repo = BadgesRepository.INSTANCE;
         repo.addBadge(12, 77, "second");
         if (scenario.endsWith("-full")) repo.addBadge(12, 78, "third");

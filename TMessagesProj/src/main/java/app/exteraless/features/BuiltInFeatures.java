@@ -119,6 +119,19 @@ public final class BuiltInFeatures {
     /** Local density of the owned-seal thumbnails (independent of equipped seals). */
     public static final String COMPACT_SEAL_SHOWCASE = "compact_seal_showcase";
 
+    /** Local rendering choice; no change to the signed profile, orbit or showcase selection. */
+    public static final String EXTERA_SEAL_ORBIT = "extera_seal_orbit";
+
+    public static boolean exteraSealOrbit() {
+        if (ApplicationLoader.applicationContext == null) return false;
+        try {
+            return bool(EXTERA_SEAL_ORBIT, false);
+        } catch (ClassCastException malformed) {
+            return false;
+        }
+    }
+
+
     public static boolean compactSealShowcase() {
         if (ApplicationLoader.applicationContext == null) return false;
         try {

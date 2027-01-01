@@ -1,0 +1,136 @@
+"""The optional exteraGram solver is the new v13.5.0 drop engine, not the old native gift bubbles."""
+from pathlib import Path
+import hashlib
+import shutil
+import subprocess
+import pytest
+from java_source import java_block
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / 'TMessagesProj/src/main/java'
+BADGES = JAVA / 'app/exteraless/badges'
+VIEW = (BADGES / 'ProfileSealOrbitView.java').read_text()
+RENDERER = (BADGES / 'ExteraSealOrbitRenderer.java').read_text()
+PROFILE = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
+
+
+def test_extera_physics_formation_drag_spin_and_reduced_motion(tmp_path):
+    javac, java = shutil.which('javac'), shutil.which('java')
+    if not javac or not java:
+        pytest.skip('JDK required')
+    source = tmp_path / 'ExteraProbe.java'
+    source.write_text(r'''
+package app.exteraless.badges;
+import java.util.Arrays;
+public class ExteraProbe {
+    static void check(boolean ok) { if (!ok) throw new AssertionError(); }
+    static void finite(ExteraSealOrbitPhysics p) {
+        for (ExteraSealOrbitPhysics.Satellite s : p.satellites) {
+            check(Double.isFinite(s.x) && Double.isFinite(s.y) && Double.isFinite(s.z));
+            check(Double.isFinite(s.radius) && s.radius >= 0);
+            check(Double.isFinite(s.pullX) && Double.isFinite(s.squashX));
+        }
+    }
+    static void run(int count) {
+        ExteraSealOrbitPhysics p = new ExteraSealOrbitPhysics();
+        p.centerX=200; p.centerY=100; p.avatarRadius=60;
+        p.scale=.8; p.minX=12; p.maxX=388; p.minY=0; p.maxY=280;
+        long[] ids = new long[count]; for (int i=0;i<count;i++) ids[i]=i+1;
+        p.setIds(ids,true);
+        for (int i=0;i<600;i++) {p.step(.016,i*.016,false);finite(p);}
+        var drop=p.find(1);
+        double originalRadius=drop.restRadius, start=drop.angle;
+        check(drop.presence > .99 && p.isMoving());
+        for (int i=0;i<100;i++) p.step(.016,10+i*.016,false);
+        check(Math.abs(drop.angle-start)>.1);
+        p.grab(drop,12);
+        p.drag(110,340);
+        for (int i=0;i<100;i++) {p.step(.016,12+i*.016,false);finite(p);}
+        check(p.holding()==drop && drop.held && drop.grow>.95);
+        check(drop.y>200); // The dragged seal reaches the lower card's Gram/music zone.
+        double releasedX=drop.x, releasedY=drop.y;
+        check(p.release(110,340,1800,950,14,false)==ExteraSealOrbitPhysics.EVENT_RELEASED);
+        p.step(0,14,false);
+        check(Math.hypot(releasedX-drop.x,releasedY-drop.y)<.01); // no release jump
+        for (int i=0;i<600;i++) {p.step(.016,14+i*.016,false);finite(p);}
+        check(!drop.held && drop.grow < .001 && Math.hypot(drop.ox,drop.oy)<2);
+        // Turn all rings together, throw the spin, then recover towards a common cruise.
+        p.startSpin(); start=drop.angle;
+        p.drag(120,0);
+        check(p.isSpinning() && drop.angle<start-.5);
+        p.release(120,0,1100,0,24,false);
+        check(!p.hasTouch() && drop.speed<0);
+        for (int i=0;i<200;i++) p.step(.016,24+i*.016,false);
+        check(drop.speed < -.1);
+        // No jump at input cancellation, no automatic turn with motion disabled.
+        p.setCruise(0); p.grab(drop,30); p.drag(30,50);
+        for (int i=0;i<80;i++)p.step(.016,30+i*.016,true);
+        p.cancelTouch();
+        for (int i=0;i<500;i++)p.step(.016,32+i*.016,true);
+        start=drop.angle; p.step(.016,41,true);
+        check(Math.abs(drop.angle-start)<.001 && !p.hasTouch());
+        p.setIds(Arrays.copyOfRange(ids, 1, ids.length),false);
+        for (int i=0;i<200;i++)p.step(.016,41+i*.016,true);
+        check(p.find(1)==null);
+    }
+    public static void main(String[] args) {
+        check(ExteraSealOrbitPhysics.RINGS[0].radius==96);
+        check(ExteraSealOrbitPhysics.RINGS[1].radius==138);
+        check(ExteraSealOrbitPhysics.RINGS[2].radius==176);
+        for(int count=1;count<=8;count++)run(count);
+        ExteraSealOrbitPhysics p=new ExteraSealOrbitPhysics();
+        p.setIds(new long[]{1},false); p.setCruise(0); p.step(0,0,true);
+        var s=p.find(1);
+        // A brief stationary tap returns the source's native tap event.
+        p.grab(s,1);p.step(.016,1.016,true);
+        check(p.release(0,0,0,0,1.1,true)==ExteraSealOrbitPhysics.EVENT_TAPPED);
+    }
+}
+''')
+    subprocess.run([javac, '-d', str(tmp_path), str(BADGES / 'ExteraSealOrbitPhysics.java'), str(source)], check=True)
+    subprocess.run([java, '-cp', str(tmp_path), 'app.exteraless.badges.ExteraProbe'], check=True)
+
+
+def test_glass_renderer_uses_original_shader_and_verified_3d_art():
+    shader = (ROOT / 'TMessagesProj/src/main/res/raw/extera_seal_drop.agsl').read_text()
+    original = shader.split('*/\n', 1)[1]
+    assert hashlib.sha256(original.encode()).hexdigest() == '00e2be96156b1bff3c05b41bd19b92ab3017115a10dffc0decf41e48a21d4779'
+    assert 'shader.drawLens(canvas, backdrop.node' in RENDERER
+    assert 'shader.setStars(stars, v.sparkles.pack' in RENDERER
+    assert 'canvas.clipPath(avatarPath, Region.Op.DIFFERENCE)' in RENDERER
+    assert 'sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()))' in RENDERER
+    assert 'drawChild.accept(canvas, v.model)' in RENDERER
+    assert 'orbit.maxY = geometry.bottom / density' in RENDERER
+    assert 'orbit.satellites.removeIf(s -> !contains(next, s.id))' in RENDERER
+    assert 'BadgesRepository.INSTANCE.orbitSealsOf(peer).contains(badge)' in VIEW
+    assert 'SharedConfig.PERFORMANCE_CLASS_HIGH' in RENDERER
+    assert 'Build.VERSION_CODES.TIRAMISU' in RENDERER
+    assert 'canvas.isHardwareAccelerated()' in RENDERER
+
+
+def test_local_selection_keeps_default_mode_and_server_contract_unchanged():
+    config = (JAVA / 'app/exteraless/features/BuiltInFeatures.java').read_text()
+    assert 'bool(EXTERA_SEAL_ORBIT, false)' in java_block(config, 'public static boolean exteraSealOrbit()')
+    collection = (BADGES / 'SealCollectionActivity.java').read_text()
+    chooser = java_block(collection, 'private void chooseOrbitAnimation()')
+    assert '"materialless", "exteraGram"' in chooser
+    assert 'BuiltInFeatures.setBool(BuiltInFeatures.EXTERA_SEAL_ORBIT' in chooser
+    assert 'SealShowcases.select' not in chooser and 'SharedLocalPremium' not in chooser
+    draw = java_block(VIEW, 'protected void dispatchDraw(Canvas canvas)')
+    assert draw.index('extera.draw(') < draw.index('geometry.step(bodies, count, held < 0')
+    assert 'setExteraBackdrop(topView, avatarImage.getMaterialAvatarShape())' in PROFILE
+    assert 'sealOrbitView.onExteraSpinTouch(ev' in PROFILE
+    assert 'sealOrbitView.isExteraSpinArea(event' in PROFILE
+
+
+def test_empty_spin_respects_edge_back_and_avatar_gestures():
+    area = java_block(RENDERER, 'boolean inSpinArea(float x, float y)')
+    assert 'host.getWidth() - AndroidUtilities.dp(24)' in area
+    assert 'x >= AndroidUtilities.dp(24)' in area
+    assert '!avatarRegion.contains' in area
+    spin = java_block(RENDERER, 'boolean spin(MotionEvent e, float x, float y)')
+    assert 'if (holding) return false' in spin
+    assert 'Math.abs(dx) > 1.2f * Math.abs(dy)' in spin
+    assert 'if (Math.abs(dy) > slop) cancelTouch()' in spin
+    assert 'orbit.startSpin()' in spin
+    assert 'case MotionEvent.ACTION_POINTER_DOWN' in spin

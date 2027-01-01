@@ -31,22 +31,82 @@
 - Full version labels are readable; duplicate download requests terminate correctly, malformed asset URLs and unavailable optional changelogs are handled separately, and metadata requests have a bounded timeout.
 - APK integrity and signing checks are preserved. Android build code 1393. Public Beta 1.9.5-beta.2; Stable 1.9.4 is unchanged.
 
-## 1.9.5
-
-**Merged closed Beta restoration**
-- Updated the exteraless base from 13.3.1 to 13.4.6 (API layer 237), retaining the native Dock Studio, reorganized settings, all closed-beta changes through closed.14 and previous Materialless fixes.
-- Restored interactive keyboard dismissal, Predictive Back, pinch resizing of emoji, sticker and GIF grids, Google Fonts and variable-font axes.
-- Added local round-video shapes, Live Updates on supported Android versions, currency, time and unit conversions, and WebSocket proxy support. Local shapes do not change the outgoing video.
-- Restored the accent and font headers, the accent save checkmark, real theme previews and original seal sizes. Side-avatar orbits use the new path, the centered orbit retains its original physics, and seals can be dragged across the entire profile card.
-- Restored morphing voice-player buttons, the speed picker, swipe-down dismissal, paused seeking and smooth wave transitions; restored full mini-player press surfaces, consistent group-call controls and video recording touch handling. The round-video preview remains until the playback surface is ready.
-- Restored the compact login warning under folders, composer icons, the system back gesture, smooth local-name sheet, profile-to-story frame transition, and gift and confirmation sheet polish.
-- Player artwork is processed off the UI thread, stable settings search IDs and native Dock routes are preserved. The closed build retains signing continuity and opt-in statistics; the public update channel is untouched.
-
+## 1.9.5-beta.1
 
 **New design**
 - Redesigned ordinary and collectible Telegram gift details: the large preview collapses on scroll, while the overflow menu stays accessible. Stars conversion uses a bottom sheet with explicit confirmation.
 - Active-install statistics have a new hero card, daily and weekly figures, header refresh and expandable privacy details. Consent and deletion are retained.
 - The changelog hero uses themed colors and a morphing check-mark background without a divider; the remaining sections are unchanged.
+- Redesigned font chooser with a live specimen, system/library/custom fonts and weight selection. Theme accents use a real local message preview and active icon-pack assets.
+- The compact voice player features an M3E elapsed-only wave, seeking and smooth settling on pause. Music players are unchanged.
+- Optional integrated round-video recording panel, hold and locked states, smooth icon transitions and M3E progress. The switch in Chats and messages → New video message recorder is off by default; native gestures, zoom, flash and paused preview are retained.
+- Morphing lock backing on the access-restriction screen; dock settings now open in native app lists.
+
+**Profiles and seals**
+- Avatar appearance settings, including avatar-derived colors, are consolidated in Profile Studio. Settings and profile previews share native background and Premium emoji, and the palette applies to cards and actions.
+- For side-positioned avatars, seals orbit around the upper profile card without obscuring the name. Fixed the action grid in user, group and channel profiles.
+- Improved signed catalog and showcase refresh; New Year trees appear in the admin menu. Collection refresh moved to the header.
+- Added a choice to hide wearable collectible seals from names while preserving ownership, showcase and orbit. Public synchronization requires a separate Worker and D1 upgrade; the action is unavailable until supported.
+
+**Fixes**
+- Removed lingering blur when dismissing the bottom chat preview.
+- Fixed displaced scroll-down and neighboring controls after leaving fullscreen video.
+- Redesigned edit-history and add-subscriber headers; repaired the overlapping call action in chat headers.
+- Fixed scrolling chat appearance in both directions; settings card collapse now follows profile behavior.
+- Android build code 1392. Stable 1.9.4 is unchanged.
+
+## 1.9.5
+
+**Current closed Beta**
+- Admin badge lists display the original thumbnail of each collectible seal, including the New Year seal, instead of the code icon; bulk revocation behavior is unchanged.
+- Gift paging uses a flat horizontal transition with continuously interpolated card heights; retouches and list updates no longer rebind a gift mid-swipe. The sheet’s top inset matches its sides (14 dp).
+- The chat preview follows the finger: drag its upper area or action panel upwards to expand and downwards to dismiss. An incomplete gesture settles back without interrupting message scrolling.
+- In other users’ profiles, late-loaded music and call controls appear smoothly; the hero card height and list anchor update together.
+- Dismissing a chat preview by tapping outside no longer interrupts its closing animation; it completes just like the back gesture.
+- The active voice-message speed is readable on its light surface and uses a contrasting check mark. The selection and menu corner radii match. Hold the speed button and drag between choices, receiving haptic feedback when the selection changes. Ordinary taps and the speed slider are preserved.
+- The changelog opens a complete release overview with all categories immediately visible. Scroll the version strip freely rather than paging by a single revision; technical build history is available separately without exact duplicates.
+- Seal collection → Seal animation lets you choose the existing materialless orbit or the exteraGram-style animation for seals around the avatar. The new mode uses three tilted rings, glass objects, elastic holding, flinging and collisions; the original materialless orbit remains the default.
+- Voice messages and round videos in profiles use the same compact 48 dp playback bar as chats. Story tiles have a dedicated viewport with a 12 dp gap below the tab pill, keeping the grid separate from the header when scrolling, switching tabs or zooming.
+
+**exteraless base update**
+- Updated from exteraless 13.3.1 to 13.4.6 (Telegram API layer 237). All materialless changes and the native Dock Studio were retained when merging the closed-beta branches.
+- Unified Feed supports local channels, Telegram News and automatic selection. Camera zoom, photo/video saving, sending gallery videos as round videos and automatic scrolling after sending have been updated.
+- Added spoilers without blur; updated plugin settings and the Solar/Remix icon packs. Improved memory use, startup, SQLite, video, audio, camera, cache and the plugin engine.
+- Fixed WebView, swipe-back stripes on Mali, folder deletion crashes, deleted-message avatars, formatted text copying and sending files from the app cache.
+
+**New exteraGram features**
+- Interactive keyboard dismissal while scrolling. Choose off, ordinary or interactive mode; older Android versions use ordinary dismissal.
+- Predictive Back for stories, topics, attachments and bottom sheets; restored the right-edge system gesture in the voice recording area.
+- Independently resize emoji, sticker and GIF grids with a two-finger pinch without changing ordinary gestures.
+- Import Google Fonts, select variable-font axes and configure fallback fonts; imported files are not applied without confirmation.
+- Local round-video shapes: heart, hexagon and squircle. The shape does not change the outgoing video and remains local on layer 237.
+- Live Updates on supported Android 16+ devices for transfers, calls and live location.
+- Optional inline currency, time and unit conversions; exchange rates are requested only after tapping.
+- WebSocket proxy with separate connection modes, TLS validation and the priority of existing proxy types preserved.
+
+**Voice messages and round videos**
+- In the bottom player, speed sits next to the avatar and playback actions occupy the lower row. The play/pause and ±5-second buttons smoothly morph when pressed.
+- The speed menu expands from its own button and collapses back into it, with a Material 3 Expressive slider. Swipe down to dismiss the player.
+- ±5-second seeking works while paused without resuming playback; the wave transitions smoothly to the new position. Fixed the partial mini-player press highlight.
+- The optional round-video recorder keeps its controls, zoom and flash at the bottom. Fixed gesture interception that could prevent its buttons from responding.
+- Fixed playback surface switching and premature preview removal that could produce black round videos. Fixed obsolete player events and repeated preview polling after an error.
+
+**Interface and animation fixes**
+- Fixed accent and font headers and the previous screen showing through; save accents with a check mark in the header.
+- The compact new-login warning sits below chat folders and uses the header palette.
+- Fixed composer and emoji icons, the overly strong speaker highlight in group calls, and abrupt local-name sheet movement with the keyboard.
+- Improved the avatar-frame transition into stories, round-video cancellation, link opening, gift exchange and seal dialogs; fixed clipped prices and swipe-to-dismiss gift cards.
+- Fixed the initial response to the two-finger blur gesture and improved accessibility of the message timestamp control.
+
+**Integration and reliability**
+- Restored the original avatar and seal sizes. Side avatars change only the orbit trajectory; the centered orbit retains its original physics. Seals can be dragged across the entire profile card, including the Gram area.
+- Player artwork is processed off the UI thread; stable settings search IDs and native Dock Studio routes are preserved.
+- The closed build retains signing continuity and opt-in active-install statistics. The public update channel is untouched.
+
+**New design**
+- Redesigned ordinary and collectible Telegram gift details: the large preview collapses on scroll, while the overflow menu stays accessible. Stars conversion uses a bottom sheet with explicit confirmation.
+- Active-install statistics have a new hero card, daily and weekly figures, header refresh and expandable privacy details. Consent and deletion are retained.
+- The changelog hero retains its themed, morphing check-mark background. Each version opens a complete cumulative document; technical revisions are available separately in the build archive, and version chips scroll freely.
 - Redesigned font chooser with a live specimen, system/library/custom fonts and weight selection. Theme accents use a real local message preview and active icon-pack assets.
 - The compact voice player features an M3E elapsed-only wave, seeking and smooth settling on pause. Music players are unchanged.
 - Optional integrated round-video recording panel, hold and locked states, smooth icon transitions and M3E progress. The switch in Chats and messages → New video message recorder is off by default; native gestures, zoom, flash and paused preview are retained.

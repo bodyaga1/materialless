@@ -31,6 +31,7 @@ def test_dialogs_share_chat_speech_controls_without_joining_other_rows(tmp_path)
     probe.write_text("""class SpeechProbe {
         static class ChatActivity {}
         static class DialogsActivity {}
+        static class ProfileActivity {}
         static class ChatHeaderUiHelper {
             static boolean separate;
             static boolean isSeparateButtonsStyle(){return separate;}
@@ -42,7 +43,7 @@ def test_dialogs_share_chat_speech_controls_without_joining_other_rows(tmp_path)
         static void check(boolean b){if(!b)throw new AssertionError();}
         public static void main(String[] args) {
             SpeechProbe p=new SpeechProbe();
-            for(Object host:new Object[]{new DialogsActivity(),new ChatActivity(),new Object()})
+            for(Object host:new Object[]{new DialogsActivity(),new ChatActivity(),new ProfileActivity(),new Object()})
             for(boolean material:new boolean[]{false,true})
             for(boolean speech:new boolean[]{false,true})
             for(boolean separate:new boolean[]{false,true}){
@@ -51,6 +52,7 @@ def test_dialogs_share_chat_speech_controls_without_joining_other_rows(tmp_path)
                 boolean dialogs=host instanceof DialogsActivity && material && speech;
                 check(p.hasDialogSpeechBar()==dialogs);
                 check(p.hasChatSpeechBar()==(dialogs ||
+                    host instanceof ProfileActivity && material && speech ||
                     host instanceof ChatActivity && material && speech && separate));
             }
         }

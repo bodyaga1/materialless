@@ -1715,7 +1715,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
         return currentStyle == STYLE_INACTIVE_GROUP_CALL ? 48 : md3Music ? app.exteraless.player.PlayerBarView.HEIGHT_DP : 36;
     }
 
-    /** Voice and round notes use the same controls in a chat and the dialog list.
+    /** Voice and round notes use the same controls in chats, the dialog list and profiles.
      * Music, calls and other fragments retain their existing layouts. */
     public boolean hasChatSpeechBar() {
         return chatSpeech && hasChatVoicePill();
@@ -2118,7 +2118,7 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
             }
         }
         if ((chatSpeech || messageObject != null && (messageObject.isVoice() || messageObject.isRoundVideo()))
-                && (fragment instanceof ChatActivity || fragment instanceof DialogsActivity
+                && (fragment instanceof ChatActivity || (fragment instanceof DialogsActivity || fragment instanceof ProfileActivity)
                         && app.exteraless.features.BuiltInFeatures.expressiveSettings())
                 && !app.exteraless.appearance.MaterialMotion.enabled()) {
             create = true;
@@ -2947,8 +2947,9 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private boolean hasChatVoicePill() {
-        return hasDialogSpeechBar() || hasMaterialVoiceBar() && fragment instanceof ChatActivity
-                && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle();
+        return hasDialogSpeechBar() || hasMaterialVoiceBar() && (
+                chatSpeech && fragment instanceof ProfileActivity
+                || fragment instanceof ChatActivity && app.exteraless.appearance.ChatHeaderUiHelper.isSeparateButtonsStyle());
     }
 
     public boolean hasMaterialMusicBar() {

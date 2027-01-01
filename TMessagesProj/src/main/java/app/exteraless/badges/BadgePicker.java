@@ -4,6 +4,8 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -45,20 +47,36 @@ public final class BadgePicker extends BottomSheet {
     }
 
     public static void showBadgeListActions(BaseFragment fragment, CharSequence title, CharSequence[] actions,
-                                           boolean canAdd, IntConsumer onSelect) {
+                                           boolean canAdd, BadgesRepository.Entry entry, SupporterBadge campaign,
+                                           boolean canRevokeSeals, IntConsumer onSelect) {
         int[] icons = new int[actions.length];
+        SupporterBadge.Kind[] art = new SupporterBadge.Kind[actions.length];
         java.util.Arrays.fill(icons, R.drawable.baseline_code_24);
         if (canAdd) icons[0] = R.drawable.msg_add;
+        int index = canAdd ? 1 : 0;
+        for (BadgesRepository.Badge badge : entry.badges) {
+            SupporterBadge seal = SupporterBadge.parse(badge.documentId, badge.text);
+            if (seal != null) art[index] = seal.kind;
+            index++;
+        }
+        if (campaign != null) art[index++] = campaign.kind;
+        if (canRevokeSeals) art[index] = SupporterBadge.Kind.SUPPORTER;
         icons[icons.length - 1] = R.drawable.msg_delete;
-        showActions(fragment, title, actions, icons, onSelect);
+        showActions(fragment, title, actions, icons, art, onSelect);
+    }
+
+    private static Drawable sealPreview(Context context, SupporterBadge.Kind kind) {
+        BitmapDrawable preview = new BitmapDrawable(context.getResources(), SupporterSealDrawable.thumbnail(context, kind));
+        preview.setFilterBitmap(true);
+        return preview;
     }
 
     public static void showActions(BaseFragment fragment, CharSequence title, CharSequence[] actions, IntConsumer onSelect) {
-        showActions(fragment, title, actions, null, onSelect);
+        showActions(fragment, title, actions, null, null, onSelect);
     }
 
     private static void showActions(BaseFragment fragment, CharSequence title, CharSequence[] actions,
-                                    int[] icons, IntConsumer onSelect) {
+                                    int[] icons, SupporterBadge.Kind[] art, IntConsumer onSelect) {
         Context context = fragment.getParentActivity();
         if (context == null || fragment.isFinished || fragment.isRemovingFromStack()) return;
         app.exteraless.settingslist.ExpressiveActionSheet sheet =
@@ -67,7 +85,11 @@ public final class BadgePicker extends BottomSheet {
             final int index = i;
             boolean destructive = i == actions.length - 1;
             int icon = icons != null ? icons[i] : destructive ? R.drawable.msg_delete : R.drawable.msg_edit;
-            sheet.addAction(actions[i], icon, destructive, () -> onSelect.accept(index));
+            if (art != null && art[i] != null) {
+                sheet.addPreviewAction(actions[i], sealPreview(context, art[i]), () -> onSelect.accept(index));
+            } else {
+                sheet.addAction(actions[i], icon, destructive, () -> onSelect.accept(index));
+            }
         }
         fragment.showDialog(sheet);
     }

@@ -114,7 +114,7 @@ def test_quick_action_menu_and_primary_width_wiring():
     assert "id != pin_profile_gift_shortcut" in menu_longpress
     assert "setProfileShortcut(id);" in menu_longpress
     # Actual row: expanding message pill has weight=1 while icon buttons take fixed widths.
-    profile_bind = java_block(EXPRESSIVE, "public boolean bind(int mask, boolean notifications, boolean inCall)")
+    profile_bind = java_block(EXPRESSIVE, "public boolean bind(int mask, boolean notifications, boolean inCall, boolean animateActions)")
     assert "primary.addView(button, row(0, MATCH_PARENT, 1, 0));" in profile_bind
     assert "row(dp(52), MATCH_PARENT, 0, 0)" in profile_bind
     leading = java_block(EXPRESSIVE, "public void setLeadingShortcut(")

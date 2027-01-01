@@ -11,13 +11,21 @@ public final class MenuDragSelection {
     private final Rect rect = new Rect();
     private final int[] location = new int[2];
     private View pressed;
+    private Runnable onTargetChanged;
+
+    public void setOnTargetChanged(Runnable callback) {
+        onTargetChanged = callback;
+    }
 
     public void update(View root, float x, float y) {
         final View hit = findAction(root, x, y);
         if (hit != pressed) {
             clear();
             pressed = hit;
-            if (hit != null) hit.setPressed(true);
+            if (hit != null) {
+                hit.setPressed(true);
+                if (onTargetChanged != null) onTargetChanged.run();
+            }
         }
         if (pressed != null) {
             pressed.getLocationOnScreen(location);

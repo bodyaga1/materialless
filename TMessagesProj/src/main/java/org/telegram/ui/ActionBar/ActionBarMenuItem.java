@@ -860,6 +860,18 @@ public class ActionBarMenuItem extends FrameLayout {
 
     public void setAnchorSizedReveal(boolean enabled) {
         anchorSizedReveal = enabled;
+        menuDragSelection.setOnTargetChanged(enabled ? () -> app.exteraless.appearance.TapFeedback.perform(this) : null);
+    }
+
+    /** Custom long-press menus still belong to the opener's original touch, including a drag after opening. */
+    public void toggleSubMenuFromLongPress(View topView) {
+        final boolean wasPressed = isPressed();
+        if (wasPressed && getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
+        toggleSubMenu(topView, null);
+        subMenuOpenedByGesture = wasPressed && isSubMenuShowing();
+        subMenuDragged = false;
     }
 
 
@@ -1073,6 +1085,7 @@ public class ActionBarMenuItem extends FrameLayout {
                 surface.setCornerRadius(Math.min(button.getWidth(), button.getHeight()) / 2f);
                 linearLayout.setBackground(surface);
                 linearLayout.setClipToOutline(true);
+                popupLayout.setExpressiveCornerRadius(Math.min(button.getWidth(), button.getHeight()) / 2f);
                 popupLayout.setBackgroundDrawable(null);
                 frameLayout.setPadding(0, dp(8), 0, 0);
                 frameLayout.addView(topView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));

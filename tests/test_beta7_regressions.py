@@ -87,31 +87,43 @@ public class AlbumSelection {
 
 
 @pytest.mark.parametrize("archive", [True, False])
-def test_history_has_one_ordered_source_revision_series(tmp_path, archive):
+def test_history_opens_authored_summary_and_keeps_distinct_build_archive(tmp_path, archive):
     source = (JAVA / 'app/exteraless/updater/ChangelogHelper.java').read_text()
-    start = source.index('        List<ReleaseChangelog.Revision> revisions =', source.index('private static boolean showHistory('))
-    end = source.index('        String title =', start)
-    methods = '\n'.join(java_block(source, k) for k in ['private static final class Section', 'private static List<Section> parse(', 'private static int compare(', 'private static int[] numbers(', 'private static String normalize('])
-    code = '''
+    methods = '\n'.join(java_block(source, k) for k in ['private static final class Section', 'private static List<Section> parse(', 'private static int compare(', 'private static int[] numbers(', 'private static String normalize(', 'static int buildHistory(', 'private static void appendArchive('])
+    entries=(JAVA/'app/exteraless/updater/ChangelogEntries.java').read_text()
+    code='''
 import java.util.*;
+import java.nio.file.*;
 import app.exteraless.updater.ReleaseChangelog;
+import app.exteraless.updater.ChangelogEntries;
 public class HistoryOrder {
- static class BuildConfig {static int BUILD_SUB_VERSION=4;}
- static String read(String key){
-  if(key.startsWith("revisions"))return "## 1.9.3 v4\\n- Four\\n## 1.9.3 v3\\n- Three\\n## 1.9.3 v2\\n- Two\\n## 1.9.3 v1\\n- One\\n";
-  return "## 1.9.3-beta.3\\n- Initial\\n## 1.9.2\\n- Old\\n## 1.9.3-beta.6\\n- Latest\\n## 1.9.3-beta.5\\n- Previous\\n";
- }
  METHODS
  public static void main(String[] args){
-  String current="1.9.3",lang="ru";List<String> versions=new ArrayList<>(),bodies=new ArrayList<>();
-  CATALOG
-  if(!versions.equals(List.of("1.9.3 v4","1.9.3 v3","1.9.3 v2","1.9.3 v1","1.9.2")))throw new AssertionError(versions.toString());
-  if(start!=0)throw new AssertionError("Open latest revision");
+  String current="1.9.3"; List<String> versions=new ArrayList<>(),bodies=new ArrayList<>();
+  String notes="## 1.9.3-beta.3\\n- Three\\n## 1.9.2\\n- Old\\n## 1.9.3-beta.6\\n- Six\\n## 1.9.3\\n**Features**\\n- Authored summary\\n## 1.9.4\\n- Future";
+  String raw="## 1.9.3 v5\\n- Future revision\\n## 1.9.3 v4\\n**Build changes**\\n- Technical placeholder\\n## 1.9.3 v3\\n- Three\\n## 1.9.3 v2\\n- Two\\n## 1.9.3 v1\\n- One";
+  int start=buildHistory(notes, ARCHIVE, current,4,versions,bodies);
+  if(start!=0||!versions.get(start).equals("1.9.3")||!bodies.get(start).contains("Authored summary"))throw new AssertionError(versions.toString()+bodies);
+  if(versions.contains("1.9.3 v3")||versions.contains("1.9.3 v5")||versions.contains("1.9.4"))throw new AssertionError(versions.toString());
+  if(!versions.containsAll(List.of("1.9.2","1.9.3-beta.3","1.9.3-beta.6")))throw new AssertionError(versions.toString());
+  if(HAS_ARCHIVE && !versions.containsAll(List.of("1.9.3 v4","1.9.3 v2","1.9.3 v1")))throw new AssertionError(versions.toString());
+  if(bodies.get(0).contains("Technical placeholder"))throw new AssertionError("Technical revisions replaced authored notes");
+  versions.clear();bodies.clear();
+  buildHistory("## 1.9.3-beta.2\\n**Added**\\n- One\\n- Two\\n## 1.9.3-beta.1\\n**Added**\\n- One\\n- Three", "", current,4,versions,bodies);
+  if(!bodies.get(0).equals("**Added**\\n- One\\n- Two\\n- Three"))throw new AssertionError(bodies.get(0));
+  for(String language:List.of("ru","en")){
+    versions.clear();bodies.clear();
+    String currentNotes;
+    try{currentNotes=Files.readString(Path.of("TMessagesProj/src/main/assets/changelog/"+language+".md"));}catch(Exception e){throw new AssertionError(e);}
+    buildHistory(currentNotes,"## 1.9.5 v42\\n**Build changes**\\n- Placeholder", "1.9.5",42,versions,bodies);
+    if(!versions.get(0).equals("1.9.5") || !versions.containsAll(List.of("1.9.4", "1.9.5-beta.1", "1.9.5-beta.2")) || bodies.get(0).contains("Placeholder")
+        || !bodies.get(0).contains("13.4.6") || !bodies.get(0).contains("WebSocket")
+        || bodies.get(0).split("\\n- ").length < 50) throw new AssertionError("Current overview not cumulative: "+language);
+  }
+
  }
-}'''.replace('METHODS',methods).replace('CATALOG', source[start:end])
-    if not archive:
-        code = code.replace('if(key.startsWith("revisions"))return ', 'if(key.startsWith("revisions"))return ""; /*')
-        code = code.replace('  return "## 1.9.3-beta.3', '  */ return "## 1.9.3-beta.3')
-        code = code.replace('List.of("1.9.3 v4","1.9.3 v3","1.9.3 v2","1.9.3 v1","1.9.2")',
-                            'List.of("1.9.3-beta.6","1.9.3-beta.5","1.9.3-beta.3","1.9.2")')
-    run(tmp_path, 'HistoryOrder', code, [JAVA / 'app/exteraless/updater/ReleaseChangelog.java'])
+}'''.replace('METHODS',methods).replace('ARCHIVE', 'raw' if archive else '""',1).replace('HAS_ARCHIVE',str(archive).lower())
+    # The helper is deliberately package-private; expose the actual parser only in this test compilation.
+    exposed=tmp_path/'ChangelogEntries.java'
+    exposed.write_text(entries.replace('final class ChangelogEntries', 'public final class ChangelogEntries').replace('static String cumulative(', 'public static String cumulative('))
+    run(tmp_path, 'HistoryOrder', code, [JAVA / 'app/exteraless/updater/ReleaseChangelog.java', exposed])

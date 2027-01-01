@@ -316,7 +316,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 View view = (View) getParent();
                 // float x = ev.getX() - view.getX() - getX() - mediaPages[0].getX();
                 float y = ev.getY() - view.getY() - getY() - mediaPages[0].getY();
-                if (y > pagesTabsTop) {
+                if (y > (hasSeparatedStoryGrid(selectedType) ? mediaPages[0].listView.getTop() : pagesTabsTop)) {
                     maybePinchToZoomTouchMode = true;
                 }
             }
@@ -399,7 +399,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         pinchCenterPosition = -1;
         // into the coordinates of the list, which starts above its page by the blur padding or the overscan
         int y = pinchCenterY - mediaPages[0].listView.getTop();
-        if (getY() != 0 && viewType == VIEW_TYPE_PROFILE_ACTIVITY) {
+        if (getY() != 0 && viewType == VIEW_TYPE_PROFILE_ACTIVITY && !hasSeparatedStoryGrid(mediaPages[0].selectedType)) {
             y = 0;
         }
         for (int i = 0; i < mediaPages[0].listView.getChildCount(); i++) {
@@ -545,6 +545,15 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
             if (child == animationSupportingListView) {
                 return true;
+            }
+            if (child == listView && listView.separatedStoryGrid) {
+                // The pinch crossfade also draws cells directly; clip the whole grid,
+                // not only RecyclerView's normal child pass, to its own viewport.
+                final int save = canvas.save();
+                canvas.clipRect(0, listView.getTop(), getWidth(), Math.max(getHeight(), listView.getBottom()));
+                final boolean drawn = super.drawChild(canvas, child, drawingTime);
+                canvas.restoreToCount(save);
+                return drawn;
             }
             return super.drawChild(canvas, child, drawingTime);
         }
@@ -3541,6 +3550,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 if (mediaPages != null) {
                     for (MediaPage page : mediaPages) {
                         if (page != null) {
+                            setPageOverscan(page.listView, page.selectedType);
+                            setPageOverscan(page.animationSupportingListView, page.selectedType);
                             final int paddingTopOld = page.listView.getPaddingTop();
                             page.listView.setPadding(
                                 page.listView.getPaddingLeft(),
@@ -3554,6 +3565,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                             if (page.progressView != null) {
                                 updateProgressViewLayout(page);
                             }
+                            updateEmptyViewport(page);
                         }
                     }
                 }
@@ -3566,7 +3578,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             fragmentContextView = new FragmentContextView(context, parent, this, false, resourcesProvider) {
                 @Override
                 public void setVisibility(int visibility) {
-                    topPanelLayout.setViewVisible(fragmentContextViewWrapper, visibility == VISIBLE);
+                    topPanelLayout.setViewVisible(fragmentContextViewWrapper, visibility == VISIBLE,
+                            !(parent instanceof ProfileActivity && hasChatSpeechBar())
+                                    || app.exteraless.appearance.MaterialMotion.enabled());
                 }
             };
             fragmentContextViewWrapper.addView(fragmentContextView);
@@ -5957,7 +5971,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     private int getEmptyViewMinHeight(MediaPage page) {
         final StickerEmptyView emptyView = page.emptyView;
         final boolean stories = page.selectedType == TAB_STORIES || isStoryAlbumPageType(page.selectedType);
-        final int above = pagesTabsTop + dp(48) + (stories ? dp(42) : 0) + dp(12);
+        final int above = hasSeparatedStoryGrid(page.selectedType)
+                ? getTabsContentTop(page.selectedType) + getStoriesTabsPadding(page.selectedType) + dp(12)
+                : pagesTabsTop + dp(48) + (stories ? dp(42) : 0) + dp(12);
         final int content = emptyView.linearLayout.getMeasuredHeight() > 0 ? emptyView.linearLayout.getMeasuredHeight() : dp(stories ? 160 : 96);
         return 2 * above + content - (emptyView.getPaddingTop() - emptyView.getPaddingBottom()) + dp(30);
     }
@@ -5968,7 +5984,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             float t = -(getMeasuredHeight() - Math.max(height, getEmptyViewMinHeight(mediaPages[a]))) / 2f;
             if (materialProfile) {
                 StickerEmptyView empty = mediaPages[a].emptyView;
-                float minTop = pagesTabsTop + dp(48 + 22) + getStoriesTabsPadding(mediaPages[a].selectedType);
+                final int type = mediaPages[a].selectedType;
+                float minTop = (hasSeparatedStoryGrid(type) ? getTabsContentTop(type) + dp(12) : pagesTabsTop + dp(48 + 22))
+                        + getStoriesTabsPadding(type);
                 t = Math.max(t, minTop - empty.linearLayout.getTop());
             }
             mediaPages[a].emptyView.setTranslationY(t);
@@ -7129,6 +7147,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             mediaPages[a].listView.stopScroll();
         }
         int a = animated ? 1 : 0;
+        setPageOverscan(mediaPages[a].listView, mediaPages[a].selectedType);
+        setPageOverscan(mediaPages[a].animationSupportingListView, mediaPages[a].selectedType);
+        updateEmptyViewport(mediaPages[a]);
         FrameLayout.LayoutParams layoutParams = (LayoutParams) mediaPages[a].getLayoutParams();
         layoutParams.topMargin = dp(mediaPageTopMargin());
         // only the photos page goes past the sides by its -1dp margins, the page keeps them after it otherwise
@@ -11857,6 +11878,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         public int hintPaddingBottom;
         /** A fullscreen page: its paddings are the tabs and the bars over it, the content is between them. */
         boolean clipToContent;
+        boolean separatedStoryGrid;
 
         public InternalListView(Context context) {
             super(context);
@@ -12128,8 +12150,10 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             }
             page.setClipChildren(false);
             updatePageBackground(page);
-            setPageOverscan(page.listView);
-            setPageOverscan(page.animationSupportingListView);
+            final boolean wasSeparated = page.listView.separatedStoryGrid;
+            final boolean atStart = !page.listView.canScrollVertically(-1);
+            setPageOverscan(page.listView, page.selectedType);
+            setPageOverscan(page.animationSupportingListView, page.selectedType);
             final int paddingTopOld = page.listView.getPaddingTop();
             page.listView.setPadding(
                 page.listView.getPaddingLeft(),
@@ -12139,9 +12163,14 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             );
             final int scroll = paddingTopOld - page.listView.getPaddingTop();
             if (scroll != 0) {
-                AndroidUtilities.doOnLayout(page.listView, () -> page.listView.scrollBy(0, scroll));
+                if (!wasSeparated && page.listView.separatedStoryGrid && atStart) {
+                    page.layoutManager.scrollToPositionWithOffset(0, 0);
+                } else {
+                    AndroidUtilities.doOnLayout(page.listView, () -> page.listView.scrollBy(0, scroll));
+                }
             }
-            page.emptyView.setPadding(0, tabsTop + (materialProfile ? dp(54) : 0), 0, paddingBottom);
+            updateEmptyViewport(page);
+            if (page.progressView != null) updateProgressViewLayout(page);
             if (savedMessagesContainer != null && savedMessagesContainer.getParent() == page) {
                 setTopMargin(savedMessagesContainer, tabsTop + dp(48 + 8));
             }
@@ -12305,14 +12334,31 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
     }
 
-    private void setPageOverscan(InternalListView listView) {
+    /** Material profiles have an opaque pill above the stories, not a glass overlay
+     * on the grid. Give the grid its own viewport below the pill. Other media and
+     * ordinary glass hosts keep their existing overscan. */
+    private boolean hasSeparatedStoryGrid(int type) {
+        return pagesFullscreen && materialProfile && isAnyStoryPageType(type);
+    }
+
+    private int getTabsContentTop(int type) {
+        return pagesTabsTop + topLayoutPadding + dp(hasSeparatedStoryGrid(type) ? 58 : 48 + 6);
+    }
+
+    private int getPageListTopMargin(int type) {
+        return hasSeparatedStoryGrid(type) ? getTabsContentTop(type) : -pagesOverscanTop;
+    }
+
+    private void setPageOverscan(InternalListView listView, int type) {
         if (!pagesFullscreen || listView == null) {
             return;
         }
         listView.clipToContent = true;
+        listView.separatedStoryGrid = hasSeparatedStoryGrid(type);
+        final int top = getPageListTopMargin(type);
         final MarginLayoutParams lp = (MarginLayoutParams) listView.getLayoutParams();
-        if (lp != null && (lp.topMargin != -pagesOverscanTop || lp.bottomMargin != -pagesOverscanBottom)) {
-            lp.topMargin = -pagesOverscanTop;
+        if (lp != null && (lp.topMargin != top || lp.bottomMargin != -pagesOverscanBottom)) {
+            lp.topMargin = top;
             lp.bottomMargin = -pagesOverscanBottom;
             listView.setLayoutParams(lp);
         }
@@ -12377,10 +12423,22 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
     }
 
+    private void updateEmptyViewport(MediaPage page) {
+        if (pagesFullscreen && page.emptyView != null) {
+            page.emptyView.setPadding(0, hasSeparatedStoryGrid(page.selectedType) ? getTabsContentTop(page.selectedType)
+                    : pagesTabsTop + (materialProfile ? dp(54) : 0), 0, pagesPaddingBottom);
+        }
+    }
+
     private void updateProgressViewLayout(MediaPage page) {
         final boolean photos = page.selectedType == TAB_PHOTOVIDEO || isAnyStoryPageType(page.selectedType);
         final FrameLayout.LayoutParams lp = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL, photos ? 0 : 12, 48 + (photos ? 8 : 12), photos ? 0 : 12, photos ? 0 : 12);
-        lp.topMargin += getStoriesTabsPadding(page.selectedType) + topLayoutPadding;
+        if (hasSeparatedStoryGrid(page.selectedType)) {
+            // Its parent already reserves the complete player + tabs viewport.
+            lp.topMargin = getPagePaddingTop(page.selectedType);
+        } else {
+            lp.topMargin += getStoriesTabsPadding(page.selectedType) + topLayoutPadding;
+        }
         final ViewGroup.LayoutParams oldLp = page.progressView.getLayoutParams();
         if (oldLp instanceof FrameLayout.LayoutParams) {
             final FrameLayout.LayoutParams o = (FrameLayout.LayoutParams) oldLp;
@@ -12396,13 +12454,9 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
     }
 
     private int getPagePaddingTop(int type) {
-        return (
-            pagesTabsTop + pagesOverscanTop +
-            dp(48 + 6) +
-            topLayoutPadding +
-            getStoriesTabsPadding(type) +
-            (type == TAB_ARCHIVED_STORIES ? dp(64) : 0)
-        );
+        return getTabsContentTop(type) - getPageListTopMargin(type)
+                + getStoriesTabsPadding(type)
+                + (type == TAB_ARCHIVED_STORIES ? dp(64) : 0);
     }
 
     public static class SharedMediaListView extends InternalListView {

@@ -25,6 +25,7 @@ class ProfilePhoto extends FrameLayout {
     final ProfilePhoto giftsView = this;
     final ArrayList<Integer> gifts = new ArrayList<>();
     boolean myProfile, hasMusic, hasBalance, hasSealPill, isPulledDown;
+    int materialPillHeight = -1;
     float extraHeight, nameY, onlineY, nameX, onlineX, onlineTextRatingPadding;
     float avatarX, avatarY, avatarScale, currentExpandAnimatorValue, pullUpProgress;
     float photoTitleAlpha = 1, headerTitlesAlpha = 1;

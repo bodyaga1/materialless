@@ -11,6 +11,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.features.BuiltInFeatures;
+import app.exteraless.settingslist.ProfileAvatarShape;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedFloat;
 import org.telegram.ui.Stars.ProfileGiftOrbit;
@@ -44,6 +46,8 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private int pointer = -1, held = -1;
     private float downX, downY, offsetX, offsetY;
     private boolean dragging;
+    private boolean exteraMode;
+    private final ExteraSealOrbitRenderer extera;
     private VelocityTracker velocity;
 
     public ProfileSealOrbitView(Context context, long peer, View avatar, Theme.ResourcesProvider provider, Consumer<SupporterBadge> open) {
@@ -52,6 +56,10 @@ public final class ProfileSealOrbitView extends ViewGroup {
         this.avatar = avatar;
         this.open = open;
         resourcesProvider = provider;
+        extera = new ExteraSealOrbitRenderer(this, avatar, ProfileSealOrbitView::bubbleColor,
+                badge -> {
+                    if (canRender() && BadgesRepository.INSTANCE.orbitSealsOf(peer).contains(badge)) open.accept(badge);
+                });
         setClipChildren(false);
         setClipToPadding(false);
         setClickable(false);
@@ -63,7 +71,43 @@ public final class ProfileSealOrbitView extends ViewGroup {
         }
     }
 
-    public boolean hasActiveSealTouch() { return held >= 0; }
+    public boolean hasActiveSealTouch() { return held >= 0 || extera.hasActiveTouch(); }
+
+    public void setExteraBackdrop(View background, ProfileAvatarShape.Morph shape) {
+        extera.setBackdrop(background, shape);
+    }
+
+    private boolean updateOrbitMode() {
+        boolean next = BuiltInFeatures.exteraSealOrbit();
+        if (next != exteraMode) {
+            finishTouch(false, false);
+            extera.reset();
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).setRotation(0f);
+                bodies[i].placed = false;
+                press[i].force(0f);
+            }
+            exteraMode = next;
+            entryElapsed = 0;
+            frame = 0;
+            ready = false;
+        }
+        return exteraMode;
+    }
+
+    public boolean isExteraSpinArea(float x, float y) {
+        return updateOrbitMode() && ready && canRender() && extera.inSpinArea(x, y);
+    }
+
+    public boolean onExteraSpinTouch(MotionEvent event, float x, float y) {
+        boolean wasSpinning = extera.hasActiveTouch();
+        if (!updateOrbitMode()) return wasSpinning && event.getActionMasked() != MotionEvent.ACTION_DOWN;
+        refreshExpiredOwnership();
+        if (wasSpinning && !extera.hasActiveTouch() && event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+        return extera.spin(event, x, y);
+    }
+
+    public void cancelExteraGesture() { extera.cancelTouch(); }
 
     public void setActive(boolean value) {
         if (active == value) return;
@@ -93,6 +137,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         else if (reveal < 1f || photoTransition) {
             ready = false;
             finishTouch(false, false);
+            extera.cancelTouch();
         }
         invalidate();
     }
@@ -100,6 +145,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private void refresh() {
         List<SupporterBadge> next = BadgesRepository.INSTANCE.orbitSealsOf(peer);
         if (!seals.equals(next)) {
+            extera.cancelTouch();
             // Proof expiry may remove only transferable seals. Keep the
             // confirmed survivors in their existing positions and animation.
             ArrayList<SupporterBadge> survivors = new ArrayList<>(seals);
@@ -174,6 +220,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         frame = 0;
         geometry.resetBubbles();
         finishTouch(false, false);
+        if (extera != null) extera.pause();
         for (int i = 0; i < getChildCount(); i++) {
             press[i].force(0f);
             getChildAt(i).setVisibility(INVISIBLE);
@@ -220,6 +267,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         refreshExpiredOwnership();
+        boolean useExtera = updateOrbitMode();
         if (!hasRenderableSeals()) {
             hideBodies();
             return;
@@ -265,6 +313,12 @@ public final class ProfileSealOrbitView extends ViewGroup {
         ready = reveal >= 1f && entry >= 1f && !photoTransition;
         float radiusScale = .35f + .65f * collapse;
         float alpha = collapse * avatar.getAlpha() * photoAlpha;
+        if (useExtera) {
+            extera.draw(canvas, geometry, seals, avatar.getX(), avatar.getY(), width, height,
+                    bottom, expandedBottom, collapse, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
+                    motion, (c, model) -> drawChild(c, model, getDrawingTime()));
+            return;
+        }
         geometry.step(bodies, count, held < 0 ? null : bodies[held], seconds, elapsed, motion);
         for (int i = 0; i < count; i++) {
             View model = getChildAt(i);
@@ -350,8 +404,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         // If a proof expired during a gesture, release the cached touch safely.
         boolean hadTouch = held >= 0;
+        boolean hadExteraTouch = extera.hasActiveTouch();
         refreshExpiredOwnership();
         if (hadTouch && held < 0 && event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+        if (hadExteraTouch && !extera.hasActiveTouch() && event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+        if (updateOrbitMode()) return extera.touch(event);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             finishTouch(false, false);

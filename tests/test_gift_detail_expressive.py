@@ -164,3 +164,113 @@ def test_short_gift_sheet_has_scroll_range_and_wraps_native_prices(tmp_path):
     assert 'addExpressiveGiftValue(getString(R.string.GiftValue2), "~" + roundedValue, false' in GIFT
     assert 'addGiftPriceRow(savedStarGift.gift.stars + savedStarGift.upgrade_stars' in GIFT
     assert 'addGiftPriceRow(stargift.stars + upgrade_stars' in GIFT
+
+
+def test_material_gift_pager_uses_one_coordinate_space_and_settled_identity():
+    transform = java_block(GIFT, "protected void setTranslationX(View view, float tx)")
+    flat = transform.split("} else if (getMeasuredWidth()", 1)[0]
+    assert 'if (useMaterialGiftPaging())' in flat
+    assert 'view.setTranslationX(tx)' in flat
+    assert 'view.setScaleX(1f)' in flat and 'view.setRotationY(0f)' in flat
+    assert 'backgroundPaddingLeft' not in flat
+    assert 'view.setRotationY(t * 10)' in transform  # classic non-Material view is unchanged
+    assert "if (useMaterialGiftPaging()) return Math.max(1, getMeasuredWidth())" in GIFT
+    swap = java_block(GIFT, "protected void swapViews()")
+    assert swap.index("if (useMaterialGiftPaging()) return;") < swap.index("AndroidUtilities.runOnUIThread")
+    assert "finishGiftPaging()" in java_block(GIFT, "protected void onScrollEnd()")
+    assert 'finishGiftPaging()' in java_block(GIFT, 'public void onTabAnimationUpdate(boolean manual)')
+    finish = java_block(GIFT, "private void finishGiftPaging()")
+    assert 'viewPager.getCurrentView() != selectedPage' in finish
+    assert 'viewPager.isPaging()' in finish
+    assert 'selected.sheet()' in finish and 'selectedSheet.savedStarGift' in finish
+    assert 'selectedSheet.slugStarGift' in finish
+    assert 'getNeighbourSavedGift(' not in finish and 'getNeighbourSlugGift(' not in finish
+    assert 'isDismissed()' in finish
+    assert 'giftPagerHandoffPending' in finish
+    assert 'giftPagerRefreshPending' in finish
+    notify = java_block(GIFT, "public void didReceivedNotification(")
+    assert 'viewPager.isPaging() || giftPagerHandoffPending' in notify
+    assert 'giftPagerRefreshPending = true' in notify
+    pager = (ROOT / 'Components/ViewPagerFixed.java').read_text()
+    assert 'startedTracking || tabsAnimationInProgress || isManualScrolling()' in java_block(pager, 'public boolean isPaging()')
+
+
+def test_mixed_height_pager_top_is_continuous_in_both_directions(tmp_path):
+    method = java_block(GIFT, "static float giftPagerTop(")
+    probe = tmp_path / "GiftPagerGeometry.java"
+    probe.write_text("class GiftPagerGeometry {" + method + r"""
+      static void near(float a, float b) { assert Math.abs(a-b)<.01f : a + " != " + b; }
+      public static void main(String[] args) {
+        for (int w : new int[]{240, 392, 700, 1600}) {
+          for (int start : new int[]{0, 29, 250, 500}) {
+            for (int end : new int[]{0, 89, 350, 600}) {
+              for (int dir : new int[]{-1, 1}) {
+                float prev = start;
+                for (int pixel=0;pixel<=w;pixel++) {
+                  float y=giftPagerTop(start,end,pixel*dir,w);
+                  near(y, giftPagerTop(end,start,(w-pixel)*-dir,w));
+                  assert Math.abs(y-prev)<=Math.abs(end-start)/(float)w+.01f;
+                  assert y>=Math.min(start,end)-.01f && y<=Math.max(start,end)+.01f;
+                  near(start+(y-start),end+(y-end));
+                  prev=y;
+                }
+                near(giftPagerTop(start,end,0,w),start);
+                near(giftPagerTop(start,end,dir*w,w),end);
+                near(giftPagerTop(start,end,dir*w*2,w),end);
+              }
+            }
+          }
+        }
+      }
+    }""")
+    subprocess.run(["java", "-ea", str(probe)], check=True)
+    align = java_block(GIFT, "private void alignGiftPageTops(")
+    assert 'fromTop = from.unpagedTop(), toTop = to.unpagedTop()' in align
+    assert 'pages[0].getTranslationX(), width' in align
+    assert 'from.setGiftPagerOffset(sharedTop - fromTop)' in align
+    assert 'to.setGiftPagerOffset(sharedTop - toTop)' in align
+    assert 'alignGiftPageTops(viewPages, getMeasuredWidth())' in GIFT
+    translations = java_block(GIFT, "public void updateTranslations()")
+    assert translations.index('topView.updateGiftCollapse(top - raw)') < translations.index('raw += giftPagerOffset')
+    assert 'top += giftPagerOffset' in translations
+    assert 'buttonContainer.setTranslationY' not in translations
+
+
+def test_material_gift_top_gap_matches_side_gap_without_adding_a_second_margin(tmp_path):
+    assert 'GIFT_CARD_SIDE_INSET = 14, GIFT_CARD_LOCAL_TOP_INSET = 4' in GIFT
+    extra = java_block(GIFT, "private int giftHeaderExtraTop()")
+    assert 'dp(GIFT_CARD_SIDE_INSET) - dp(GIFT_CARD_LOCAL_TOP_INSET)' in extra
+    assert 'usesGiftScroller()' in extra
+    assert 'getBottomHeight() - giftHeaderExtraTop()' in java_block(GIFT, "private int giftOpeningTop()")
+    assert 'topView.getFinalHeight() + giftHeaderExtraTop(), metadata' in GIFT
+    assert 'giftCardRect.set(getPaddingLeft() + dp(GIFT_CARD_SIDE_INSET), dp(GIFT_CARD_LOCAL_TOP_INSET)' in GIFT
+    translations = java_block(GIFT, "public void updateTranslations()")
+    assert translations.index('topView.updateGiftCollapse(top - raw)') < translations.index('raw += headerInset')
+    assert 'top += headerInset' in translations
+    assert translations.count('raw += headerInset') == 1
+    assert translations.count('top += headerInset') == 1
+    # True layout inset keeps the full metadata visible at max scroll, even when
+    # the available viewport is short. Both expanded and compact origins share it.
+    scroll_range = java_block(GIFT, "static int giftScrollRange(")
+    pinned_top = java_block(GIFT, "static float giftPinnedTop(")
+    probe = tmp_path / "GiftGapGeometry.java"
+    probe.write_text("class GiftGapGeometry {" + scroll_range + pinned_top + """
+      public static void main(String[] args) {
+        for(float density : new float[]{1,1.25f,2,2.7f,3.5f}){
+          int side=(int)Math.ceil(14*density), local=(int)Math.ceil(4*density),extra=side-local;
+          for(int viewport : new int[]{200,400,700,1100})
+            for(int hero : new int[]{150,260,500})
+              for(int details : new int[]{0,170,700,1500}){
+                int opening=Math.max(0,viewport-hero-details-extra);
+                int range=giftScrollRange(viewport,hero+extra,details,opening,100);
+                assert opening+hero+extra+details-range<=viewport;
+                for(int scroll=0;scroll<=range;scroll++){
+                    float raw=opening-scroll,outer=giftPinnedTop(raw,opening,100);
+                    float heroOrigin=outer+extra, heroBg=heroOrigin+local;
+                    assert Math.abs(heroBg-outer-side)<.01f;
+                }
+              }
+        }
+      }
+    }""")
+    subprocess.run(["java", "-ea", str(probe)], check=True)

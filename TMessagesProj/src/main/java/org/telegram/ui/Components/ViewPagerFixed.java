@@ -257,6 +257,11 @@ public class ViewPagerFixed extends FrameLayout {
         return manualScrolling != null && manualScrolling.isRunning();
     }
 
+    /** A non-mutating check for consumers that must not rebuild pages mid-gesture. */
+    public boolean isPaging() {
+        return startedTracking || tabsAnimationInProgress || isManualScrolling();
+    }
+
     private ValueAnimator manualScrolling;
     private boolean expressiveTabTransition;
     private static final long EXPRESSIVE_TAB_DURATION = 240;

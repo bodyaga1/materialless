@@ -264,3 +264,75 @@ def test_speed_uses_the_native_md3_slider_and_keeps_real_speed_callback():
     assert "updateValue((progress - MIN_SPEED) / (MAX_SPEED - MIN_SPEED), true)" in slider
     assert "if (expressiveTrack != null) return false;" in java_block(slider, "public boolean onTouchEvent(MotionEvent event)")
     assert "super.onDraw(canvas)" in java_block(slider, "protected void onDraw(Canvas canvas)")
+
+def test_voice_speed_selection_surface_contrast_and_custom_drag():
+    color_update = java_block(AUDIO, "private void updateSpeedItemColors(")
+    assert "ActionBarPopupWindow.expressiveSurfaceColor(resourcesProvider)" in color_update
+    assert "ExpressiveStyle.readableInk(preferred, surface)" in color_update
+    assert "speedItems[a].setSelected(selected)" in color_update
+    assert "speedItems[a].getRightIcon().setAlpha(selected ? 1f : 0f)" in color_update
+    assert "item.setRightIcon(R.drawable.msg_check)" in AUDIO
+    for signature in ("private void updatePlaybackButton(", "private void updateThemeColorsInternal("):
+        assert "updateSpeedItemColors(" in java_block(AUDIO, signature)
+    assert "if (expressiveVoicePlayer) playbackSpeedButton.toggleSubMenuFromLongPress(speedSlider)" in AUDIO
+    menu = (ROOT / "org/telegram/ui/ActionBar/ActionBarMenuItem.java").read_text()
+    popup = (ROOT / "org/telegram/ui/ActionBar/ActionBarPopupWindow.java").read_text()
+    assert "popupLayout.setExpressiveCornerRadius(Math.min(button.getWidth(), button.getHeight()) / 2f)" in menu
+    assert "expressiveCornerRadius >= 0 ? expressiveCornerRadius : dp(MENU_CORNER_DP)" in popup
+    assert "menuDragSelection.setOnTargetChanged(enabled ? () -> app.exteraless.appearance.TapFeedback.perform(this)" in menu
+
+@pytest.mark.skipif(not shutil.which("javac"), reason="JDK required")
+def test_speed_selected_indicator_remains_visible_for_monochrome_palette(tmp_path):
+    method = java_block(AUDIO, "private void updateSpeedItemColors(")
+    test = tmp_path / "SpeedIndicator.java"
+    test.write_text("""
+public class SpeedIndicator {
+    int resourcesProvider;
+    boolean expressiveVoicePlayer=true;
+    float[] speeds={.5f,1f,1.2f,1.5f,1.7f,2f};
+    ActionBarMenuSubItem[] speedItems=new ActionBarMenuSubItem[6];
+    static class Theme {
+        static final int key_actionBarDefaultSubmenuItem=1,key_featuredStickers_addButtonPressed=2;
+    }
+    static class ActionBarPopupWindow {
+        static int expressiveSurfaceColor(int provider){return 0;}
+    }
+    static class ExpressiveStyle {
+        int primary=1;
+        static ExpressiveStyle dialog(int provider){return new ExpressiveStyle();}
+        static int readableInk(int preferred,int surface){return 0xffffffff;}
+    }
+    static class PorterDuff {static class Mode{static final int SRC_IN=0;}}
+    static class Icon {float alpha;int tint;
+        void setColorFilter(int value,int mode){tint=value;}
+        void setAlpha(float value){alpha=value;}
+    }
+    static class ActionBarMenuSubItem {boolean selected;int text,icon;Icon right=new Icon();
+        void setColors(int text,int icon){this.text=text;this.icon=icon;}
+        void setSelected(boolean value){selected=value;}
+        Icon getRightIcon(){return right;}
+    }
+    int getThemedColor(int key){return key==1?0xffffffff:0xff111111;}
+    boolean equals(float a,float b){return Math.abs(a-b)<.05f;}
+""" + method + """
+    void check(int selected) {
+        for(int i=0;i<speedItems.length;i++){
+            var item=speedItems[i];
+            if (item.selected!=(i==selected)||item.right.alpha!=(i==selected?1f:0f)
+                ||item.text!=0xffffffff||item.right.tint!=item.text) throw new AssertionError(i);
+        }
+    }
+    public static void main(String[] args) {
+        var p=new SpeedIndicator();
+        for(int i=0;i<p.speedItems.length;i++)p.speedItems[i]=new ActionBarMenuSubItem();
+        p.updateSpeedItemColors(1,true);p.check(1);
+        p.updateSpeedItemColors(1.7f,true);p.check(4);
+        p.updateSpeedItemColors(1.7f,false);p.check(-1);
+        p.updateSpeedItemColors(1.35f,true);p.check(-1);
+        p.expressiveVoicePlayer=false;p.updateSpeedItemColors(1,true);
+        if(p.speedItems[1].text!=0xff111111||p.speedItems[0].text!=0xffffffff)throw new AssertionError("music changed");
+    }
+}
+""")
+    subprocess.run(["javac", "-d", str(tmp_path), str(test)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "SpeedIndicator"], check=True)

@@ -65,10 +65,13 @@ public class ExpressiveTest extends Instrumentation {
     private void sheet(int width, int height, String id) throws Exception {
         String notes = FloatingDockConfig.tr("**Добавлено**\n- **Бейджи в групповых чатах** Справа от имени отправителя, до трёх. В личных чатах остаются в шапке.\n- **Выдача бейджей** Пункт «Выдать бейдж» в меню сообщения и в меню профиля. Только у владельца.\n- [Список изменений](https://example.org)\n**Исправлено**\n- Порядок бейджей: Бейджи больше не меняются местами после обновления.\n- Меню профиля: Пункты меню больше не обрезаются.",
                 "**Added**\n- **Group badges** Up to three badges next to the sender’s name.\n- **Give a badge** Available to the owner in the message and profile menus.\n- [Release notes](https://example.org)\n**Fixed**\n- Badge order: Badges keep their order.\n- Profile menu: All items fit.");
-        String[] release = latestRelease().split("\n", 2);
+        String history = latestRelease();
+        int summaryStart = history.indexOf("\n## 1.9.5\n") + 1;
+        int summaryEnd = history.indexOf("\n## ", summaryStart + 1);
+        String[] release = history.substring(summaryStart, summaryEnd).split("\n", 2);
         String version = release[0].substring(3).trim();
-        ChangelogActivity fragment = new ChangelogActivity(List.of(version, "1.7.6", "1.7.5", "1.7.4", "1.7.3"),
-                List.of(release[1], "- Short", notes, notes, notes), 0);
+        ChangelogActivity fragment = new ChangelogActivity(List.of(version, version + "-beta.2", "1.7.6", "1.7.5", "1.7.4", "1.7.3"),
+                List.of(release[1], "- Older build details", "- Short", notes, notes, notes), 0);
         FrameLayout frame = (FrameLayout)fragment.createView(context);
         fragment.onInsets(dp(6),dp(30),dp(6),dp(24));
         layout(frame,width+dp(6)*2,height+dp(24));
@@ -85,7 +88,7 @@ public class ExpressiveTest extends Instrumentation {
         check(frame.getChildAt(1).getHeight() == toolbarHeight + dp(24),
                 "changelog fade should continue below the toolbar");
         MotionEvent center=MotionEvent.obtain(0,20,0,width/2f,dp(128),0);
-        check(fragment.isSwipeBackEnabled(center),"back gesture blocked in the document");center.recycle();
+        check(!fragment.isSwipeBackEnabled(center),"version strip drag may trigger fragment exit");center.recycle();
         check(sheet.getHeight()==height && sheet.getWidth()==width, "release notes not full screen");
         checkText(sheet);
         ViewGroup footer = (ViewGroup)sheet.getChildAt(1);
@@ -107,24 +110,17 @@ public class ExpressiveTest extends Instrumentation {
             check(chip.getPaddingLeft()>=dp(10)&&chip.getPaddingRight()>=dp(10)&&chip.getHeight()>=dp(48),"version padding");
         }
         LinearLayout sections = (LinearLayout)content.getChildAt(content.getChildCount() - 1);
-        LinearLayout rows = null;
-        for (int i = 1; i < sections.getChildCount() - 1; i += 2) {
-            LinearLayout candidate = (LinearLayout) sections.getChildAt(i);
-            if (candidate.getChildCount() == 3 && candidate.getChildAt(2).isClickable()) {
-                rows = candidate;
-                break;
-            }
-        }
-        check(rows != null && rows.getChildAt(2).performClick(), "missing expandable row");
-        layout(sheet, width, height);
+        LinearLayout rows = (LinearLayout) sections.getChildAt(1);
         int expandedCount = rows.getChildCount();
-        check(expandedCount > 3, "expand");
+        check(expandedCount > 2, "full overview must not hide extra notes behind More");
+        View heading = sections.getChildAt(0);
+        check(heading.performClick() && rows.getVisibility() == View.GONE, "collapse category");
+        check(heading.performClick() && rows.getVisibility() == View.VISIBLE, "reopen category");
+        layout(sheet, width, height);
         LinearLayout fixes = (LinearLayout)sections.getChildAt(sections.getChildCount()-1);
-        check(fixes.getChildAt(2).performClick(), "expand last section");
-        layout(sheet,width,height);
         checkText(sheet);
         scroll.scrollTo(0,content.getHeight());
-        ViewGroup last=(ViewGroup)fixes.getChildAt(fixes.getChildCount()-2);
+        ViewGroup last=(ViewGroup)fixes.getChildAt(fixes.getChildCount()-1);
         String body=((TextView)last.getChildAt(last.getChildCount()-1)).getText().toString();
         check(release[1].trim().endsWith(body) && !body.isEmpty(), "last release note missing");
         Rect bounds=new Rect(0,0,last.getWidth(),last.getHeight());
@@ -141,7 +137,7 @@ public class ExpressiveTest extends Instrumentation {
             e.recycle();
         }
         layout(sheet, width, height);
-        check(tabs.getChildAt(1).isSelected() && scroll.getScrollY() == 0, "page swipe");
+        check(tabs.getChildAt(0).isSelected(), "a document swipe must not select the next version");
         tabs.getChildAt(2).performClick();layout(sheet,width,height);
         check(sections.getChildAt(1).getAlpha()==1f,"content hidden after version change");
         save(sheet,"changelog-middle-"+id,height);
@@ -150,8 +146,13 @@ public class ExpressiveTest extends Instrumentation {
         layout(sheet, width, height);
         rows = (LinearLayout)sections.getChildAt(1);
         check(rows.getChildCount() == expandedCount && scroll.getScrollY() == offset, "restore page and scroll");
-        rows.getChildAt(expandedCount-1).performClick();
-        check(rows.getChildCount() == 3, "collapse");
+        TextView archive = (TextView)content.getChildAt(2);
+        check(archive.getVisibility() == View.VISIBLE && archive.performClick(), "build archive is separate");
+        layout(sheet, width, height);
+        check(tabs.getChildAt(0).isSelected() && sections.getChildCount() == 2, "archive should stay in the same version");
+        check(archive.performClick(), "return to overview");
+        layout(sheet, width, height);
+        check(((LinearLayout)sections.getChildAt(1)).getChildCount() == expandedCount, "restore full overview");
         done.performClick();
         check(!done.isEnabled() && fragment.isFinished, "double acknowledgement");
         BuiltInFeatures.enabled=false;

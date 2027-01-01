@@ -66,7 +66,8 @@ def test_card_and_pill_use_same_verified_route_and_header_geometry():
     assert "musicView.setTrailingView(sealPillView)" in p
     assert "sealPillView.setTrailingView(balanceView)" in p
     assert "child == sealPillView" in p
-    assert "hasMusic || hasBalance || hasSealPill" in java_block(p, "private int getActionsExtraHeight(boolean withPills)")
+    assert "getHeaderPillHeight()" in java_block(p, "private int getActionsExtraHeight(boolean withPills)")
+    assert "hasMusic || hasBalance || hasSealPill" in java_block(p, "private int getHeaderPillHeight()")
     assert "setOnCardLongClickListener" in c and "showSealPillDesignDialog" in p
     assert "sealPillView.setOnClickListener(v -> openSealCollection())" in p
     assert "shouldShowSealCollection()" in java_block(p, "private boolean canOpenSealCollection()")

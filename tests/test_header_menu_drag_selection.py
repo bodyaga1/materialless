@@ -37,7 +37,7 @@ def test_real_actionbar_and_item_options_drag_sequence(tmp_path):
     methods = '\n'.join(java_block(BAR, signature) for signature in (
         'public boolean onTouchEvent(MotionEvent event)', 'private void cancelButtonTouch(',
         'private boolean movedPastTouchSlop(', 'private void cancelShowMenuByLongPress()',
-        'private boolean isInside(', 'private void selectMenuViewUnder('))
+        'private boolean isInside(', 'private void selectMenuViewUnder(', 'public void toggleSubMenuFromLongPress(View topView)'))
     opts = '\n'.join(java_block(OPTIONS, signature) for signature in (
         'private void installHoverReleaseListener()', 'private void clearHoverListener()'))
     probe = tmp_path / 'MenuProbe.java'
@@ -85,7 +85,7 @@ public class MenuProbe {
         void getLocationOnScreen(int[] loc){loc[0]=left+(pressed?3:0);loc[1]=top+(pressed?2:0);if(parent!=null){int[] p=new int[2];parent.getLocationOnScreen(p);loc[0]+=p[0];loc[1]+=p[1];}}
         float getX(){return left;}float getY(){return top;}int getScrollX(){return 0;}int getScrollY(){return 0;}
         int getHeight(){return height;} int getWidth(){return width;}
-        void drawableHotspotChanged(float x,float y){} void setPressed(boolean p){pressed=p;}
+        void drawableHotspotChanged(float x,float y){} void setPressed(boolean p){pressed=p;} boolean isPressed(){return pressed;}
         boolean isClickable(){return click!=null;} boolean hasOnClickListeners(){return click!=null;}
         void setOnTouchListener(OnTouchListener l){touch=l;}
         void cancelLongPress(){cancels++;}
@@ -137,6 +137,8 @@ public class MenuProbe {
         Object getSubMenuOverlayHost(){return overlayMode?overlay:null;}
         SimpleActionBarMenuOverlay getShownSubMenuOverlay(){return overlayMode?overlay:null;}
         void toggleSubMenu(){if(overlayMode)overlay.opened=!overlay.opened;else popupWindow.showing=!popupWindow.showing;processedPopupClick=false;}
+        void toggleSubMenu(View top,View from){toggleSubMenu();}
+        boolean isSubMenuShowing(){return overlayMode?overlay.opened:popupWindow.showing;}
 ''' + methods + '''
         void event(int a,int x,int y){onTouchEvent(new MotionEvent(a,x,y));}
         void hold(){event(0,24,24);AndroidUtilities.fire();}
@@ -190,6 +192,44 @@ public class MenuProbe {
             if(overlayMode?bar.overlay.opened:bar.popupWindow.showing)bar.toggleSubMenu();
             bar.hold();bar.popupLayout.revealed=false;bar.overlay.revealed=false;bar.event(2,120,65);bar.event(1,120,65);check(first.clicks==0,"morph-hidden row not selectable");
         }
+        // The voice popup includes a native slider and opens through View's custom long-click listener,
+        // not showMenuRunnable. Keep the same touch alive and pulse when the target row changes.
+        Bar voice=new Bar();voice.longClickEnabled=false;voice.showSubmenuByMove=false;
+        View slow=row(0), fast=row(48);
+        slow.click=v->voice.popupWindow.dismiss();fast.click=v->voice.popupWindow.dismiss();
+        voice.popupLayout.add(slow);voice.popupLayout.add(fast);
+        int[] haptic={0};voice.menuDragSelection.setOnTargetChanged(()->haptic[0]++);
+        voice.event(0,24,24);voice.setPressed(true);
+        voice.toggleSubMenuFromLongPress(new View(0,0,180,48));
+        check(voice.isSubMenuShowing(),"custom anchored speed menu shown");
+        voice.event(2,120,64);voice.event(2,130,67);
+        check(slow.pressed&&haptic[0]==1,"one pulse until different row");
+        voice.event(2,120,114);
+        check(!slow.pressed&&fast.pressed&&haptic[0]==2,"second pulse only for target change");
+        voice.event(1,120,114);
+        check(fast.clicks==1&&slow.clicks==0&&voice.clicks==0&&!voice.isSubMenuShowing(),"release chooses only target and dismisses");
+        check(haptic[0]==2,"no duplicate pulse on release");
+
+        // Holding then releasing without a drag keeps the menu for an ordinary tap.
+        voice.event(0,24,24);voice.setPressed(true);
+        voice.toggleSubMenuFromLongPress(new View(0,0,180,48));voice.event(1,24,24);
+        check(voice.isSubMenuShowing()&&voice.clicks==0,"hold-release leaves menu for tap");
+        slow.performClick();check(slow.clicks==1&&!voice.isSubMenuShowing(),"direct tap still works");
+
+        voice.event(0,24,24);voice.setPressed(true);
+        voice.toggleSubMenuFromLongPress(new View(0,0,180,48));voice.event(2,120,64);voice.event(3,120,64);
+        check(slow.clicks==1&&!slow.pressed,"cancel clears dragged speed without committing");
+        voice.popupWindow.dismiss();
+        voice.event(0,24,24);voice.setPressed(true);
+        voice.toggleSubMenuFromLongPress(new View(0,0,180,48));voice.event(2,120,114);
+        MotionEvent extra=new MotionEvent(MotionEvent.ACTION_POINTER_DOWN,120,114);
+        extra.pointers=2;voice.onTouchEvent(extra);voice.event(1,120,114);
+        check(fast.clicks==1&&!fast.pressed,"additional pointer cancels drag");
+        voice.popupWindow.dismiss();
+        // Accessibility long-click has no screen pointer. It opens the same popup but does not arm a drag.
+        voice.setPressed(false);voice.toggleSubMenuFromLongPress(new View(0,0,180,48));
+        check(voice.isSubMenuShowing()&&!voice.subMenuOpenedByGesture&&!voice.subMenuDragged,"accessibility opens without drag state");
+        fast.performClick();check(fast.clicks==2&&!voice.isSubMenuShowing(),"accessibility/tap selection can commit directly");
         var io=new ItemOptions();io.actionBarPopupWindow.showing=true;
         var popup=new ActionBarPopupWindow.ActionBarPopupWindowLayout();io.layout=popup;
         var direct=row(0);var group=new ViewGroup(0,48,300,48);var icon=new View(200,0,40,48);icon.click=v->{};group.add(icon);popup.add(direct);popup.add(group);

@@ -21,12 +21,15 @@ def test_hero_reuses_native_morph_and_existing_body():
     assert "header.setBackground(ExpressiveStyle.shape(colors.hero, 28, 28))" in UI
     assert "class Stamp" not in UI and "canvas.rotate(" not in UI
     bind = java_block(UI, "private void bind(boolean animate)")
-    assert "String notes = showAll ? allNotes(versions, bodies, base) : bodies.get(page)" in bind
+    assert "String notes = showArchive ? archive : bodies.get(page)" in bind
     assert "ChangelogEntries.changeCount(notes, russian)" in bind
-    assert 'showAll ? tr("Всё", "All") : beta ? "Beta" : "Stable"' in bind
+    assert 'showArchive ? tr("Архив", "Archive") : channel' in bind
     assert "sections.bind(notes," in bind
     assert "styleChips(tabs, bases.indexOf(base))" in bind
-    assert "styleChips(revisions, revisionSelection)" in bind
+    assert "archiveToggle.setVisibility(archive.isEmpty() ? GONE : VISIBLE)" in bind
+    assert "colors, animate, !showArchive" in bind
+    assert "new ScrollView(context);" in UI and "dispatchTouchEvent" not in UI
+    assert "revisionStrip" not in UI
 
 
 @pytest.mark.skipif(not shutil.which("java"), reason="Java source launcher required")

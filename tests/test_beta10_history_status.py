@@ -3,28 +3,24 @@ from java_source import java_block
 from test_beta7_regressions import JAVA, run
 
 
-def test_all_history_is_scoped_to_one_version_and_swipes_stay_in_it(tmp_path):
+def test_all_history_is_scoped_to_one_version_and_ignores_duplicate_aliases(tmp_path):
     source=(JAVA/'app/exteraless/updater/ExpressiveChangelog.java').read_text()
-    methods=java_block(source,'static String allNotes(')+'\n'+java_block(source,'private void selectRevision(')
+    methods=java_block(source,'static String allNotes(')
     code='''
 import java.util.*;
 class HistorySelection {
- List<String> versions=List.of("1.9.3 v8","1.9.3 v7","1.9.3 v1","1.9.2 v1");
- int page;boolean showAll;void select(int n){page=n;showAll=false;}
  static class ReleaseChangelog {static String base(String label){return label.split(" v")[0].split("-beta")[0];}}
  METHODS
  public static void main(String[] args){
-  HistorySelection h=new HistorySelection();
-  String all=allNotes(h.versions,List.of("new","previous","first","older version"),"1.9.3");
-  if(!all.equals("## 1.9.3 v8\\nnew\\n\\n## 1.9.3 v7\\nprevious\\n\\n## 1.9.3 v1\\nfirst"))throw new AssertionError("Missing or duplicated version history");
-  h.selectRevision(-1);if(h.page!=0)throw new AssertionError("Crossed first revision");
-  h.selectRevision(1);if(h.page!=1)throw new AssertionError("Left swipe did not advance");
-  h.selectRevision(-1);if(h.page!=0)throw new AssertionError("Right swipe did not go back");
-  h.page=2;h.selectRevision(1);if(h.page!=2)throw new AssertionError("Swiped into another version");
-  h.showAll=true;h.selectRevision(-1);if(h.showAll||h.page!=2)throw new AssertionError("Cannot leave All for a revision");
+  List<String> versions=List.of("1.9.3", "1.9.3-beta.8", "1.9.3 v8", "1.9.3 v7", "1.9.3 v1", "1.9.2");
+  String all=allNotes(versions,List.of("summary","new","new","previous","first","older version"),"1.9.3");
+  if(!all.equals("## 1.9.3-beta.8\\nnew\\n\\n## 1.9.3 v7\\nprevious\\n\\n## 1.9.3 v1\\nfirst"))throw new AssertionError(all);
+  if(!allNotes(versions,List.of("summary","new","new","previous","first","older version"),"1.9.2").isEmpty())throw new AssertionError("Crossed base");
  }
 }'''.replace('METHODS',methods)
     run(tmp_path,'HistorySelection',code)
+    assert "selectRevision(" not in source and "dispatchTouchEvent(" not in source
+    assert "new HorizontalScrollView(context)" in source
 
 
 def test_empty_status_wrapper_does_not_reserve_title_space(tmp_path):

@@ -1,6 +1,10 @@
 package app.exteraless.updater;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 
@@ -67,6 +71,32 @@ final class ChangelogEntries {
             else group.entries.get(group.entries.size() - 1).body += "\n" + line;
         }
         return sections;
+    }
+
+    /** Merge unique editorial entries, retaining their category and full text. */
+    static String cumulative(List<String> notes, boolean editorialOnly) {
+        Map<String, List<Entry>> groups = new LinkedHashMap<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String document : notes) {
+            for (Section section : parse(document)) {
+                if (editorialOnly && (section.title.equals("Изменения в сборке") || section.title.equals("Build changes"))) continue;
+                for (Entry entry : section.entries) {
+                    if (!seen.add(entry.title + "\n" + entry.body)) continue;
+                    groups.computeIfAbsent(section.title, key -> new ArrayList<>()).add(entry);
+                }
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, List<Entry>> group : groups.entrySet()) {
+            if (text.length() > 0) text.append("\n");
+            if (!group.getKey().isEmpty()) text.append("**").append(group.getKey()).append("**\n");
+            for (Entry entry : group.getValue()) {
+                text.append("- ");
+                if (!entry.title.isEmpty()) text.append("**").append(entry.title).append("** ");
+                text.append(entry.body).append('\n');
+            }
+        }
+        return text.toString().trim();
     }
 
     static String more(int n, boolean ru) {

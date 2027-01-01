@@ -216,6 +216,10 @@ public final class SealCollectionActivity extends BaseFragment {
                         : rows == 1 ? tr("1 ряд", "1 row") : tr("2 ряда", "2 rows")), false);
             showcase.setOnClickListener(v -> editShowcase());
             content.addView(showcase, ExpressiveStyle.row(-1, -2, 0, 8));
+            TextView orbitAnimation = button(context, tr("Анимация печатей", "Seal animation") + " · "
+                    + (BuiltInFeatures.exteraSealOrbit() ? "exteraGram" : "materialless"), false);
+            orbitAnimation.setOnClickListener(v -> chooseOrbitAnimation());
+            content.addView(orbitAnimation, ExpressiveStyle.row(-1, -2, 0, 8));
         }
         if (SealTransferProof.configured() && peer != null) {
             if (own() && transferUi != null) {
@@ -418,6 +422,28 @@ public final class SealCollectionActivity extends BaseFragment {
                         : tr("Проверяем печати…", "Checking seals…")
                     : own() ? tr("Пока нет полученных печатей", "No seals collected yet")
                     : tr("Витрина пуста", "Showcase is empty"));
+    }
+
+    private void chooseOrbitAnimation() {
+        if (isFinished || getParentActivity() == null) return;
+        String[] names = {"materialless", "exteraGram"};
+        ExpressiveActionSheet sheet = new ExpressiveActionSheet(getParentActivity(), getResourceProvider(),
+                tr("Анимация печатей вокруг аватара", "Seal animation around avatar"));
+        sheet.addSubtitle(tr("Стиль меняется только на этом устройстве. Витрина и выбранные печати сохраняются.",
+                "Only the animation on this device changes. Your showcase and selected seals stay the same."));
+        for (int i = 0; i < names.length; i++) {
+            final int index = i;
+            boolean selected = BuiltInFeatures.exteraSealOrbit() == (i == 1);
+            sheet.addCenteredChoice(names[i] + (selected ? " · " + tr("Выбрано", "Selected") : ""), selected, false, () -> {
+                    if (BuiltInFeatures.exteraSealOrbit() == (index == 1)) return;
+                    BuiltInFeatures.setBool(BuiltInFeatures.EXTERA_SEAL_ORBIT, index == 1);
+                    // Presentation only; works even while the showcase server is unavailable.
+                    BadgesRepository.INSTANCE.presentationChanged();
+                    render(true);
+                });
+        }
+        sheet.addCenteredChoice(tr("Отмена", "Cancel"), false, true, null);
+        showDialog(sheet);
     }
 
     private void editShowcase() {

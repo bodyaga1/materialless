@@ -20,6 +20,10 @@ import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.transition.ChangeBounds;
+import android.transition.Fade;
+import android.transition.TransitionManager;
+import android.transition.TransitionSet;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -663,7 +667,26 @@ public final class ExpressiveProfile {
     private boolean has(int key) { return (actions & (1 << key)) != 0; }
 
     public boolean bind(int mask, boolean notifications, boolean inCall) {
+        return bind(mask, notifications, inCall, false);
+    }
+
+    public boolean bind(int mask, boolean notifications, boolean inCall, boolean animateActions) {
         if (mask == actions && notifications == sound && inCall == ongoing) return false;
+        if (animateActions && mask != actions && primary.getChildCount() > 0 && primary.isLaidOut()) {
+            // Only the buttons' horizontal bounds change; the profile owns the
+            // separately measured height and the vertical position of this row.
+            TransitionManager.endTransitions(primary);
+            TransitionSet transition = new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
+                    .addTransition(new ChangeBounds()).addTransition(new Fade(Fade.IN));
+            transition.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
+            transition.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+            for (int key : new int[]{KEY_JOIN, KEY_MESSAGE, KEY_EDIT_INFO, KEY_DISCUSS, KEY_NOTIFICATION,
+                    KEY_SHARE, KEY_SET_PHOTO, KEY_SETTINGS, KEY_CALL, KEY_VOICE_CHAT, KEY_STREAM}) {
+                transition.addTarget(actionTransitionName(key));
+            }
+            transition.addTarget("profile_action_leading");
+            TransitionManager.beginDelayedTransition(primary, transition);
+        }
         actions = mask;
         sound = notifications;
         ongoing = inCall;
@@ -694,6 +717,7 @@ public final class ExpressiveProfile {
             }
             final int key = main;
             LinearLayout button = pill(icon, text, false, v -> action.click(key, v));
+            button.setTransitionName(actionTransitionName(key));
             primary.addView(button, row(0, MATCH_PARENT, 1, 0));
         }
         if (split) {
@@ -703,6 +727,7 @@ public final class ExpressiveProfile {
             int icon = shortcut == KEY_SET_PHOTO ? R.drawable.filled_premium_camera
                     : shortcut == KEY_CALL ? R.drawable.filled_profile_call_24 : R.drawable.msg_voicechat;
             LinearLayout button = pill(icon, text, true, v -> action.click(shortcut, v));
+            button.setTransitionName(actionTransitionName(shortcut));
             LinearLayout.LayoutParams lp = row(dp(52), MATCH_PARENT, 0, 0);
             lp.setMarginStart(dp(8));
             primary.addView(button, lp);
@@ -720,6 +745,10 @@ public final class ExpressiveProfile {
         return true;
     }
 
+    private static String actionTransitionName(int key) {
+        return "profile_action_" + key;
+    }
+
     private View leadingShortcut;
     private int leadingShortcutIcon;
 
@@ -731,6 +760,7 @@ public final class ExpressiveProfile {
         if (icon == 0 || primary.getChildCount() == 0) return;
         leadingShortcutIcon = icon;
         leadingShortcut = pill(icon, title, true, click);
+        leadingShortcut.setTransitionName("profile_action_leading");
         leadingShortcut.setOnLongClickListener(longClick);
         LinearLayout.LayoutParams params = row(dp(52), MATCH_PARENT, 0, 0);
         params.setMarginEnd(dp(8));

@@ -362,7 +362,8 @@ public class ActionBarPopupWindow extends PopupWindow {
                         return;
                     }
                     int surface = expressiveSurfaceColor(ActionBarPopupWindowLayout.this.resourcesProvider);
-                    float radius = Math.min(dp(MENU_CORNER_DP), Math.min(getWidth(), getHeight()) / 2f);
+                    float radius = Math.min(expressiveCornerRadius >= 0 ? expressiveCornerRadius : dp(MENU_CORNER_DP),
+                            Math.min(getWidth(), getHeight()) / 2f);
                     menuOutline.rewind();
                     menuOutline.addRoundRect(0, 0, getWidth(), getHeight(), radius, radius, Path.Direction.CW);
                     int save = canvas.save();
@@ -484,6 +485,11 @@ public class ActionBarPopupWindow extends PopupWindow {
             linearLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
             if (scrollView != null) scrollView.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
             if (swipeBackLayout != null) swipeBackLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        }
+
+        public boolean canScrollBottomPreviewMenu() {
+            return bottomChatPreview && scrollView != null
+                    && (scrollView.canScrollVertically(-1) || scrollView.canScrollVertically(1));
         }
 
         static boolean bottomPreviewUsesTwoColumns(int width, int minimumWidth, float fontScale) {
@@ -992,6 +998,14 @@ public class ActionBarPopupWindow extends PopupWindow {
             if (scrollView != null) {
                 scrollView.scrollTo(0, 0);
             }
+        }
+
+        private float expressiveCornerRadius = -1;
+
+        /** An anchored menu's nested tonal plate uses the same corner radius as its outer plate. */
+        public void setExpressiveCornerRadius(float radius) {
+            expressiveCornerRadius = radius;
+            linearLayout.invalidate();
         }
 
         public void setupRadialSelectors(int color) {

@@ -36,36 +36,18 @@ class MateriallessUpdaterTests(unittest.TestCase):
         self.run_java("ReleaseChangelogTest", source,
                       JAVA / "app/exteraless/updater/ReleaseChangelog.java")
 
-    def test_history_revision_chips_distinguish_stable_and_beta_builds(self):
-        source = (JAVA / "app/exteraless/updater/ExpressiveChangelog.java").read_text(encoding="utf-8")
-        start = source.index("String chipTitle =")
-        end = source.index(";", start) + 1
-        expression = source[start:end]
-        self.run_java("RevisionChipTitleTest", """
+    def test_history_preserves_archive_labels_and_beta_identity(self):
+        self.run_java("RevisionLabelTest", """
 import app.exteraless.updater.ReleaseChangelog;
-public class RevisionChipTitleTest {
-    static String title(String choice) {
-        String base = ReleaseChangelog.base(choice);
-        // PRODUCTION_CHIP_TITLE
-        return chipTitle;
-    }
-    static void expect(String choice, String expected) {
-        String actual = title(choice);
-        if (!expected.equals(actual)) {
-            throw new AssertionError(choice + ": expected " + expected + ", got " + actual);
-        }
-    }
+public class RevisionLabelTest {
     public static void main(String[] args) {
-        expect("1.9.3 v1", "v1");
-        expect("1.9.3 v2", "v2");
-        expect("1.9.3-beta.3", "Beta 3");
-        expect("1.9.3-beta.12", "Beta 12");
-        expect("1.9.3-beta.13", "Beta 13");
-        expect("1.9.3-beta.0", "Beta");
-        expect("1.9.3-beta.2147483648", "Beta");
-        if (!ReleaseChangelog.isBeta("1.9.3-beta.13")
+        var stable = ReleaseChangelog.revisions("## 1.9.3 v2\\n- Second\\n## 1.9.3 v1\\n- First");
+        var beta = ReleaseChangelog.revisions("<!-- materialless-beta-head: 1.9.3-beta.13 -->\\n## 1.9.3 v13\\n- Beta note");
+        if (!stable.get(0).label.equals("1.9.3 v2") || !stable.get(1).label.equals("1.9.3 v1")
+                || !beta.get(0).label.equals("1.9.3-beta.13")
+                || !ReleaseChangelog.isBeta("1.9.3-beta.13")
                 || ReleaseChangelog.betaNumber("1.9.3-beta.13") != 13
-                || !ReleaseChangelog.base("1.9.3-beta.13").equals("1.9.3")
+                || !ReleaseChangelog.base("1.9.3-beta.13-closed.16").equals("1.9.3")
                 || ReleaseChangelog.isBeta("1.9.3-beta.invalid")
                 || ReleaseChangelog.betaNumber("1.9.3-beta.invalid") != 0
                 || ReleaseChangelog.isBeta("1.9.3 v2")) {
@@ -73,8 +55,7 @@ public class RevisionChipTitleTest {
         }
     }
 }
-""".replace("// PRODUCTION_CHIP_TITLE", expression),
-                      JAVA / "app/exteraless/updater/ReleaseChangelog.java")
+""", JAVA / "app/exteraless/updater/ReleaseChangelog.java")
 
     def test_centered_profile_keeps_portrait_clear_of_card_edge_and_actions(self):
         source = (JAVA / "app/exteraless/settingslist/ExpressiveProfile.java").read_text(encoding="utf-8")

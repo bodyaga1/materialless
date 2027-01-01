@@ -13,7 +13,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.os.Build;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -24,10 +23,13 @@ import android.widget.TextView;
 
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.messenger.R;
+import org.telegram.messenger.BuildVars;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
 
 import java.util.List;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 import app.exteraless.settingslist.ExpressiveStyle;
 import app.exteraless.settingslist.MorphingBadgeView;
@@ -40,17 +42,18 @@ final class ExpressiveChangelog extends FrameLayout {
     private final ExpressiveStyle colors;
     private final List<String> versions, bodies;
     private final int[] offsets;
-    private final LinearLayout content, tabs, revisions;
+    private final LinearLayout content, tabs;
     private final List<String> bases = new ArrayList<>();
     private final ChangelogSections sections;
     private final ScrollView scroll;
-    private final HorizontalScrollView strip, revisionStrip;
+    private final HorizontalScrollView strip;
+    private final TextView archiveToggle;
     private final FrameLayout footer;
     private PlateStyle footerPlate;
     private int headerInset, navigationInset;
     private final TextView subtitle, versionTitle, channelBadge;
     private int page;
-    private boolean restorePage, animateTab, showAll;
+    private boolean restorePage, animateTab, showArchive;
 
     ExpressiveChangelog(Context context, Theme.ResourcesProvider provider, List<String> versions,
                         List<String> bodies, int start, Runnable close) {
@@ -63,25 +66,9 @@ final class ExpressiveChangelog extends FrameLayout {
         setClickable(true);
         setBackgroundColor(colors.canvas);
 
-        scroll = new ScrollView(context) {
-            float downX, downY;
-            @Override public boolean dispatchTouchEvent(MotionEvent event) {
-                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = event.getX(); downY = event.getY();
-                } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    float dx = event.getX() - downX, dy = event.getY() - downY;
-                    if (downY + getScrollY() >= sections.getTop() && Math.abs(dx) > dp(64) && Math.abs(dx) > 2 * Math.abs(dy)) {
-                        MotionEvent cancel = MotionEvent.obtain(event);
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        super.dispatchTouchEvent(cancel);
-                        cancel.recycle();
-                        selectRevision(dx < 0 ? 1 : -1);
-                        return true;
-                    }
-                }
-                return super.dispatchTouchEvent(event);
-            }
-        };
+        // A regular ScrollView and HorizontalScrollView own their native gestures;
+        // never turn a user's fling into an adjacent revision selection.
+        scroll = new ScrollView(context);
         scroll.setVerticalScrollBarEnabled(false);
         content = column(context);
         scroll.addView(content, new FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -149,11 +136,18 @@ final class ExpressiveChangelog extends FrameLayout {
                 }), chipLayout());
             }
         }
-        revisions = new LinearLayout(context);
-        revisionStrip = new HorizontalScrollView(context);
-        revisionStrip.setHorizontalScrollBarEnabled(false);
-        revisionStrip.addView(revisions);
-        content.addView(revisionStrip, row(MATCH_PARENT, WRAP_CONTENT, 0, 0));
+        archiveToggle = label(context, "", 13, colors.secondary, true);
+        archiveToggle.setGravity(Gravity.CENTER);
+        archiveToggle.setMinHeight(dp(48));
+        archiveToggle.setPadding(dp(12), dp(10), dp(12), dp(10));
+        archiveToggle.setBackground(ExpressiveStyle.button(colors.surface, 24, 0));
+        MaterialMotion.pressCard(archiveToggle, false);
+        archiveToggle.setOnClickListener(v -> {
+            if (!showArchive) offsets[page] = scroll.getScrollY();
+            showArchive = !showArchive;
+            bind(motion());
+        });
+        content.addView(archiveToggle, row(MATCH_PARENT, WRAP_CONTENT, 0, 5));
         sections = new ChangelogSections(context, scroll);
         content.addView(sections);
         TextView done = label(context, tr("Понятно", "Got it"), 16, ExpressiveStyle.ink(colors.primary), true);
@@ -223,38 +217,31 @@ final class ExpressiveChangelog extends FrameLayout {
 
     private void select(int target) {
         if (target < 0 || target >= versions.size()) return;
-        if (page == target && !showAll) {
+        if (page == target && !showArchive) {
             if (motion()) scroll.smoothScrollTo(0, 0); else scroll.scrollTo(0, 0);
             return;
         }
-        if (!showAll) offsets[page] = scroll.getScrollY();
-        showAll = false;
+        if (!showArchive) offsets[page] = scroll.getScrollY();
+        showArchive = false;
         page = target;
         bind(motion());
     }
 
-    private void selectAll() {
-        if (showAll) return;
-        offsets[page] = scroll.getScrollY();
-        showAll = true;
-        bind(motion());
-    }
-
-    private void selectRevision(int direction) {
-        String base = ReleaseChangelog.base(versions.get(page));
-        if (showAll) { select(page); return; }
-        int target = page + direction;
-        if (target >= 0 && target < versions.size()
-                && ReleaseChangelog.base(versions.get(target)).equals(base)) select(target);
-    }
-
+    /** The archive is a document, not a series of pages or duplicated v/beta aliases. */
     static String allNotes(List<String> versions, List<String> bodies, String base) {
         StringBuilder text = new StringBuilder();
+        Set<String> seen = new LinkedHashSet<>();
         for (int i = 0; i < versions.size(); i++) {
             String version = versions.get(i);
-            if (!ReleaseChangelog.base(version).equals(base)) continue;
+            if (version.equals(base)) seen.add(bodies.get(i).trim());
+        }
+        for (int i = 0; i < versions.size(); i++) {
+            String version = versions.get(i);
+            String body = bodies.get(i).trim();
+            if (!ReleaseChangelog.base(version).equals(base) || version.equals(base)
+                    || body.isEmpty() || !seen.add(body)) continue;
             if (text.length() > 0) text.append("\n\n");
-            text.append("## ").append(version).append('\n').append(bodies.get(i));
+            text.append("## ").append(version).append('\n').append(body);
         }
         return text.toString();
     }
@@ -295,43 +282,29 @@ final class ExpressiveChangelog extends FrameLayout {
         }
     }
 
-    private int revisionSelection;
-
     private void bind(boolean animate) {
         String version = versions.get(page);
         String base = ReleaseChangelog.base(version);
         boolean russian = tr("ru", "en").equals("ru");
-        String notes = showAll ? allNotes(versions, bodies, base) : bodies.get(page);
-        final boolean beta = ReleaseChangelog.isBeta(version);
-        String title = showAll ? base : org.telegram.messenger.BuildVars.displayVersion(version);
+        String archive = allNotes(versions, bodies, base);
+        String notes = showArchive ? archive : bodies.get(page);
+        String title = base;
         versionTitle.setText(title.isEmpty() ? tr("Что нового", "What’s new") : title);
-        versionTitle.setTextSize(beta && !showAll ? 21 : 26);
-        channelBadge.setText(showAll ? tr("Всё", "All") : beta ? "Beta" : "Stable");
+        versionTitle.setTextSize(26);
+        String installed = BuildVars.BUILD_VERSION_STRING;
+        String channel = base.equals(ReleaseChangelog.base(installed))
+                ? ReleaseChangelog.isBeta(installed) ? "Beta" : "Stable"
+                : tr("Обзор", "Overview");
+        channelBadge.setText(showArchive ? tr("Архив", "Archive") : channel);
         channelBadge.setVisibility(title.isEmpty() ? GONE : VISIBLE);
-        String date = ChangelogEntries.date(showAll ? base : version, russian);
+        String date = ChangelogEntries.date(version, russian);
         String count = ChangelogEntries.changeCount(notes, russian);
         subtitle.setText(date.isEmpty() ? count : date + " · " + count);
         styleChips(tabs, bases.indexOf(base));
-        revisions.removeAllViews();
-        revisionSelection = showAll ? 0 : -1;
-        TextView allChip = chip(getContext(), tr("Всё", "All"), this::selectAll);
-        allChip.setContentDescription(tr("Все обновления версии ", "All updates for version ") + base);
-        revisions.addView(allChip, chipLayout());
-        for (int i = versions.size() - 1; i >= 0; i--) {
-            String choice = versions.get(i);
-            if (!ReleaseChangelog.base(choice).equals(base) || choice.equals(base)) continue;
-            int target = i;
-            if (!showAll && page == i) revisionSelection = revisions.getChildCount();
-            String chipTitle = ReleaseChangelog.isBeta(choice)
-                    ? (ReleaseChangelog.betaNumber(choice) > 0
-                        ? "Beta " + ReleaseChangelog.betaNumber(choice) : "Beta")
-                    : choice.substring(base.length()).trim();
-            revisions.addView(chip(getContext(), chipTitle, () -> select(target)), chipLayout());
-        }
-        revisionStrip.setVisibility(revisions.getChildCount() > 1 ? VISIBLE : GONE);
-        styleChips(revisions, revisionSelection);
-        sections.bind(notes,
-                showAll ? base + " all" : version, colors, animate);
+        archiveToggle.setVisibility(archive.isEmpty() ? GONE : VISIBLE);
+        archiveToggle.setText(showArchive ? tr("Полный список изменений", "Full changelog") : tr("История сборок", "Build history"));
+        archiveToggle.setSelected(showArchive);
+        sections.bind(notes, base + (showArchive ? "/archive" : "/summary"), colors, animate, !showArchive);
         restorePage = true;
         animateTab = animate;
         requestLayout();
@@ -341,9 +314,8 @@ final class ExpressiveChangelog extends FrameLayout {
         super.onLayout(changed, l, t, r, b);
         if (!restorePage) return;
         restorePage = false;
-        scroll.scrollTo(0, showAll ? 0 : offsets[page]);
+        scroll.scrollTo(0, showArchive ? 0 : offsets[page]);
         centerChip(strip, tabs.getChildAt(bases.indexOf(ReleaseChangelog.base(versions.get(page)))));
-        if (revisionSelection >= 0) centerChip(revisionStrip, revisions.getChildAt(revisionSelection));
     }
 
     private void centerChip(HorizontalScrollView strip, View chip) {

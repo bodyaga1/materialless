@@ -424,7 +424,7 @@ public final class BadgeGrant {
         final boolean canRevokeSeals = !BadgesRepository.INSTANCE.revocableSeals(e).isEmpty();
         if (canRevokeSeals) labels.add(tr("Забрать все печати", "Revoke all seals"));
         labels.add(tr("Забрать все бейджи", "Revoke all badges"));
-        BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, which -> {
+        BadgePicker.showBadgeListActions(f, title(f, e.id), labels.toArray(new CharSequence[0]), canAdd, e, null, canRevokeSeals, which -> {
             if (!ready(f)) {
                 return;
             }
