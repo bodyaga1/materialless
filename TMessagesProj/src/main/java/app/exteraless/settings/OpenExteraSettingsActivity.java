@@ -100,7 +100,8 @@ public class OpenExteraSettingsActivity extends MateriallessSectionSettingsActiv
         }
         if (actionBar != null) {
             final org.telegram.ui.ActionBar.ActionBarMenu menu = actionBar.createMenu();
-            menu.addItem(MENU_SEARCH, R.drawable.outline_header_search, getResourceProvider());
+            menu.addItem(MENU_SEARCH, R.drawable.outline_header_search, getResourceProvider())
+                    .setContentDescription(getString(R.string.Search));
             menu.addItem(MENU_CLOUD, R.drawable.cloud_sync, getResourceProvider());
             actionBar.setActionBarMenuOnItemClick(new org.telegram.ui.ActionBar.ActionBar.ActionBarMenuOnItemClick() {
                 @Override

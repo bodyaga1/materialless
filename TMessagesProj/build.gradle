@@ -75,7 +75,7 @@ if (activeInstallsUrl) {
 }
 def buildVersionName = buildVersionBase + buildVersionSuffix
 def verName = "${buildVersionName}${shortCommit ? "-${shortCommit}" : ''}"
-def verCode = 1414
+def verCode = 1415
 
 def releaseVersionLabel = buildVersionSuffix ? buildVersionName : "${buildVersionBase} v${appSubVersion}"
 tasks.register('writeReleaseMetadata') {

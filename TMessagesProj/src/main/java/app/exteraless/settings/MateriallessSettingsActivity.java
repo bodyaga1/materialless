@@ -998,7 +998,8 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             listView.disableSections();
             listView.setDrawSelectorBehind(false);
         }
-        actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search, getResourceProvider());
+        actionBar.createMenu().addItem(MENU_SEARCH, R.drawable.outline_header_search, getResourceProvider())
+                .setContentDescription(org.telegram.messenger.LocaleController.getString(R.string.Search));
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {

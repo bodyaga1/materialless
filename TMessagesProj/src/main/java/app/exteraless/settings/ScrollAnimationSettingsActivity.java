@@ -140,9 +140,10 @@ public final class ScrollAnimationSettingsActivity extends BaseFragment {
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 TextView label = ExpressiveStyle.label(context, "", 17, colors.text, true);
                 label.setGravity(Gravity.CENTER_VERTICAL);
-                label.setPadding(dp(18), 0, dp(18), 0);
+                label.setPadding(dp(18), dp(4), dp(18), dp(4));
+                label.setMinHeight(dp(54));
                 label.setBackground(ExpressiveStyle.shape(colors.hero, 16, 16));
-                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, dp(54));
+                RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(-1, -2);
                 params.topMargin = params.bottomMargin = dp(3);
                 label.setLayoutParams(params);
                 return new RecyclerListView.Holder(label);
