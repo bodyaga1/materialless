@@ -162,6 +162,14 @@ public class VideoTimelinePlayView extends View {
         }
     }
 
+    private float timelineStartX() {
+        return dpf2(12) + dp(10);
+    }
+
+    private float timelineWidth() {
+        return getMeasuredWidth() - dpf2(12) * 2 - dp(20);
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (event == null) {
@@ -170,12 +178,14 @@ public class VideoTimelinePlayView extends View {
         float x = event.getX();
         float y = event.getY();
 
-        int width = getMeasuredWidth() - dp(10 * 2 + 12 * 2);
-        int startX = (int) (width * progressLeft) + dp(12 + 10);
-        int playX = (int) (width * playProgress) + dp(12 + 10);
-        int endX = (int) (width * progressRight) + dp(12 + 10);
+        final float origin = timelineStartX();
+        final float width = timelineWidth();
+        final float startX = origin + width * progressLeft;
+        final float playX = origin + width * playProgress;
+        final float endX = origin + width * progressRight;
 
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            if (width <= 0f) return false;
             getParent().requestDisallowInterceptTouchEvent(true);
             if (mediaMetadataRetriever == null) {
                 return false;
@@ -187,7 +197,7 @@ public class VideoTimelinePlayView extends View {
                     delegate.didStartDragging(TYPE_PROGRESS);
                 }
                 pressedPlay = true;
-                pressDx = (int) (x - playX);
+                pressDx = x - playX;
                 invalidate();
                 return true;
             } else if (startX - additionWidth <= x && x <= Math.min(startX + additionWidth, endX) && y >= 0 && y <= getMeasuredHeight()) {
@@ -195,7 +205,7 @@ public class VideoTimelinePlayView extends View {
                     delegate.didStartDragging(TYPE_LEFT);
                 }
                 pressedLeft = true;
-                pressDx = (int) (x - startX);
+                pressDx = x - startX;
                 invalidate();
                 return true;
             } else if (endX - additionWidth <= x && x <= endX + additionWidth && y >= 0 && y <= getMeasuredHeight()) {
@@ -203,7 +213,7 @@ public class VideoTimelinePlayView extends View {
                     delegate.didStartDragging(TYPE_RIGHT);
                 }
                 pressedRight = true;
-                pressDx = (int) (x - endX);
+                pressDx = x - endX;
                 invalidate();
                 return true;
             } else if (startX <= x && x <= endX && y >= 0 && y <= getMeasuredHeight()) {
@@ -211,7 +221,7 @@ public class VideoTimelinePlayView extends View {
                     delegate.didStartDragging(TYPE_PROGRESS);
                 }
                 pressedPlay = true;
-                playProgress = (x - dp(16)) / width;
+                playProgress = Math.max(progressLeft, Math.min(progressRight, (x - origin) / width));
                 if (delegate != null) {
                     delegate.onPlayProgressChanged(playProgress);
                 }
@@ -240,9 +250,9 @@ public class VideoTimelinePlayView extends View {
                 return true;
             }
         } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+            if (width <= 0f) return pressedLeft || pressedRight || pressedPlay;
             if (pressedPlay) {
-                playX = (int) (x - pressDx);
-                playProgress = (float) (playX - dp(16)) / (float) width;
+                playProgress = (x - pressDx - origin) / width;
                 if (playProgress < progressLeft) {
                     playProgress = progressLeft;
                 } else if (playProgress > progressRight) {
@@ -254,13 +264,7 @@ public class VideoTimelinePlayView extends View {
                 invalidate();
                 return true;
             } else if (pressedLeft) {
-                startX = (int) (x - pressDx);
-                if (startX < dp(16)) {
-                    startX = dp(16);
-                } else if (startX > endX) {
-                    startX = endX;
-                }
-                progressLeft = (float) (startX - dp(16)) / (float) width;
+                progressLeft = Math.max(0f, Math.min(progressRight, (x - pressDx - origin) / width));
                 if (progressRight - progressLeft > maxProgressDiff) {
                     progressRight = progressLeft + maxProgressDiff;
                 } else if (minProgressDiff != 0 && progressRight - progressLeft < minProgressDiff) {
@@ -280,13 +284,7 @@ public class VideoTimelinePlayView extends View {
                 invalidate();
                 return true;
             } else if (pressedRight) {
-                endX = (int) (x - pressDx);
-                if (endX < startX) {
-                    endX = startX;
-                } else if (endX > width + dp(16)) {
-                    endX = width + dp(16);
-                }
-                progressRight = (float) (endX - dp(16)) / (float) width;
+                progressRight = Math.max(progressLeft, Math.min(1f, (x - pressDx - origin) / width));
                 if (progressRight - progressLeft > maxProgressDiff) {
                     progressLeft = progressRight - maxProgressDiff;
                 } else if (minProgressDiff != 0 && progressRight - progressLeft < minProgressDiff) {
@@ -535,8 +533,8 @@ public class VideoTimelinePlayView extends View {
     protected void onDraw(Canvas canvas) {
         final float px = dpf2(12);
         final float width = getMeasuredWidth() - px * 2;
-        final float startX = px + dp(10) + (int) ((width - dp(10 * 2)) * progressLeft);
-        final float endX = px + dp(10) + (int) ((width - dp(10 * 2)) * progressRight);
+        final float startX = timelineStartX() + timelineWidth() * progressLeft;
+        final float endX = timelineStartX() + timelineWidth() * progressRight;
 
         final float top = dp(2 + 4);
         final float end = top + dp(38);
@@ -636,8 +634,6 @@ public class VideoTimelinePlayView extends View {
     }
 
     private void drawProgress(Canvas canvas, float progress, float scale, Paint paint) {
-        final float px = dpf2(12);
-        final float width = getMeasuredWidth() - px * 2 - dp(2 * 10);
         float top = dp(2);
         float end = top + dp(4 + 38 + 4);
 
@@ -647,7 +643,7 @@ public class VideoTimelinePlayView extends View {
         shadowPaint.setAlpha((int) (0x26 * scale));
         paint.setAlpha((int) (0xff * scale));
 
-        float cx = px + dp(10) + width * progress;
+        float cx = timelineStartX() + timelineWidth() * progress;
         rect3.set(cx - dpf2(1.5f), top, cx + dpf2(1.5f), end);
         rect3.inset(-dpf2(0.66f), -dpf2(0.66f));
         canvas.drawRoundRect(rect3, dp(6), dp(6), shadowPaint);

@@ -39,12 +39,17 @@ public final class CustomAppIcon {
     private static final String APPLIED = "applied";
     private static final String PENDING = "pending_pin";
     private static final int SIZE = 512;
+    private static volatile long imageRevision;
 
     private CustomAppIcon() {
     }
 
     private static File file(Context context) {
         return new File(context.getFilesDir(), FILE);
+    }
+
+    static long imageRevision() {
+        return imageRevision;
     }
 
     public static Bitmap load(Context context) {
@@ -83,6 +88,7 @@ public final class CustomAppIcon {
                 if (!square.compress(Bitmap.CompressFormat.PNG, 100, out)) return false;
             }
             Os.rename(temp.getAbsolutePath(), file(context).getAbsolutePath());
+            imageRevision++;
             prefs(context).edit().remove(PENDING).putBoolean(APPLIED, false).apply();
             return true;
         } catch (Throwable t) {
@@ -250,7 +256,10 @@ public final class CustomAppIcon {
             }
             prefs(context).edit().remove(PENDING).putBoolean(APPLIED, false).apply();
             File f = file(context);
-            return !reset || !f.exists() || f.delete();
+            if (!reset || !f.exists()) return true;
+            if (!f.delete()) return false;
+            imageRevision++;
+            return true;
         } catch (Throwable t) {
             FileLog.e(t);
             return false;

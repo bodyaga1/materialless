@@ -37,6 +37,7 @@ public class AppIconTest extends TestFragment {
     }
     static class SharedPreferences {
         final Map<String, Object> data = new HashMap<>();
+        boolean failApply;
         boolean getBoolean(String k, boolean d) {return (Boolean)data.getOrDefault(k, d);}
         String getString(String k, String d) {return (String)data.getOrDefault(k, d);}
         boolean contains(String k) {return data.containsKey(k);}
@@ -46,7 +47,7 @@ public class AppIconTest extends TestFragment {
             Editor putBoolean(String k, boolean v) {changes.put(k, v); return this;}
             Editor putString(String k, String v) {changes.put(k, v); return this;}
             Editor remove(String k) {changes.put(k, null); return this;}
-            void apply() {changes.forEach((k,v) -> {if (v == null) data.remove(k); else data.put(k, v);});}
+            void apply() {if (failApply) throw new IllegalStateException("synthetic apply failure"); changes.forEach((k,v) -> {if (v == null) data.remove(k); else data.put(k, v);});}
         }
     }
     static class Context {
@@ -69,18 +70,35 @@ public class AppIconTest extends TestFragment {
     static class Uri {}
     record Rect(int x1,int y1,int x2,int y2) {}
     static class BitmapFactory {
-        static boolean fail;
+        static boolean fail, failFile;
+        static int fileDecodes;
+        static Runnable afterDecode;
         static class Options {boolean inJustDecodeBounds; int outWidth, outHeight, inSampleSize;}
         static Bitmap decodeStream(InputStream in, Object padding, Options opts) {
             opts.outWidth = 811; opts.outHeight = 510;
             return fail || opts.inJustDecodeBounds ? null : new Bitmap();
         }
-        static Bitmap decodeFile(String name) {return new File(name).length() == 0 ? null : new Bitmap();}
+        static Bitmap decodeFile(String name) {
+            fileDecodes++;
+            Bitmap result;
+            try {
+                result = failFile || new File(name).length() == 0 ? null : new Bitmap(Files.readString(Path.of(name)));
+            } catch (IOException e) {return null;}
+            if (afterDecode != null) {
+                Runnable action = afterDecode;
+                afterDecode = null;
+                action.run();
+            }
+            return result;
+        }
     }
     static class Bitmap {
         enum Config {ARGB_8888}
         enum CompressFormat {PNG}
         static String error;
+        final String content;
+        Bitmap() {this("");}
+        Bitmap(String content) {this.content = content;}
         static Bitmap createBitmap(int w, int h, Config config) {assert w == 512 && h == 512; return new Bitmap();}
         int getWidth() {return 811;}
         int getHeight() {return 510;}
@@ -220,12 +238,41 @@ public class AppIconTest extends TestFragment {
     }
     static class View {
         static final int VISIBLE = 0, GONE = 8;
+        boolean selected;
+        int visibility = VISIBLE;
         void set(LauncherIcon icon) {}
+        void set(LauncherIcon icon, boolean fade) {}
+        void setSelected(boolean value) {selected = value;}
+        boolean isSelected() {return selected;}
+        void invalidate() {}
+        Context getContext() {return ApplicationLoader.applicationContext;}
         void setText(CharSequence text, boolean animated) {}
-        void setVisibility(int visibility) {}
+        void setVisibility(int visibility) {this.visibility = visibility;}
         void setCustom(Bitmap b, CharSequence label) {}
         void setEnabled(boolean value) {}
         void setLoading(boolean value) {}
+    }
+    static class ImageView extends View {
+        Bitmap bitmap;
+        int assignments;
+        void setImageBitmap(Bitmap bitmap) {this.bitmap = bitmap; assignments++;}
+    }
+    static class AppIconCell extends View {
+        LauncherIcon icon;
+        AppIconCell(LauncherIcon icon) {this.icon = icon;}
+        LauncherIcon getIcon() {return icon;}
+        @Override void set(LauncherIcon icon, boolean selected) {this.icon = icon; setSelected(selected);}
+    }
+    static class RecyclerView {
+        static class ViewHolder {
+            final View itemView;
+            ViewHolder(View v) {itemView = v;}
+        }
+    }
+    static class ListView {
+        final ArrayList<View> children = new ArrayList<>();
+        int getChildCount() {return children.size();}
+        View getChildAt(int i) {return children.get(i);}
     }
     static class PremiumFeatureBottomSheet {PremiumFeatureBottomSheet(Object... args) {}}
     static class PremiumPreviewFragment {static int PREMIUM_FEATURE_APPLICATION_ICONS;}
@@ -261,8 +308,142 @@ public class AppIconTest extends TestFragment {
     void showDialog(Object d) {}
     String getString(int id) {return "icon";}
     void animateTint(int tint) {}
-    void updateHeroNeighbors() {}
-    void refreshCells() {}
+    int heroUpdates;
+    void updateHeroNeighbors() {heroUpdates++;}
+    void pickCustomIcon() {throw new AssertionError("unexpected picker");}
+    ListView listView;
+    final List<LauncherIcon> icons = List.of(light, dark);
+    CustomCell visibleCell() {
+        listView = new ListView();
+        CustomCell c = new CustomCell();
+        listView.children.add(c);
+        listView.children.add(new AppIconCell(light));
+        listView.children.add(new AppIconCell(dark));
+        new Adapter().onBindViewHolder(new RecyclerView.ViewHolder(c), 0);
+        return c;
+    }
+    private void assertPhoto(CustomCell c, String expected) {
+        assert (c.image.bitmap == null ? expected == null : c.image.bitmap.content.equals(expected)) : "wrong thumbnail";
+        assert c.plus.visibility == (expected == null ? View.VISIBLE : View.GONE) : "wrong placeholder";
+    }
+    private void previewOther() {preview(previewIcon == light ? dark : light);}
+    void testPreview(String scenario) throws Exception {
+        if (scenario.equals("preview-absent")) Files.delete(photo);
+        CustomCell c = visibleCell();
+        assertPhoto(c, scenario.equals("preview-absent") ? null : "old");
+        switch (scenario) {
+            case "preview-stock" -> {
+                for (int i = 0; i < 20; i++) {
+                    LauncherIcon other = previewIcon == light ? dark : light;
+                    preview(other, i % 2 == 0);
+                    drain();
+                    assert !c.isSelected() && previewIcon == other;
+                    for (int index = 1; index <= 2; index++) {
+                        AppIconCell stock = (AppIconCell) listView.getChildAt(index);
+                        assert stock.isSelected() == (stock.icon == other);
+                    }
+                }
+                assert heroUpdates == 20;
+                assert BitmapFactory.fileDecodes == 1 : "decode count: " + BitmapFactory.fileDecodes;
+                assert c.image.assignments == 1;
+            }
+            case "preview-custom-selection" -> {
+                selectSavedCustom();
+                assert c.isSelected() && customSelected;
+                int decodes = BitmapFactory.fileDecodes;
+                previewOther();
+                assert !c.isSelected() && !customSelected;
+                assertPhoto(c, "old");
+                assert BitmapFactory.fileDecodes == decodes;
+            }
+            case "preview-external-replace-reset" -> {
+                // A previous fragment may finish a queued task after a new cell has bound.
+                AppIconTest previous = new AppIconTest();
+                previous.onActivityResultFragment(REQUEST_CUSTOM_ICON, Activity.RESULT_OK, new Intent(context, null));
+                previous.isFinished = true;
+                drain();
+                previewOther();
+                assertPhoto(c, "new");
+                int decodes = BitmapFactory.fileDecodes;
+                previewOther();
+                assert BitmapFactory.fileDecodes == decodes;
+                CustomAppIcon.reset(context);
+                previewOther();
+                assertPhoto(c, null);
+                int assignments = c.image.assignments;
+                previewOther();
+                assert c.image.assignments == assignments;
+            }
+            case "preview-rebind" -> {
+                assert CustomAppIcon.save(context, new Uri());
+                new Adapter().onBindViewHolder(new RecyclerView.ViewHolder(c), 0);
+                assertPhoto(c, "new");
+                int decodes = BitmapFactory.fileDecodes;
+                refreshCells();
+                assert BitmapFactory.fileDecodes == decodes + 1;
+                decodes = BitmapFactory.fileDecodes;
+                assertPhoto(new AppIconTest().visibleCell(), "new");
+                assert BitmapFactory.fileDecodes == decodes + 1;
+                CustomAppIcon.reset(context);
+                new Adapter().onBindViewHolder(new RecyclerView.ViewHolder(c), 0);
+                assertPhoto(c, null);
+            }
+            case "preview-failed-mutation" -> {
+                int decodes = BitmapFactory.fileDecodes;
+                for (String error : List.of("false", "throw", "rename")) {
+                    Bitmap.error = error;
+                    assert !CustomAppIcon.save(context, new Uri());
+                    previewOther();
+                    assertPhoto(c, "old");
+                }
+                sm.failDisable = true;
+                assert !CustomAppIcon.disable(context, true);
+                previewOther();
+                assertPhoto(c, "old");
+                assert BitmapFactory.fileDecodes == decodes;
+            }
+            case "preview-prefs-failure" -> {
+                context.preferences.failApply = true;
+                assert !CustomAppIcon.save(context, new Uri());
+                context.preferences.failApply = false;
+                previewOther();
+                assertPhoto(c, "new");
+                int decodes = BitmapFactory.fileDecodes;
+                context.preferences.failApply = true;
+                assert !CustomAppIcon.disable(context, true);
+                context.preferences.failApply = false;
+                previewOther();
+                assertPhoto(c, "new");
+                assert BitmapFactory.fileDecodes == decodes;
+            }
+            case "preview-concurrent-mutation" -> {
+                BitmapFactory.afterDecode = () -> {assert CustomAppIcon.save(context, new Uri());};
+                refreshCells(); // changed during the decode, so its revision is not valid
+                previewOther();
+                assertPhoto(c, "new");
+                int decodes = BitmapFactory.fileDecodes;
+                previewOther();
+                assert BitmapFactory.fileDecodes == decodes;
+            }
+            case "preview-unreadable" -> {
+                BitmapFactory.failFile = true;
+                refreshCells();
+                assertPhoto(c, null);
+                BitmapFactory.failFile = false;
+                previewOther();
+                assertPhoto(c, "old");
+            }
+            case "preview-absent" -> {
+                int assignments = c.image.assignments;
+                previewOther();
+                assert c.image.assignments == assignments;
+                assert CustomAppIcon.save(context, new Uri());
+                previewOther();
+                assertPhoto(c, "new");
+            }
+            default -> throw new AssertionError(scenario);
+        }
+    }
     String customTitle() {return "custom";}
     // SCREEN
 
@@ -275,6 +456,7 @@ public class AppIconTest extends TestFragment {
     }
     void run(String s) throws Exception {
         Files.writeString(photo, "old");
+        if (s.startsWith("preview-")) {testPreview(s); return;}
         switch (s) {
             case "disable-fail-stock" -> {
                 activate(); sm.failDisable = true; previewIcon = dark;

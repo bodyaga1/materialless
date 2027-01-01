@@ -405,7 +405,7 @@ public class AppIconsActivity extends BaseFragment {
                 AppIconCell cell = (AppIconCell) child;
                 cell.set(cell.getIcon(), !customSelected && cell.getIcon() == previewIcon);
             } else if (child instanceof CustomCell) {
-                ((CustomCell) child).bind();
+                ((CustomCell) child).bindSelection();
             }
         }
     }
@@ -812,6 +812,7 @@ public class AppIconsActivity extends BaseFragment {
     private class CustomCell extends FrameLayout {
         private final ImageView image;
         private final View plus;
+        private long boundImageRevision = -1;
         private final Paint selectionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         CustomCell(Context context) {
@@ -854,11 +855,24 @@ public class AppIconsActivity extends BaseFragment {
         }
 
         void bind() {
+            long revision = CustomAppIcon.imageRevision();
             Bitmap bitmap = CustomAppIcon.load(getContext());
             image.setImageBitmap(bitmap);
             plus.setVisibility(bitmap == null ? VISIBLE : GONE);
+            // Retry an unreadable or concurrently replaced image on the next preview.
+            boundImageRevision = (bitmap != null || !CustomAppIcon.exists(getContext()))
+                    && revision == CustomAppIcon.imageRevision() ? revision : -1;
             setSelected(customSelected);
             invalidate();
+        }
+
+        void bindSelection() {
+            if (boundImageRevision != CustomAppIcon.imageRevision()) {
+                bind();
+            } else if (isSelected() != customSelected) {
+                setSelected(customSelected);
+                invalidate();
+            }
         }
     }
 }

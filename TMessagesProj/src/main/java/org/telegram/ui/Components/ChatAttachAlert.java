@@ -3634,24 +3634,8 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                     setPivotY(height / 2f);
                 }
             }
-
-            @Override
-            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(info);
-                if (currentAttachLayout == photoLayout) {
-                    info.setText(LocaleController.formatPluralString("AccDescrSendPhotos", photoLayout.getSelectedItemsCount()));
-                } else if (currentAttachLayout == documentLayout) {
-                    info.setText(LocaleController.formatPluralString("AccDescrSendFiles", documentLayout.getSelectedItemsCount()));
-                } else if (currentAttachLayout == audioLayout) {
-                    info.setText(LocaleController.formatPluralString("AccDescrSendAudio", audioLayout.getSelectedItemsCount()));
-                }
-                info.setClassName(Button.class.getName());
-                info.setLongClickable(true);
-                info.setClickable(true);
-            }
         };
-        writeButtonContainer.setFocusable(true);
-        writeButtonContainer.setFocusableInTouchMode(true);
+        writeButtonContainer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         writeButtonContainer.setVisibility(View.INVISIBLE);
         writeButtonContainer.setScaleX(0.2f);
         writeButtonContainer.setScaleY(0.2f);
@@ -3662,6 +3646,21 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                 app.exteraless.features.BuiltInFeatures.expressiveSettings() ? 58 : 50, Gravity.RIGHT | Gravity.BOTTOM));
 
         writeButton = new ChatActivityEnterView.SendButton(context, R.drawable.send_plane_24, resourcesProvider) {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(info);
+                if (currentAttachLayout != null && (currentAttachLayout == photoLayout || currentAttachLayout == photoPreviewLayout)) {
+                    info.setText(LocaleController.formatPluralString("AccDescrSendPhotos", currentAttachLayout.getSelectedItemsCount()));
+                } else if (currentAttachLayout != null && currentAttachLayout == documentLayout) {
+                    info.setText(LocaleController.formatPluralString("AccDescrSendFiles", documentLayout.getSelectedItemsCount()));
+                } else if (currentAttachLayout != null && currentAttachLayout == audioLayout) {
+                    info.setText(LocaleController.formatPluralString("AccDescrSendAudio", audioLayout.getSelectedItemsCount()));
+                } else {
+                    info.setText(LocaleController.getString(R.string.Send));
+                }
+                info.setClassName(Button.class.getName());
+            }
+
             @Override
             public boolean isOpen() {
                 return true;
@@ -3692,7 +3691,9 @@ public class ChatAttachAlert extends BottomSheet implements NotificationCenter.N
                         ? app.exteraless.settingslist.ExpressiveStyle.ink(getFillColor()) : 0;
             }
         };
-        writeButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        writeButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        writeButton.setFocusableInTouchMode(false);
+        writeButton.setFocusable(true);
         writeButtonContainer.addView(writeButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
         if (app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             // A 46dp circle centered in the 58dp caption row, inset 8dp from the sheet edge.

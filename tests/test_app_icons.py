@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from java_source import java_block
+
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / 'TMessagesProj/src/main'
 ICONS = MAIN / 'java/app/exteraless/appicons'
@@ -58,9 +60,24 @@ def classes(tmp_path_factory):
     controller = controller.replace('public class LauncherIconController {', 'static class LauncherIconController { static class R {' + resources + '}')
     manager = (manager[manager.index('    private static volatile '):manager.index('    // пока все подписи')]
                + manager[manager.index('    public static LauncherIcon current('):manager.index('    // слои')])
+    screen_source = screen
     screen = (screen[screen.index('    private boolean customSelected;'):screen.index('    private int tint;')]
               + screen[screen.index('    public void onActivityResultFragment('):screen.index('    private CharSequence customTitle(')]
               + screen[screen.index('    private void resetCustom('):screen.index('    private int baseColor(')])
+    cell_start = screen_source.index('    private class CustomCell extends FrameLayout')
+    cell = screen_source[cell_start:]
+    cell_fields = re.search(r'^        private long boundImageRevision = -1;', cell, re.M)
+    screen += ('\n' + java_block(screen_source, 'private void preview(LauncherIcon icon)')
+               + '\n' + java_block(screen_source, 'private void preview(LauncherIcon icon, boolean fadeIcon)')
+               + '\n' + java_block(screen_source, 'private void selectSavedCustom()')
+               + '\n' + java_block(screen_source, 'private void refreshCells()')
+               + '\nclass CustomCell extends View { final ImageView image = new ImageView(); final View plus = new View();\n'
+               + (cell_fields[0] + '\n' if cell_fields else '')
+               + java_block(cell, 'void bind()')
+               + ('\n' + java_block(cell, 'void bindSelection()') if 'void bindSelection()' in cell else '')
+               + '\n}\nclass Adapter {\n'
+               + java_block(screen_source, 'public void onBindViewHolder(').replace('@NonNull ', '')
+               + '\n}\n')
     template = (ROOT / 'tests/android/AppIconTest.java').read_text(encoding='utf-8')
     code = (template.replace('// CUSTOM', custom[custom.index('public final class CustomAppIcon'):].replace('public final class', 'static final class', 1))
             .replace('// CONTROLLER', controller).replace('// MANAGER', manager).replace('// SCREEN', screen))
@@ -81,6 +98,8 @@ def classes(tmp_path_factory):
     'pending-fail', 'pending-repeat', 'queue-rejected', 'pending-success',
     'disable-fail-stock', 'retry-confirmed', 'removed-manually', 'pending-stock', 'recreated',
     'custom-closed', 'reset-fail-ui', 'custom-queue-rejected', 'failed-request', 'startup-fail',
+    'preview-stock', 'preview-custom-selection', 'preview-external-replace-reset', 'preview-rebind',
+    'preview-failed-mutation', 'preview-prefs-failure', 'preview-concurrent-mutation', 'preview-unreadable', 'preview-absent',
 ])
 def test_app_icons(classes, tmp_path, scenario):
     subprocess.run(['java', '-ea', '-cp', classes, 'icons.AppIconTest', scenario], cwd=tmp_path, check=True, timeout=10)

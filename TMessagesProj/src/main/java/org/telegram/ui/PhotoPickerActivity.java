@@ -1039,25 +1039,22 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
                 }
             });
 
-            writeButtonContainer = new FrameLayout(context) {
-                @Override
-                public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
-                    super.onInitializeAccessibilityNodeInfo(info);
-                    info.setText(LocaleController.formatPluralString("AccDescrSendPhotos", selectedPhotos.size()));
-                    info.setClassName(Button.class.getName());
-                    info.setLongClickable(true);
-                    info.setClickable(true);
-                }
-            };
-            writeButtonContainer.setFocusable(true);
-            writeButtonContainer.setFocusableInTouchMode(true);
+            writeButtonContainer = new FrameLayout(context);
+            writeButtonContainer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             writeButtonContainer.setVisibility(View.INVISIBLE);
             writeButtonContainer.setScaleX(0.2f);
             writeButtonContainer.setScaleY(0.2f);
             writeButtonContainer.setAlpha(0.0f);
             sizeNotifierFrameLayout.addView(writeButtonContainer, LayoutHelper.createFrame(60, 60, Gravity.RIGHT | Gravity.BOTTOM, 0, 0, 12, 10));
 
-            writeButton = new ImageView(context);
+            writeButton = new ImageView(context) {
+                @Override
+                public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(info);
+                    info.setText(LocaleController.formatPluralString("AccDescrSendPhotos", selectedPhotos.size()));
+                    info.setClassName(Button.class.getName());
+                }
+            };
             writeButtonDrawable = app.exteraless.utils.UIUtil.createFabSelectorDrawable(56, Theme.getColor(Theme.key_dialogFloatingButton), Theme.getColor(Build.VERSION.SDK_INT >= 21 ? Theme.key_dialogFloatingButtonPressed : Theme.key_dialogFloatingButton));
             if (Build.VERSION.SDK_INT < 21) {
                 Drawable shadowDrawable = context.getResources().getDrawable(R.drawable.floating_shadow_profile).mutate();
@@ -1068,7 +1065,9 @@ public class PhotoPickerActivity extends BaseFragment implements NotificationCen
             }
             writeButton.setBackgroundDrawable(writeButtonDrawable);
             writeButton.setImageResource(R.drawable.attach_send);
-            writeButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            writeButton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            writeButton.setFocusableInTouchMode(false);
+            writeButton.setFocusable(true);
             ThemeBind.colorFilter(writeButton, Theme.key_dialogFloatingIcon, PorterDuff.Mode.MULTIPLY);
             writeButton.setScaleType(ImageView.ScaleType.CENTER);
             if (Build.VERSION.SDK_INT >= 21) {
