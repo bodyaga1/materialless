@@ -33,6 +33,16 @@
 
 ## 1.9.5
 
+**Merged closed Beta restoration**
+- Updated the exteraless base from 13.3.1 to 13.4.6 (API layer 237), retaining the native Dock Studio, reorganized settings, all closed-beta changes through closed.14 and previous Materialless fixes.
+- Restored interactive keyboard dismissal, Predictive Back, pinch resizing of emoji, sticker and GIF grids, Google Fonts and variable-font axes.
+- Added local round-video shapes, Live Updates on supported Android versions, currency, time and unit conversions, and WebSocket proxy support. Local shapes do not change the outgoing video.
+- Restored the accent and font headers, the accent save checkmark, real theme previews and original seal sizes. Side-avatar orbits use the new path, the centered orbit retains its original physics, and seals can be dragged across the entire profile card.
+- Restored morphing voice-player buttons, the speed picker, swipe-down dismissal, paused seeking and smooth wave transitions; restored full mini-player press surfaces, consistent group-call controls and video recording touch handling. The round-video preview remains until the playback surface is ready.
+- Restored the compact login warning under folders, composer icons, the system back gesture, smooth local-name sheet, profile-to-story frame transition, and gift and confirmation sheet polish.
+- Player artwork is processed off the UI thread, stable settings search IDs and native Dock routes are preserved. The closed build retains signing continuity and opt-in statistics; the public update channel is untouched.
+
+
 **New design**
 - Redesigned ordinary and collectible Telegram gift details: the large preview collapses on scroll, while the overflow menu stays accessible. Stars conversion uses a bottom sheet with explicit confirmation.
 - Active-install statistics have a new hero card, daily and weekly figures, header refresh and expandable privacy details. Consent and deletion are retained.
