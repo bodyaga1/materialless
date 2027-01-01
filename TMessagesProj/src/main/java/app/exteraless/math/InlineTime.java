@@ -1,6 +1,7 @@
 package app.exteraless.math;
 
 import java.time.DateTimeException;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -239,7 +240,13 @@ final class InlineTime {
         }
         ZoneId from = source != null ? source : local;
         ZoneId to = target != null ? target : local;
-        ZonedDateTime sourceTime = ZonedDateTime.of(now.withZoneSameInstant(from).toLocalDate(), LocalTime.of(hour, minute), from);
+        LocalDateTime sourceLocalTime = LocalDateTime.of(now.withZoneSameInstant(from).toLocalDate(), LocalTime.of(hour, minute));
+        List<ZoneOffset> offsets = from.getRules().getValidOffsets(sourceLocalTime);
+        if (offsets.size() != 1) {
+            // A DST gap has no instant; an overlap has two. Neither is a unique conversion.
+            return null;
+        }
+        ZonedDateTime sourceTime = ZonedDateTime.ofStrict(sourceLocalTime, offsets.get(0), from);
         ZonedDateTime targetTime = sourceTime.withZoneSameInstant(to);
         if (targetTime.getOffset().equals(sourceTime.getOffset())) {
             return null;

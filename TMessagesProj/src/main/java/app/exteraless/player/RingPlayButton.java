@@ -76,14 +76,15 @@ public class RingPlayButton extends View {
     }
 
     public void setPlaying(boolean value, boolean animated) {
-        if (playing == value && alt.target == (value ? 1f : 0f)) {
+        float target = value ? 1f : 0f;
+        if (playing == value && alt.target == target && (animated || alt.value == target && alt.settled())) {
             return;
         }
         playing = value;
         if (animated) {
-            alt.target = value ? 1f : 0f;
+            alt.target = target;
         } else {
-            alt.snap(value ? 1f : 0f);
+            alt.snap(target);
         }
         lastFrame = 0;
         invalidate();

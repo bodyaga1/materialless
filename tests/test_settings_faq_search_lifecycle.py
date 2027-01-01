@@ -1,5 +1,7 @@
 """Run production FAQ/search callbacks against a deterministic UI/network queue and view lifecycle."""
 from pathlib import Path
+import json
+import xml.etree.ElementTree as ET
 import shutil
 import subprocess
 import pytest
@@ -27,7 +29,9 @@ def test_real_settings_binding_and_disposal_entrypoints():
 
 
 @pytest.mark.skipif(not shutil.which("javac"), reason="requires JDK")
-def test_production_faq_load_and_search_lifecycle(tmp_path):
+@pytest.mark.parametrize("scenario", ["lifecycle", "normalized_search", "blank_query",
+                                     "unicode_separators", "unicode_blank"])
+def test_production_faq_load_and_search_lifecycle(tmp_path, scenario):
     src = SETTINGS.read_text()
     profile = PROFILE.read_text()
     settings_methods = "\n".join(java_block(src, signature) for signature in (
@@ -130,7 +134,10 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
         static class LocaleController {
             static String getString(int n){return "faq";}
             static LocaleController getInstance(){return new LocaleController();}
-            String getTranslitString(String s){return s;}
+            String getTranslitString(String s){
+                if(s.equals("ёж"))return "yozh";
+                return s;
+            }
         }
         static String getString(int n){return LocaleController.getString(n);}
         static class Theme {static int key_windowBackgroundWhiteBlueText4=1;}
@@ -139,8 +146,13 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
         static class Spanned {static int SPAN_EXCLUSIVE_EXCLUSIVE=0;}
         static class SpannableStringBuilder implements CharSequence {
             final String value;
+            final List<String> spans=new ArrayList<>();
             SpannableStringBuilder(String v){value=v;}
-            void setSpan(Object span,int start,int end,int flag){}
+            void setSpan(Object span,int start,int end,int flag){
+                check(start>=0&&end<=value.length()&&start<end,"out-of-range highlight");
+                spans.add(value.substring(start,end));
+            }
+            public String toString(){return value;}
             public int length(){return value.length();}
             public char charAt(int index){return value.charAt(index);}
             public CharSequence subSequence(int start,int end){return value.substring(start,end);}
@@ -205,7 +217,71 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
             ConnectionsManager.replies.clear();AndroidUtilities.ui.clear();Utilities.searchQueue.work.clear();
             for(int i=0;i<4;i++){MessagesController.items[i]=new MessagesController();UserConfig.items[i]=new UserConfig();}
         }
+        static void checkNormalizedSearch(boolean unicodeSeparators){
+            reset();
+            var screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
+            String title=/* RUSSIAN_GIFS_TITLE */; // actual localized search label
+            String faqTitle="Сохранённые GIF: помощь";
+            screen.search.searchArray=new ProfileActivity.SearchAdapter.SearchResult[]{
+                new ProfileActivity.SearchAdapter.SearchResult(title),
+                new ProfileActivity.SearchAdapter.SearchResult("Yozh option"),
+                new ProfileActivity.SearchAdapter.SearchResult("Other")
+            };
+            ConnectionsManager.reply(0,page(faqTitle));AndroidUtilities.flush();
+            // The common spelling with е must match a title that uses ё.
+            screen.search.search("сохраненные gif");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.size()==1&&screen.search.faqSearchResults.size()==1,
+                "ordinary search missed actual Russian label/FAQ without ё");
+            check(screen.search.searchResults.get(0).searchTitle.equals(title),"wrong setting opened");
+            check(screen.search.resultNames.get(0).toString().equals(title)&&screen.search.resultNames.get(1).toString().equals(faqTitle),
+                "normalization changed original displayed titles");
+            for(CharSequence name:screen.search.resultNames){
+                var spans=((SpannableStringBuilder)name).spans;
+                check(spans.equals(List.of("Сохранённые","GIF")),"highlight no longer matches original spelling: "+spans);
+            }
+            // Copied text with common whitespace and uppercase Ё behaves identically.
+            screen.search.search("  СОХРАНЁННЫЕ\\t  GIF  ");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.size()==1&&screen.search.faqSearchResults.size()==1,
+                "tabs or repeated whitespace split query incorrectly");
+            if(unicodeSeparators){
+                for(String separator:List.of("\u00a0","\u202f","\u2003")){
+                    screen.search.search(separator+"СОХРАНЁННЫЕ"+separator+"GIF"+separator);
+                    Utilities.searchQueue.run();AndroidUtilities.flush();
+                    check(screen.search.searchResults.size()==1&&screen.search.faqSearchResults.size()==1,
+                        "copied Unicode space inside query did not separate the words");
+                    check(screen.search.resultNames.get(0).toString().equals(title)
+                        &&screen.search.resultNames.get(1).toString().equals(faqTitle),"space normalization changed title");
+                    for(CharSequence name:screen.search.resultNames)
+                        check(((SpannableStringBuilder)name).spans.equals(List.of("Сохранённые","GIF")),"Unicode-space highlight changed");
+                }
+            }
+            // Direct normalization must NOT discard the existing ё -> yo transliteration fallback.
+            screen.search.search("ЁЖ");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchResults.size()==1&&screen.search.searchResults.get(0).searchTitle.equals("Yozh option"),
+                "existing transliteration fallback changed");
+        }
+        static void checkBlankQuery(boolean unicodeSeparators){
+            reset();
+            var screen=new SettingsActivity();screen.beginView();screen.bindView();screen.openSearch();
+            screen.search.search("Chats");Utilities.searchQueue.run();AndroidUtilities.flush();
+            check(screen.search.searchWas,"ordinary query not visible");
+            screen.search.search("Downloads");Utilities.searchQueue.run(); // old query queued on UI
+            int updates=screen.listView.adapter.updates;
+            screen.search.search(unicodeSeparators ? "\u00a0\u202f\u2003" : " \\t \\n ");
+            check(!screen.search.searchWas&&screen.search.searchResults.isEmpty()&&screen.search.faqSearchResults.isEmpty(),
+                "whitespace-only query did not immediately restore recents");
+            check(Utilities.searchQueue.work.isEmpty(),"blank query unnecessarily started debounce");
+            AndroidUtilities.flush();
+            check(screen.listView.adapter.updates==updates+1&&!screen.search.searchWas,"old queued result restored search after whitespace clear");
+            ConnectionsManager.reply(0,page("Downloads help"));AndroidUtilities.flush();
+            check(Utilities.searchQueue.work.isEmpty()&&!screen.search.searchWas&&screen.search.faqSearchArray.size()==1,
+                "late FAQ restarted a whitespace-only search");
+        }
         public static void main(String[] args) {
+            if(args[0].equals("normalized_search")){checkNormalizedSearch(false);return;}
+            if(args[0].equals("blank_query")){checkBlankQuery(false);return;}
+            if(args[0].equals("unicode_separators")){checkNormalizedSearch(true);return;}
+            if(args[0].equals("unicode_blank")){checkBlankQuery(true);return;}
             reset();
             var screen=new SettingsActivity();
             screen.beginView();
@@ -279,6 +355,9 @@ def test_production_faq_load_and_search_lifecycle(tmp_path):
     }
     """
     probe = tmp_path / "FaqLifecycleProbe.java"
-    probe.write_text(harness.replace("// SEARCH_ADAPTER", methods).replace("// SETTINGS_METHODS", settings_methods))
-    subprocess.run(["javac", "-d", str(tmp_path), str(probe)], check=True)
-    subprocess.run(["java", "-cp", str(tmp_path), "FaqLifecycleProbe"], check=True)
+    resources = ROOT.parents[3] / "res/values-ru-rRU/strings_oe_chats.xml"
+    gif_title = ET.parse(resources).find("./string[@name='OEChatsSearchUnlimitedGifs']").text
+    probe.write_text(harness.replace("// SEARCH_ADAPTER", methods).replace("// SETTINGS_METHODS", settings_methods)
+                     .replace("/* RUSSIAN_GIFS_TITLE */", json.dumps(gif_title, ensure_ascii=False)))
+    subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "FaqLifecycleProbe", scenario], check=True)

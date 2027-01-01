@@ -33,6 +33,7 @@ def _settings_entry_preserves_choice_and_cancel(tmp_path):
         "public static int backdropColor(Theme.ResourcesProvider provider, int preset)",
         "public static int cardColor(Theme.ResourcesProvider resourcesProvider)",
         "public static int cardColor(Theme.ResourcesProvider resourcesProvider, int preset)",
+        "private static int cardColorFromResolvedColors(",
     ))
     test = tmp_path / "BackdropPickerProbe.java"
     test.write_text("""import java.util.*;

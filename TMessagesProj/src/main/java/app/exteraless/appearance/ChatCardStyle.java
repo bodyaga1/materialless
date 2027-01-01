@@ -146,6 +146,10 @@ public final class ChatCardStyle {
     public static int cardColor(Theme.ResourcesProvider resourcesProvider, int preset) {
         final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+        return cardColorFromResolvedColors(bg, fg, preset);
+    }
+
+    private static int cardColorFromResolvedColors(int bg, int fg, int preset) {
         float separation = preset == BACKDROP_CONTRAST ? .17f : preset == BACKDROP_THEME ? .07f : .11f;
         return ColorUtils.blendARGB(bg, fg, separation);
     }
@@ -306,6 +310,23 @@ public final class ChatCardStyle {
         outline.addRoundRect(rect, radii, Path.Direction.CW);
         paint.setColor(color);
         canvas.drawPath(outline, paint);
+    }
+
+    /** Returns the fill (high 32 bits) and ink (low 32 bits) from the same live palette. */
+    public static long counterColors(boolean muted, Theme.ResourcesProvider resourcesProvider) {
+        final int fill, ink;
+        if (muted) {
+            final int preset = getBackdropPreset();
+            final int bg = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
+            final int fg = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            final int card = cardColorFromResolvedColors(bg, fg, preset);
+            fill = ColorUtils.blendARGB(card, fg, 0.16f);
+            ink = ColorUtils.blendARGB(card, fg, 0.8f);
+        } else {
+            fill = Theme.getColor(Theme.key_chats_unreadCounter, resourcesProvider);
+            ink = Theme.getColor(Theme.key_chats_unreadCounterText, resourcesProvider);
+        }
+        return ((long) fill << 32) | (ink & 0xffffffffL);
     }
 
     /** Заливка таблетки счётчика: у чата без звука тусклая, у чата со звуком яркая (акцентная). */

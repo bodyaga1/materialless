@@ -15,6 +15,7 @@ def test_pinned_draw_palette_reuses_exact_color_inputs(tmp_path):
     methods = "\n".join(java_block(source, method) for method in (
         "public static int cardColor(Theme.ResourcesProvider resourcesProvider)",
         "public static int cardColor(Theme.ResourcesProvider resourcesProvider, int preset)",
+        "private static int cardColorFromResolvedColors(",
         "public static int pinnedCardColor(",
         "public static int pinnedSelectionColor(",
         "private static int contrastSafeTone(",

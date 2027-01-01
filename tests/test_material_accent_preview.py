@@ -126,5 +126,6 @@ def test_native_preview_uses_actual_theme_and_icon_resources():
     assert 'Theme.getColor(colorKey, this)' in PREVIEW
     assert 'new ExpandedPreview(currentAccount, previewColors.clone())' in ACCENT
     assert 'height = Math.max(dp(FOOTER_BUTTON_DP)' in ACCENT
-    assert 'form.addView(button, ExpressiveStyle.row(-1, height, 0, 10))' in ACCENT
+    assert 'button.setMinimumHeight(height)' in ACCENT
+    assert 'form.addView(button, ExpressiveStyle.row(-1, -2, 0, 10))' in java_block(ACCENT, 'private void addButton(')
     assert ACCENT.count('MonetHelper.setCustomAccents(') == 1

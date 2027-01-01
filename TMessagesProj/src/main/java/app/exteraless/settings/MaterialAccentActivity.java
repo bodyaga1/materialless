@@ -196,7 +196,6 @@ final class MaterialAccentActivity extends BaseFragment {
     private void addButton(LinearLayout form, String text, int icon, int color, Runnable action) {
         LinearLayout button = new LinearLayout(form.getContext());
         button.setGravity(Gravity.CENTER);
-        button.setMinimumHeight(dp(FOOTER_BUTTON_DP));
         button.setPadding(dp(12), dp(8), dp(12), dp(8));
         button.setBackground(ExpressiveStyle.button(color, 26, 0));
         if (icon != 0) {
@@ -210,13 +209,13 @@ final class MaterialAccentActivity extends BaseFragment {
         }
         TextView label = ExpressiveStyle.label(form.getContext(), text, 16, ExpressiveStyle.ink(color), true);
         label.setGravity(Gravity.CENTER);
-        label.setSingleLine(true);
-        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setSingleLine(false);
         button.addView(label, ExpressiveStyle.row(-2, -2, 0, 0));
         button.setContentDescription(text);
         button.setOnClickListener(v -> action.run());
         int height = Math.max(dp(FOOTER_BUTTON_DP), Math.round(label.getTextSize() * 1.5f) + dp(16));
-        form.addView(button, ExpressiveStyle.row(-1, height, 0, 10));
+        button.setMinimumHeight(height);
+        form.addView(button, ExpressiveStyle.row(-1, -2, 0, 10));
     }
 
     private void updatePresetButtons() {

@@ -1090,7 +1090,7 @@ public class FloatingDockView extends LinearLayout {
     private void layoutWeights(int inner, int labelInnerArg) {
         int n = slots.size();
         if (n == 0) {
-            selW = new float[0];
+            if (selW.length != 0) selW = new float[0];
             return;
         }
         inner = Math.max(1, inner);
@@ -1109,7 +1109,7 @@ public class FloatingDockView extends LinearLayout {
         int finalViewport = Math.max(1, lpWidth - Math.round(occupied * searchTarget));
         int finalRoom = Math.max(0, Math.min(finalViewport - finalBase - labelGap,
                 (int) (labelInner - (n - 1) * finalOther - finalBase - labelGap)));
-        selW = new float[n];
+        if (selW.length != n) selW = new float[n];
         for (int i = 0; i < n; i++) {
             Slot s = slots.get(i);
             s.col.setPadding(padding, 0, padding, 0);
@@ -1207,7 +1207,9 @@ public class FloatingDockView extends LinearLayout {
             int finalWidth = lpWidth - Math.round(total * searchTarget);
             int finalInner = Math.max(finalWidth, minimumRowWidth()) - rowInsets;
             layoutWeights(inner, finalInner);
-            applied = new float[0];
+            // Geometry changed even if selection progress did not: refresh every label stamp.
+            if (applied.length != slots.size()) applied = new float[slots.size()];
+            Arrays.fill(applied, Float.NaN);
             applyProgress();
         }
     }

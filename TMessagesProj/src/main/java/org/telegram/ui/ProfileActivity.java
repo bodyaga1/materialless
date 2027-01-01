@@ -17987,13 +17987,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         public void search(String text) {
             if (!isCurrentOwner()) return;
             ensureSearchArray();
+            final String query = text == null ? "" : text.replaceAll("[\\s\\p{Z}]+", " ").trim();
             final long generation = ++searchGeneration;
-            lastSearchString = text;
+            lastSearchString = query;
             if (searchRunnable != null) {
                 Utilities.searchQueue.cancelRunnable(searchRunnable);
                 searchRunnable = null;
             }
-            if (TextUtils.isEmpty(text)) {
+            if (query.isEmpty()) {
                 searchWas = false;
                 searchResults.clear();
                 faqSearchResults.clear();
@@ -18014,13 +18015,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ArrayList<SearchResult> results = new ArrayList<>();
                 ArrayList<MessagesController.FaqSearchResult> faqResults = new ArrayList<>();
                 ArrayList<CharSequence> names = new ArrayList<>();
-                String[] searchArgs = text.toLowerCase(Locale.ROOT).split(" ");
+                String[] searchArgs = query.toLowerCase(Locale.ROOT).split("\\s+");
                 String[] translitArgs = new String[searchArgs.length];
                 for (int a = 0; a < searchArgs.length; a++) {
                     translitArgs[a] = LocaleController.getInstance().getTranslitString(searchArgs[a]);
                     if (TextUtils.isEmpty(translitArgs[a]) || translitArgs[a].equals(searchArgs[a])) {
                         translitArgs[a] = null;
                     }
+                    // Preserve transliteration of the original word (ё → yo) before folding ё for direct matches.
+                    searchArgs[a] = searchArgs[a].replace('ё', 'е');
                 }
 
                 for (int a = 0; a < settingsSnapshot.length; a++) {
@@ -18028,7 +18031,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (result == null) {
                         continue;
                     }
-                    String title = " " + result.searchTitle.toLowerCase(Locale.ROOT);
+                    String title = " " + result.searchTitle.toLowerCase(Locale.ROOT).replace('ё', 'е');
                     SpannableStringBuilder stringBuilder = null;
                     for (int i = 0; i < searchArgs.length; i++) {
                         if (searchArgs[i].length() != 0) {
@@ -18073,7 +18076,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (!faqSnapshot.isEmpty()) {
                     for (int a = 0, N = faqSnapshot.size(); a < N; a++) {
                         MessagesController.FaqSearchResult result = faqSnapshot.get(a);
-                        String title = " " + result.title.toLowerCase(Locale.ROOT);
+                        String title = " " + result.title.toLowerCase(Locale.ROOT).replace('ё', 'е');
                         SpannableStringBuilder stringBuilder = null;
                         for (int i = 0; i < searchArgs.length; i++) {
                             if (searchArgs[i].length() != 0) {
@@ -18105,7 +18108,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (!isCurrentOwner() || generation != searchGeneration || !text.equals(lastSearchString)) {
+                    if (!isCurrentOwner() || generation != searchGeneration || !query.equals(lastSearchString)) {
                         return;
                     }
                     if (!searchWas) {

@@ -5894,9 +5894,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     if (cardCounterPaint == null) {
                         cardCounterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                     }
-                    cardCounterPaint.setColor(app.exteraless.appearance.ChatCardStyle.counterFill(cardMuted, resourcesProvider));
+                    final long colors = ChatCardStyle.counterColors(cardMuted, resourcesProvider);
+                    cardCounterPaint.setColor((int) (colors >>> 32));
                     paint = cardCounterPaint;
-                    Theme.dialogs_countTextPaint2.setColor(app.exteraless.appearance.ChatCardStyle.counterText(cardMuted, resourcesProvider));
+                    Theme.dialogs_countTextPaint2.setColor((int) colors);
                     restoreCountTextPaint = true;
                 }
             }

@@ -209,7 +209,7 @@ class DockWeights {
  static class Slot{int labelFullW=120,labelW;Column col=new Column();TextView tv=new TextView();}
  List<Slot> slots=new ArrayList<>(List.of(new Slot(),new Slot(),new Slot(),new Slot()));
  int rowInsets=12,labelGap=6,iconPx=24,lpWidth=118,searchSize=52,searchGap=10;float searchProgress=1,searchTarget=1;
- float[] selW;
+ float[] selW=new float[0];
  '''+actual+'''
  static void check(boolean r,String m){if(!r)throw new AssertionError(m);}
  public static void main(String[] args){DockWeights p=new DockWeights();
