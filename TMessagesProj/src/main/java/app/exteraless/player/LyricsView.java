@@ -82,6 +82,7 @@ public class LyricsView extends FrameLayout {
     private int colorActive;
     private long positionMs;
     private long positionAt;
+    private boolean positionPlaying;
     private final Runnable resumeFollow = () -> {
         if (userDragging || userScrollAt == 0 || lyrics == null || !lyrics.synced) return;
         userScrollAt = 0;
@@ -274,6 +275,7 @@ public class LyricsView extends FrameLayout {
         active = value != null ? value.indexAt(positionMs) : -1;
         this.positionMs = positionMs;
         positionAt = SystemClock.elapsedRealtime();
+        positionPlaying = isPlaying();
         applyPadding();
         adapter.notifyDataSetChanged();
         if (value != null && !value.isEmpty()) layoutManager.scrollToPositionWithOffset(Math.max(0, active), 0);
@@ -283,10 +285,19 @@ public class LyricsView extends FrameLayout {
         if (lyrics == null || !lyrics.synced) {
             return;
         }
+        boolean playing = isPlaying();
+        boolean refreshActive = playing != positionPlaying || (!playing && ms != positionMs);
+        positionPlaying = playing;
         positionMs = ms;
         positionAt = SystemClock.elapsedRealtime();
         int index = lyrics.indexAt(ms);
         if (index == active) {
+            if (refreshActive && index >= 0 && app.exteraless.appearance.MaterialMotion.enabled()) {
+                View child = layoutManager.findViewByPosition(index);
+                if (child instanceof LineView && list.getChildAdapterPosition(child) == index) {
+                    child.invalidate();
+                }
+            }
             return;
         }
         int old = active;

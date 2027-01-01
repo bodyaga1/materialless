@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.text.Layout;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -62,22 +63,28 @@ public final class SectionAnimationSettingsActivity extends BaseFragment {
         FrameLayout stage = new FrameLayout(context);
         stage.setBackground(ExpressiveStyle.shape(colors.surface, 26, 26));
         stage.setClipToOutline(true);
+        LinearLayout stack = new LinearLayout(context);
+        stack.setOrientation(LinearLayout.VERTICAL);
+        stage.addView(stack, new FrameLayout.LayoutParams(-1, -2));
         TextView background = ExpressiveStyle.label(context, tr("Настройки", "Settings"), 16, colors.secondary, true);
         background.setPaddingRelative(dp(24), dp(14), dp(24), 0);
-        stage.addView(background, new FrameLayout.LayoutParams(-1, dp(36), Gravity.TOP));
+        background.setMinHeight(dp(36));
+        stack.addView(background, new LinearLayout.LayoutParams(-1, -2));
         TextView foreground = ExpressiveStyle.label(context, tr("Выбранный раздел", "Selected section"), 19, colors.text, true);
         foreground.setGravity(Gravity.CENTER);
         foreground.setBackground(ExpressiveStyle.shape(colors.hero, 20, 20));
-        FrameLayout.LayoutParams panel = new FrameLayout.LayoutParams(-1, -1);
-        panel.setMargins(dp(14), dp(46), dp(14), dp(14));
-        stage.addView(foreground, panel);
+        foreground.setMinHeight(dp(144) - dp(46) - dp(14));
+        LinearLayout.LayoutParams panel = new LinearLayout.LayoutParams(-1, -2);
+        panel.setMargins(dp(14), dp(46) - dp(36), dp(14), dp(14));
+        stack.addView(foreground, panel);
         previewPage = foreground;
-        content.addView(stage, new LinearLayout.LayoutParams(-1, dp(144)));
+        content.addView(stage, new LinearLayout.LayoutParams(-1, -2));
 
         TextView replay = button(context, tr("Повторить переход", "Replay transition"));
+        replay.setMinHeight(dp(50));
         replay.setBackground(ExpressiveStyle.ripple(ExpressiveStyle.shape(colors.hero, 20, 20), colors.text));
         replay.setOnClickListener(v -> play());
-        content.addView(replay, ExpressiveStyle.row(-1, dp(50), 0, 8));
+        content.addView(replay, ExpressiveStyle.row(-1, -2, 0, 8));
 
         TextView heading = ExpressiveStyle.label(context, tr("Пресеты", "Presets"), 14, colors.primary, true);
         heading.setPaddingRelative(dp(8), dp(16), dp(8), dp(8));
@@ -85,13 +92,12 @@ public final class SectionAnimationSettingsActivity extends BaseFragment {
         String[] names = {tr("Мягкий подъём", "Soft rise"), tr("Сдвиг", "Slide"),
                 tr("Проявление", "Fade"), tr("Без перехода", "Instant")};
         for (int i = 0; i < names.length; i += 2) {
-            LinearLayout row = new LinearLayout(context);
+            PresetRow row = new PresetRow(context);
             for (int j = i; j < i + 2; j++) {
                 int style = j;
                 TextView preset = presets[j] = button(context, names[j]);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(54), 1f);
-                if (j != i) lp.setMarginStart(dp(8));
-                row.addView(preset, lp);
+                preset.setMinHeight(dp(54));
+                row.addView(preset, new FrameLayout.LayoutParams(-1, -2));
                 preset.setOnClickListener(v -> {
                     BuiltInFeatures.setBool(BuiltInFeatures.SPRING_NAVIGATION, true);
                     SectionMotion.save(SectionMotion.preset(style));
@@ -116,6 +122,67 @@ public final class SectionAnimationSettingsActivity extends BaseFragment {
         content.addView(distance, ExpressiveStyle.row(-1, -2, 0, 8));
         refresh();
         return fragmentView = root;
+    }
+
+    private static final class PresetRow extends FrameLayout {
+        private boolean stacked;
+
+        PresetRow(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int count = getChildCount(), gap = dp(8);
+            int padding = getPaddingLeft() + getPaddingRight();
+            int required = dp(48);
+            for (int i = 0; i < count; i++) {
+                TextView button = (TextView) getChildAt(i);
+                required = Math.max(required, (int) Math.ceil(Layout.getDesiredWidth(button.getText(), button.getPaint()))
+                        + button.getCompoundPaddingLeft() + button.getCompoundPaddingRight());
+            }
+            int gaps = Math.max(0, count - 1) * gap;
+            int width = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
+                    ? padding + count * required + gaps : MeasureSpec.getSize(widthSpec);
+            int available = Math.max(0, width - padding);
+            stacked = count > 1 && available < count * required + gaps;
+            int space = stacked ? available : Math.max(0, available - gaps);
+            int rowHeight = 0, height = 0;
+            for (int i = 0; i < count; i++) {
+                View child = getChildAt(i);
+                int cell = stacked ? space : space / count + (i < space % count ? 1 : 0);
+                child.measure(MeasureSpec.makeMeasureSpec(cell, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
+                height += child.getMeasuredHeight();
+            }
+            if (!stacked) {
+                for (int i = 0; i < count; i++) {
+                    View child = getChildAt(i);
+                    if (child.getMeasuredHeight() != rowHeight) {
+                        child.measure(MeasureSpec.makeMeasureSpec(child.getMeasuredWidth(), MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(rowHeight, MeasureSpec.EXACTLY));
+                    }
+                }
+            }
+            setMeasuredDimension(resolveSize(width, widthSpec), resolveSize(getPaddingTop() + getPaddingBottom()
+                    + (stacked ? height + gaps : rowHeight), heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            int x = rtl ? getWidth() - getPaddingRight() : getPaddingLeft(), y = getPaddingTop();
+            int gap = dp(8);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                int width = child.getMeasuredWidth(), height = child.getMeasuredHeight();
+                int childLeft = rtl ? x - width : x;
+                child.layout(childLeft, y, childLeft + width, y + height);
+                if (stacked) y += height + gap;
+                else x += rtl ? -width - gap : width + gap;
+            }
+        }
     }
 
     private TextView button(Context context, String label) {

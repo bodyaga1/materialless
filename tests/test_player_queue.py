@@ -43,7 +43,7 @@ def test_player_lyrics_follow(tmp_path):
     fields = source[source.index('    private Lyrics lyrics;'):source.index('    public LyricsView(Context')]
     methods = '\n'.join(java_block(source, signature) for signature in (
         'void stopFollowing(', 'protected void onDetachedFromWindow(', 'public void setLyrics(',
-        'public void setPosition(', 'private void scrollToActive(', 'public void onScrollStateChanged('))
+        'public void setPosition(', 'private boolean isPlaying(', 'private void scrollToActive(', 'public void onScrollStateChanged('))
     methods = methods.replace('@NonNull ', '').replace('app.exteraless.appearance.MaterialMotion.', 'MaterialMotion.')
     production = harness.replace('// METHODS', fields + methods).replace('// LYRICS',
         java_block(lyrics, 'public final class Lyrics').replace('public final class Lyrics', 'static final class Lyrics'))

@@ -16,7 +16,12 @@ public class LyricsFollowTest extends LyricsHost {
         protected float calculateSpeedPerPixel(DisplayMetrics metrics){return 0;}
         protected int calculateTimeForDeceleration(int dx){return dx;}
     }
-    static class View { void setVisibility(int v){} }
+    static class MediaController {
+        static final MediaController controller = new MediaController();
+        static MediaController getInstance(){return controller;}
+        boolean isMessagePaused(){return false;}
+    }
+    static class View { void setVisibility(int v){} void invalidate(){} }
     static class LineView extends View { void setRole(int n,boolean animate){} }
     static class RecyclerView extends View {
         static final int SCROLL_STATE_IDLE=0, SCROLL_STATE_DRAGGING=1, SCROLL_STATE_SETTLING=2;
@@ -39,7 +44,7 @@ public class LyricsFollowTest extends LyricsHost {
     void updateBlur(){}
     void applyPadding(){}
     int roleFor(int position){return 0;}
-    Object findViewByPosition(int i){return list;}
+    View findViewByPosition(int i){return list;}
     int getItemCount(){return lyrics.lines.size();}
     void scrollToPositionWithOffset(int index,int offset){top=index;seeks++;}
     void startSmoothScroll(LinearSmoothScroller scroller){smooth++;top=scroller.target;seeks++;}
