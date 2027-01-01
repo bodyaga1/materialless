@@ -49,7 +49,8 @@ public final class FloatingDockEditor {
     private ArrayList<String> sel = new ArrayList<>();
     private int rowH;
     private int dragIndex = -1, dragTarget;
-    private float dragY0;
+    private float dragX0, dragY0;
+    private boolean dragTapEligible;
 
     // палитра
     private int cPage, cCard, cText, cSub, cChip, cInd, cOnInd, cBar, cUnsel;
@@ -180,6 +181,7 @@ public final class FloatingDockEditor {
             if (editor == null) return;
             editor.scroll.removeCallbacks(editor.refresh);
             editor.dragIndex = -1;
+            editor.dragTapEligible = false;
             editor.rows.clear();
             editor.scroll = null;
             editor.owner = null;
@@ -358,6 +360,7 @@ public final class FloatingDockEditor {
         head(card, tr("Порядок вкладок", "Tab order"),
                 tr("Перетащите вкладку за ручку или нажмите на неё, чтобы выбрать место.", "Drag a handle or tap it to choose a position."));
         dragIndex = -1;
+        dragTapEligible = false;
         rowH = dp(52 + 26 * Math.max(0f, ctx.getResources().getConfiguration().fontScale - 1f));
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -415,7 +418,9 @@ public final class FloatingDockEditor {
         if (act == MotionEvent.ACTION_DOWN) {
             dragIndex = i;
             dragTarget = i;
+            dragX0 = ev.getRawX();
             dragY0 = ev.getRawY();
+            dragTapEligible = ev.getPointerCount() == 1;
             LinearLayout row = rows.get(i);
             row.setBackground(rr(cChip, 14));
             row.setTranslationZ(dp(6));
@@ -427,6 +432,31 @@ public final class FloatingDockEditor {
                 scroll.requestDisallowInterceptTouchEvent(false);
             }
             return false;
+        }
+        // The handle owns the stream even outside its bounds. Once a finger
+        // exceeds click slop or another pointer enters, returning to the start
+        // must not open the position picker. The vertical reorder path is unchanged.
+        if (dragTapEligible) {
+            if (act == MotionEvent.ACTION_POINTER_DOWN || act == MotionEvent.ACTION_POINTER_UP
+                    || ev.getPointerCount() != 1) {
+                dragTapEligible = false;
+            } else if (act == MotionEvent.ACTION_MOVE || act == MotionEvent.ACTION_UP) {
+                float slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
+                float slopSquared = slop * slop;
+                // Batched samples are in the handle's local coordinates. Its
+                // touch transform is translation only, so restore screen space
+                // with the current event's raw/local offset before comparing.
+                float offsetX = ev.getRawX() - ev.getX();
+                float offsetY = ev.getRawY() - ev.getY();
+                for (int sample = 0; dragTapEligible && sample < ev.getHistorySize(); sample++) {
+                    float dx = ev.getHistoricalX(sample) + offsetX - dragX0;
+                    float dy = ev.getHistoricalY(sample) + offsetY - dragY0;
+                    dragTapEligible = dx * dx + dy * dy < slopSquared;
+                }
+                float dx = ev.getRawX() - dragX0;
+                float dy = ev.getRawY() - dragY0;
+                dragTapEligible = dragTapEligible && dx * dx + dy * dy < slopSquared;
+            }
         }
         int from = dragIndex;
         if (act == MotionEvent.ACTION_MOVE) {
@@ -459,12 +489,14 @@ public final class FloatingDockEditor {
         }
         if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
             dragIndex = -1;
+            boolean tap = act == MotionEvent.ACTION_UP && dragTapEligible;
+            dragTapEligible = false;
             scroll.requestDisallowInterceptTouchEvent(false);
             int t = act == MotionEvent.ACTION_UP ? dragTarget : from;
             if (t != from) {
                 move(from, t);
             } else {
-                if (act == MotionEvent.ACTION_UP && Math.abs(ev.getRawY() - dragY0) < android.view.ViewConfiguration.get(ctx).getScaledTouchSlop()) {
+                if (tap) {
                     handle.performClick();
                 }
                 renderLater();

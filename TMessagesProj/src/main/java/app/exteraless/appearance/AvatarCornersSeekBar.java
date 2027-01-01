@@ -59,6 +59,7 @@ public class AvatarCornersSeekBar extends FrameLayout {
         headerTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
         headerTextView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
         headerTextView.setText(title);
+        headerTextView.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         headerLayout.addView(headerTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
 
         headerValue = new AnimatedTextView(context, false, true, true) {
@@ -79,6 +80,7 @@ public class AvatarCornersSeekBar extends FrameLayout {
         headerValue.setPadding(dp(5.33f), dp(2), dp(5.33f), dp(2));
         headerValue.setTextSize(dp(12));
         headerValue.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueHeader));
+        headerValue.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         headerLayout.addView(headerValue, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 17, Gravity.CENTER_VERTICAL, 6, 1, 0, 0));
 
         addView(headerLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 21, 17, 21, 0));
@@ -98,6 +100,14 @@ public class AvatarCornersSeekBar extends FrameLayout {
 
             @Override
             public void onSeekBarPressed(boolean pressed) {
+            }
+
+            @Override
+            public CharSequence getContentDescription() {
+                CharSequence value = getTextForHeader();
+                if (title == null || title.isEmpty()) return value;
+                if (value == null || value.length() == 0) return title;
+                return title + ", " + value;
             }
         });
         addView(seekBarView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 38 + 6, Gravity.TOP, 6, 68, 6, 0));

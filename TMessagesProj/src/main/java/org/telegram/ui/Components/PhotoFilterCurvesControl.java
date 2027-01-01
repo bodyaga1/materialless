@@ -155,7 +155,7 @@ public class PhotoFilterCurvesControl extends View {
             }
 
             case GestureStateChanged: {
-                float delta = Math.min(2, (lastY - locationY) / 8.0f);
+                float delta = (lastY - locationY) / 8.0f;
 
                 PhotoFilterView.CurvesValue curveValue = null;
                 switch (this.curveValue.activeType) {
