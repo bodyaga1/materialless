@@ -202,10 +202,15 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             if (view instanceof Page) {
                 final Page page = (Page) view;
                 final int paddingTopOld = page.listView.getPaddingTop();
+                final boolean atTop = !page.listView.canScrollVertically(-1);
                 page.updatePadding();
                 final int scroll = paddingTopOld - page.listView.getPaddingTop();
                 if (scroll != 0) {
-                    AndroidUtilities.doOnLayout(page.listView, () -> page.listView.scrollBy(0, scroll));
+                    if (atTop) {
+                        page.listView.layoutManager.scrollToPositionWithOffset(0, 0);
+                    } else {
+                        AndroidUtilities.doOnLayout(page.listView, () -> page.listView.scrollBy(0, scroll));
+                    }
                 }
             }
         }
@@ -247,6 +252,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         private final UniversalRecyclerView listView;
         private final ItemTouchHelper reorder;
 
+        private static final int RETRY_PAGE = -104;
         private boolean reordering;
         private final Runnable deferredUpdate = () -> update(false);
 
@@ -688,11 +694,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         public void setHasTabs(boolean hasTabs) {
             if (this.hasTabs == hasTabs) return;
             this.hasTabs = hasTabs;
-            final boolean atTop = !listView.canScrollVertically(-1);
-            listView.adapter.update(true);
-            if (atTop) {
-                listView.scrollToPosition(0);
-            }
+            update(true);
             parent.updateTabsY();
         }
 
@@ -754,6 +756,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     }
                 }
             }
+            if (list.loadFailed && !list.gifts.isEmpty()) {
+                items.add(UItem.asButton(RETRY_PAGE, getString(R.string.Retry)).accent());
+            }
             if (parent.list == list) {
                 items.add(UItem.asSpace(dp(20)));
                 if (parent.dialogId == UserConfig.getInstance(currentAccount).getClientUserId()) {
@@ -787,6 +792,10 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
 
         public void onItemClick(UItem item, View view, int position, float x, float y) {
             if (list == null) return;
+            if (item.id == RETRY_PAGE) {
+                list.retryLoad();
+                return;
+            }
             if (item.object instanceof TL_stars.SavedStarGift) {
                 final TL_stars.SavedStarGift userGift = (TL_stars.SavedStarGift) item.object;
                 if (reordering) {
@@ -1147,8 +1156,12 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         } else {
             this.dialogId = did;
         }
-        StarsController.getInstance(currentAccount).invalidateProfileGifts(dialogId);
-        this.list = StarsController.getInstance(currentAccount).getProfileGiftsList(dialogId);
+        final StarsController controller = StarsController.getInstance(currentAccount);
+        final StarsController.GiftsList cached = controller.getProfileGiftsList(dialogId, false);
+        if (cached == null || !cached.loading) {
+            controller.invalidateProfileGifts(dialogId);
+        }
+        this.list = controller.getProfileGiftsList(dialogId);
         this.collections = StarsController.getInstance(currentAccount).getProfileGiftCollectionsList(dialogId, true);
         this.collections.all = list;
         this.list.shown = true;
@@ -1547,7 +1560,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             final View[] views = viewPager.getViewPages();
             for (View view : views) {
                 if (view instanceof Page) {
-                    h += (1.0f - (float) view.getTranslationX() / view.getWidth()) * ((Page) view).getTabsHeight();
+                    if (view.getWidth() > 0) {
+                        h += clamp01(1.0f - Math.abs(view.getTranslationX()) / view.getWidth()) * ((Page) view).getTabsHeight();
+                    }
                 }
             }
         }
@@ -1815,6 +1830,34 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
         }
     }
 
+    /** The outer media pager reuses its two hosts; synchronize the actual gift grid
+     * when it becomes the selected page, including a result received while detached. */
+    public void refreshViewport() {
+        final Page page = getCurrentPage();
+        if (page != null) {
+            page.update(false);
+            page.listView.checkIfEmpty();
+            page.listView.requestLayout();
+        }
+        updateTabsY();
+        updateButton();
+    }
+
+    public void recoverMissingGrid() {
+        final Page page = getCurrentPage();
+        if (page != null && page.list != null && !page.list.gifts.isEmpty() && page.listView.getChildCount() == 0) {
+            refreshViewport();
+        }
+    }
+
+    public boolean hasLoadedGifts() {
+        return list != null && list.hasProfileGifts();
+    }
+
+    public boolean isAllGiftsList(Object source) {
+        return source == list;
+    }
+
     public Page getCurrentPage() {
         final View view = viewPager.getCurrentView();
         if (view == null) {
@@ -1843,6 +1886,9 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
             collections.shown = true;
             collections.load();
         }
+        // The child's first measure follows attachment (and may still use the
+        // previous host's dimensions). Give the current page its real viewport.
+        post(() -> { if (isAttachedToWindow()) refreshViewport(); });
     }
 
     @Override
@@ -1875,9 +1921,11 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     public int getGiftsCount() {
         final Page page = getCurrentPage();
         if (page == null || page.list == list) {
-            if (list != null && list.totalCount > 0) return list.totalCount;
+            if (list != null && list.hasLoadedPage) return list.totalCount;
         } else {
-            if (page.list != null && page.list.totalCount > 0) return page.list.totalCount;
+            if (page.list != null && page.list.hasLoadedPage) return page.list.totalCount;
+            final TL_stars.TL_starGiftCollection collection = page.list == null ? null : collections.findById(page.list.collectionId);
+            return collection == null ? 0 : collection.gifts_count;
         }
         if (dialogId >= 0) {
             final TLRPC.UserFull userFull = MessagesController.getInstance(currentAccount).getUserFull(dialogId);
@@ -1891,7 +1939,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
     private final static HashMap<Pair<Integer, Long>, CharSequence> cachedLastEmojis = new HashMap<>();
     public CharSequence getLastEmojis(Paint.FontMetricsInt fontMetricsInt) {
         if (list == null) return "";
-        final Pair<Integer, Long> key = new Pair<>(UserConfig.selectedAccount, dialogId);
+        final Pair<Integer, Long> key = new Pair<>(currentAccount, dialogId);
         if (list.gifts.isEmpty()) {
             if (list.loading) {
                 final CharSequence cached = cachedLastEmojis.get(key);
@@ -1899,6 +1947,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                     return cached;
                 }
             }
+            if (!list.loading) cachedLastEmojis.remove(key);
             return "";
         }
 

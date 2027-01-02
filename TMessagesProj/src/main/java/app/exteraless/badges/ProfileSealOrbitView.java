@@ -3,6 +3,8 @@ package app.exteraless.badges;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Region;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -49,6 +51,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
     private long frame;
     private double seconds;
     private float entryElapsed;
+    // The pinned NFT entry retains its original clock; only verified seals fan out.
+    private final float[] sealEntryTimes = new float[SealOrbitGeometry.MAX_SEALS];
+    private final float[] sealProgress = new float[SealOrbitGeometry.MAX_SEALS];
+    private final Path hiddenAvatarPath = new Path();
+    private ProfileAvatarShape.Morph avatarShape;
     private int pointer = -1, held = -1;
     private float downX, downY, offsetX, offsetY;
     private boolean dragging;
@@ -63,6 +70,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
         this.open = open;
         resourcesProvider = provider;
         extera = new ExteraSealOrbitRenderer(this, avatar);
+        resetSealEntry();
         setClipChildren(false);
         setClipToPadding(false);
         setClickable(false);
@@ -84,6 +92,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
     }
 
     public void setExteraBackdrop(View background, ProfileAvatarShape.Morph shape) {
+        avatarShape = shape;
         extera.setBackdrop(background, shape);
     }
 
@@ -101,6 +110,7 @@ public final class ProfileSealOrbitView extends ViewGroup {
             }
             exteraMode = next;
             entryElapsed = 0;
+            resetSealEntry();
             frame = 0;
             ready = false;
         }
@@ -233,6 +243,8 @@ public final class ProfileSealOrbitView extends ViewGroup {
             // proof or an unpinned NFT is dropped before the next draw or hit test.
             ProfileGiftOrbit.Body[] oldBodies = bodies.clone();
             AnimatedFloat[] oldPress = press.clone();
+            float[] oldEntryTimes = sealEntryTimes.clone();
+            int newSealIndex = 0;
             SealOrbitGeometry.Bubble[] oldBubbles = geometry.bubbles.clone();
             for (int i = getChildCount() - 1; i >= 0; i--) {
                 if (!keys.contains(items.get(i).id())) removeViewAt(i);
@@ -252,6 +264,11 @@ public final class ProfileSealOrbitView extends ViewGroup {
                     bodies[i] = index != null && index < oldBodies.length ? oldBodies[index] : new ProfileGiftOrbit.Body();
                     press[i] = index != null && index < oldPress.length ? oldPress[index] : new AnimatedFloat(0f, this);
                     geometry.bubbles[i] = index != null && index < oldBubbles.length ? oldBubbles[index] : new SealOrbitGeometry.Bubble();
+                    if (item.kind() != null) {
+                        // A late proof slides out by itself; never replay surviving seals.
+                        sealEntryTimes[i] = index != null && index < oldEntryTimes.length
+                                ? oldEntryTimes[index] : SealOrbitGeometry.sealEntryStart(newSealIndex++);
+                    }
                 }
             }
             requestLayout();
@@ -299,8 +316,14 @@ public final class ProfileSealOrbitView extends ViewGroup {
         else invalidate();
     }
 
+    private void resetSealEntry() {
+        for (int i = 0; i < sealEntryTimes.length; i++) sealEntryTimes[i] = SealOrbitGeometry.sealEntryStart(i);
+        java.util.Arrays.fill(sealProgress, 0f);
+    }
+
     private void hideBodies() {
         entryElapsed = 0;
+        resetSealEntry();
         hideBodiesForCollapse();
     }
 
@@ -398,14 +421,21 @@ public final class ProfileSealOrbitView extends ViewGroup {
         if (motion) seconds = (seconds + elapsed) % SealOrbitGeometry.PERIOD_SECONDS;
         entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f;
         float entry = SealOrbitGeometry.entryProgress(entryElapsed);
-        float collapse = SealOrbitGeometry.collapseProgress(reveal) * entry;
-        ready = reveal >= 1f && entry >= 1f && !photoTransition;
-        float radiusScale = collapse;
-        float alpha = SealOrbitGeometry.collapseOpacity(collapse) * avatar.getAlpha() * photoAlpha;
+        float scrollProgress = SealOrbitGeometry.collapseProgress(reveal);
+        float collapse = scrollProgress * entry; // original pinned NFT geometry
+        boolean sealsReady = true;
+        for (int i = 0; i < Math.min(items.size(), sealEntryTimes.length); i++) {
+            if (items.get(i).kind() == null) continue;
+            sealEntryTimes[i] = SealOrbitGeometry.advanceSealEntry(sealEntryTimes[i], elapsed, motion);
+            float progress = SealOrbitGeometry.sealEntryProgress(sealEntryTimes[i]);
+            sealProgress[i] = scrollProgress * progress;
+            sealsReady &= progress >= 1f;
+        }
+        ready = reveal >= 1f && (!hasNft || entry >= 1f) && sealsReady && !photoTransition;
         if (useExtera) {
             extera.draw(canvas, geometry, items, avatar.getX(), avatar.getY(), width, height,
-                    bottom, collapse, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
-                    motion, BuiltInFeatures.exteraSealOrbit(), (c, model) -> drawChild(c, model, getDrawingTime()));
+                    bottom, collapse, sealProgress, avatar.getAlpha() * photoAlpha, ready, sideAvatar,
+                    motion, BuiltInFeatures.exteraSealOrbit(), photoTransition, (c, model) -> super.drawChild(c, model, getDrawingTime()));
             return;
         }
         float musicPulse = extera.updateClassicRhythm(motion && collapse > 0f, now, elapsed);
@@ -413,32 +443,65 @@ public final class ProfileSealOrbitView extends ViewGroup {
         for (int i = 0; i < count; i++) {
             View model = getChildAt(i);
             ProfileGiftOrbit.Body body = bodies[i];
+            float progress = sealProgress[i];
             // Clamp the whole renderer, including particles, not just its emblem.
             // The native NFT gifts grow by 30% on a finger-down. Keep that
             // visual response independent of the shared collision solver.
-            float scale = 2 * body.radius * radiusScale * (1f + .30f * press[i].set(i == held, !motion || !ready))
+            float scale = 2 * body.radius * progress * (1f + .30f * press[i].set(i == held, !motion || !ready))
                     / Math.max(1, model.getWidth());
-            model.setTranslationX(SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, collapse) - model.getWidth() / 2f);
-            model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse) - model.getHeight() / 2f);
+            model.setTranslationX(SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, progress) - model.getWidth() / 2f);
+            model.setTranslationY(SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, progress) - model.getHeight() / 2f);
             model.setScaleX(scale);
             model.setScaleY(scale);
-            model.setAlpha(alpha);
-            model.setVisibility(VISIBLE);
+            model.setAlpha(SealOrbitGeometry.collapseOpacity(progress) * avatar.getAlpha() * photoAlpha);
+            model.setVisibility(progress > 0f ? VISIBLE : INVISIBLE);
         }
         canvas.save();
         canvas.clipRect(left, SealOrbitGeometry.collapseClipTop(top, collapse), right, bottom);
+        if (avatarShape != null) avatarShape.update();
         // All tinted shells are below the real 3D models and their particles.
         // Both shell and renderer follow the same collision radius and collapse scale.
         for (int i = 0; i < count; i++) {
+            float progress = sealProgress[i];
+            if (progress <= 0f) continue;
             ProfileGiftOrbit.Body body = bodies[i];
-            drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, alpha,
-                    SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, collapse),
-                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, collapse),
+            int save = canvas.save();
+            if (!photoTransition) clipBehindAvatar(canvas, hiddenAvatarPath, avatarShape, avatar.getX(), avatar.getY(), width, height, progress);
+            drawBubble(canvas, body, geometry.bubbles[i], seals.get(i).kind, getChildAt(i).getAlpha(),
+                    SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, body.x, progress),
+                    SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, body.y, progress),
                     getChildAt(i).getScaleX() * getChildAt(i).getWidth() / (2 * body.radius));
+            canvas.restoreToCount(save);
         }
         super.dispatchDraw(canvas);
         canvas.restore();
         if (motion) postInvalidateOnAnimation();
+    }
+
+    @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        // Both the classic shell and its 3D artwork pass behind the avatar.
+        if (exteraMode || photoTransition || ready) return super.drawChild(canvas, child, drawingTime);
+        int index = indexOfChild(child);
+        if (index < 0 || index >= sealProgress.length) return super.drawChild(canvas, child, drawingTime);
+        int save = canvas.save();
+        clipBehindAvatar(canvas, hiddenAvatarPath, avatarShape, avatar.getX(), avatar.getY(),
+                avatar.getWidth() * avatar.getScaleX(), avatar.getHeight() * avatar.getScaleY(), sealProgress[index]);
+        boolean drawn = super.drawChild(canvas, child, drawingTime);
+        canvas.restoreToCount(save);
+        return drawn;
+    }
+
+    /** Keep the normal foreground layering at rest; conceal the moving seal
+     * with the same portrait contour until it has emerged. */
+    static void clipBehindAvatar(Canvas canvas, Path path, ProfileAvatarShape.Morph shape, float x, float y,
+                                 float width, float height, float progress) {
+        float mask = SealOrbitGeometry.avatarOcclusion(progress);
+        if (mask <= 0f || width <= 0f || height <= 0f) return;
+        float insetX = width * (1f - mask) * .5f, insetY = height * (1f - mask) * .5f;
+        path.rewind();
+        if (shape != null) shape.write(path, x + insetX, y + insetY, width * mask, height * mask, 0f, 0f);
+        else path.addOval(x + insetX, y + insetY, x + width - insetX, y + height - insetY, Path.Direction.CW);
+        canvas.clipPath(path, Region.Op.DIFFERENCE);
     }
 
     private static int bubbleColor(SupporterBadge.Kind kind) {

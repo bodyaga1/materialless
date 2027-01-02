@@ -255,3 +255,83 @@ class ForwardPreviewMeasureTest {
     path.write_text(shell)
     subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(tmp_path), str(path)], check=True)
     subprocess.run(['java', '-cp', str(tmp_path), 'ForwardPreviewMeasureTest'], check=True)
+
+
+def test_forward_switch_tracks_fit_the_padded_row_in_ltr_and_rtl(tmp_path):
+    """Both the sender and caption controls share a reserved, centered native switch slot."""
+    import re
+    source = VIEW.read_text()
+    row = java_block(source, 'private final class ForwardOptionRow')
+    sheet = java_block(source, 'private void buildForwardSheet(')
+    assert 'R.drawable.msg_user_remove, true)' in sheet
+    assert 'R.drawable.msg_photo_text2, true)' in sheet
+    assert 'toggleSlot.setClipChildren(false)' in row
+    assert 'toggleSlot.setClipToPadding(false)' in row
+    assert 'toggleSlot.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)' in row
+    assert 'toggle.setClickable(false)' in row and 'toggle.setFocusable(false)' in row
+    assert 'info.setChecked(toggle.isChecked())' in row
+    assert 'addView(label, new LinearLayout.LayoutParams(0, LayoutHelper.WRAP_CONTENT, 1f))' in row
+    assert 'setMinimumHeight(dp(54))' in row  # row may grow when the label wraps
+    size = re.search(r'toggleSlot.addView\(toggle, LayoutHelper.createFrame\((\d+), (\d+), Gravity.CENTER\)\)', row)
+    slot = re.search(r'addView\(toggleSlot, dp\((\d+)\), dp\((\d+)\)\)', row)
+    scale = re.search(r'toggle.setScaleX\(([^;]+)\);', row)
+    assert size and slot and scale
+    if not shutil.which('javac') or not shutil.which('java'):
+        pytest.skip('JDK required')
+    helper_source = (VIEW.parents[4] / 'app/exteraless/appearance/Material3SwitchHelper.java').resolve().read_text()
+    helper = ''.join(java_block(helper_source, pattern) for pattern in (
+        'private static float scaled(', 'public static void setTrackBounds(', 'public static float thumbCenterX('))
+    helper = helper.replace('org.telegram.messenger.LocaleController', 'LocaleController')
+    extera = java_block(VIEW.with_name('Switch.java').read_text(), 'private void drawExteraSwitch(')
+    track = '\n'.join(line.strip() for line in extera.splitlines() if 'final float trackLeft =' in line or 'final float trackRight =' in line)
+    probe = tmp_path / 'ForwardSwitchSlotProbe.java'
+    probe.write_text(('''
+class ForwardSwitchSlotProbe {
+    static float density=1;
+    static int dp(float d){return (int)Math.ceil(d*density);}
+    static class AndroidUtilities {static float dpf2(float d){return d*density;}}
+    static class Utilities {static float clamp01(float f){return Math.min(1,Math.max(0,f));}}
+    static class LocaleController {static boolean isRTL;}
+    static class Switch {static final int SWITCH_STYLE_M3=3;}
+    static class NaConfig {
+        static NaConfig INSTANCE = new NaConfig();
+        int style;
+        NaConfig getSwitchStyle(){return this;}
+        int Int(){return style;}
+    }
+    static class RectF {
+        float left,right,top,bottom;
+        void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}
+    }
+    ''' + helper + '''
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args) {
+        for(float d:new float[]{.75f,1,1.25f,1.5f,2,2.625f,3,3.5f,4}) {
+            density=d;
+            int measuredWidth=dp(CHILD_W),height=dp(CHILD_H);
+            int slotWidth=dp(SLOT_W),slotHeight=dp(SLOT_H);
+            int offset=(slotWidth-measuredWidth)/2;
+            RectF rect = new RectF(); setTrackBounds(rect,measuredWidth,height);
+            check(rect.left+offset>=0&&rect.right+offset<=slotWidth);
+            check(rect.top+(slotHeight-height)/2>=0&&rect.bottom+(slotHeight-height)/2<=slotHeight);
+            ''' + track + '''
+            for(boolean rtl:new boolean[]{false,true}) {
+                LocaleController.isRTL=rtl;
+                for(int style=0;style<4;style++){
+                    NaConfig.INSTANCE.style=style;
+                    float flip=SCALE;
+                    float left=flip<0?measuredWidth-trackRight:trackLeft;
+                    float right=flip<0?measuredWidth-trackLeft:trackRight;
+                    check(left+offset>=0&&right+offset<=slotWidth);
+                    if(style==Switch.SWITCH_STYLE_M3) {
+                        check(flip==1);
+                        check((thumbCenterX(measuredWidth,1)>thumbCenterX(measuredWidth,0))!=rtl);
+                    } else check((flip<0)==rtl);
+                }
+            }
+        }
+    }
+}
+''').replace('CHILD_W', size[1]).replace('CHILD_H', size[2]).replace('SLOT_W', slot[1]).replace('SLOT_H', slot[2]).replace('SCALE', scale[1]), encoding='utf-8')
+    subprocess.run(['javac', str(probe)], check=True)
+    subprocess.run(['java', '-cp', str(tmp_path), 'ForwardSwitchSlotProbe'], check=True)

@@ -3098,11 +3098,17 @@ public class StarsController {
         if (userFull == null) return;
         long dialogId = userFull.id;
         GiftsList list = getProfileGiftsList(dialogId, false);
-        if (list != null && list.totalCount != userFull.stargifts_count) {
-            list.invalidate(false);
+        if (list != null && !list.loading && !list.hasFilters()) {
+            if (list.hasLoadedPage && list.totalCount != userFull.stargifts_count) {
+                list.invalidate(false);
+            } else if (list.loadFailed && list.shown && userFull.stargifts_count > 0) {
+                // A fresh user object may supply the input peer/access hash
+                // which was unavailable when the first profile request started.
+                list.retryLoad();
+            }
         }
         GiftsCollections collections = giftCollections.get(dialogId);
-        if (collections != null) {
+        if (collections != null && !collections.loading) {
             collections.invalidate(false);
         }
     }
@@ -3216,7 +3222,11 @@ public class StarsController {
             final TL_stars.getStarGiftCollections req = new TL_stars.getStarGiftCollections();
             req.peer = MessagesController.getInstance(currentAccount).getInputPeer(dialogId);
             req.hash = getHash(collections);
-            currentRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+            final int[] reqId = new int[1];
+            reqId[0] = currentRequestId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
+                if (reqId[0] != currentRequestId) return;
+                currentRequestId = -1;
+                loading = false;
                 if (res instanceof TL_stars.TL_starGiftCollections) {
                     final TL_stars.TL_starGiftCollections r = (TL_stars.TL_starGiftCollections) res;
 
@@ -3583,6 +3593,7 @@ public class StarsController {
                 if (StarsController.eq(gifts.get(i), gift)) {
                     gifts.remove(i);
                     totalCount = Math.max(0, totalCount - 1);
+                    if (unfilteredCount > 0) unfilteredCount--;
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
                     return true;
                 }
@@ -3730,6 +3741,11 @@ public class StarsController {
         public boolean loading;
         public boolean endReached;
         public boolean loadFailed;
+        public boolean hasLoadedPage;
+        private int unfilteredCount = -1;
+        public boolean hasProfileGifts() {
+            return unfilteredCount > 0 || !gifts.isEmpty();
+        }
         public String lastOffset;
         public ArrayList<TL_stars.SavedStarGift> gifts = new ArrayList<>();
         public int currentRequestId = -1;
@@ -3765,7 +3781,11 @@ public class StarsController {
             lastOffset = null;
             endReached = false;
             loadFailed = false;
-            if (load || shown) load();
+            hasLoadedPage = false;
+            if (load || shown) {
+                load();
+                AndroidUtilities.runOnUIThread(this::notifyUpdate);
+            }
         }
 
         private long craftingGiftId = 0;
@@ -3832,10 +3852,14 @@ public class StarsController {
                         gifts.clear();
                     }
                     gifts.addAll(rez.gifts);
+                    final String requestedOffset = lastOffset;
                     lastOffset = rez.next_offset;
                     totalCount = rez.count;
+                    if (!hasFilters()) unfilteredCount = totalCount;
+                    hasLoadedPage = true;
                     chat_notifications_enabled = (rez.flags & 2) != 0 ? rez.chat_notifications_enabled : null;
-                    endReached = gifts.size() > totalCount || lastOffset == null;
+                    endReached = gifts.size() >= totalCount || TextUtils.isEmpty(lastOffset)
+                            || TextUtils.equals(requestedOffset, lastOffset);
                 } else {
                     loadFailed = true;
                     endReached = true;
@@ -3885,7 +3909,9 @@ public class StarsController {
                             int index = 0;
                             while (index < gifts.size() && gifts.get(index).pinned_to_top) index++;
                             gifts.add(index, savedGift);
-                            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.starUserGiftsLoaded, dialogId, GiftsList.this);
+                            totalCount++;
+                            if (unfilteredCount >= 0) unfilteredCount++;
+                            notifyUpdate();
                         }
                     }
                 }));

@@ -147,6 +147,35 @@ public class OrbitProbe {
             check(next>=prev && next-prev<.005f);
         }
         check(SealOrbitGeometry.entryProgress(.09f)<.2f && SealOrbitGeometry.entryProgress(.27f)>.8f);
+        // Each seal starts its visual flight 55ms after the previous one.
+        // Clocks use frame deltas, stop at one, and motion-off skips the effect.
+        float[] clocks=new float[8];
+        for (int i=0;i<8;i++) clocks[i]=SealOrbitGeometry.sealEntryStart(i);
+        boolean oneAtATime=false;
+        for (int f=0;f<=120;f++) {
+            float last=1;
+            for (int i=0;i<8;i++) {
+                float prev=SealOrbitGeometry.sealEntryProgress(clocks[i]);
+                clocks[i]=SealOrbitGeometry.advanceSealEntry(clocks[i],.008f,true);
+                float next=SealOrbitGeometry.sealEntryProgress(clocks[i]);
+                check(next>=prev && next<=last && next-prev<.04f);
+                last=next;
+                float mask=SealOrbitGeometry.avatarOcclusion(next);
+                check(mask>=0 && mask<=1 && mask<=SealOrbitGeometry.avatarOcclusion(prev));
+                if (next<=.78f) check(mask==1f);
+                if (next==1f) check(mask==0f);
+            }
+            oneAtATime|=SealOrbitGeometry.sealEntryProgress(clocks[0])>0f
+                    && SealOrbitGeometry.sealEntryProgress(clocks[7])==0f;
+        }
+        check(oneAtATime);
+        for (float clock:clocks) check(SealOrbitGeometry.sealEntryProgress(clock)==1f);
+        check(SealOrbitGeometry.sealEntryProgress(SealOrbitGeometry.advanceSealEntry(
+                SealOrbitGeometry.sealEntryStart(7),0,false))==1f);
+        // Returning towards the live moving avatar reverses occlusion too.
+        check(SealOrbitGeometry.avatarOcclusion(0f)==1f);
+        check(SealOrbitGeometry.avatarOcclusion(.9f)>0f && SealOrbitGeometry.avatarOcclusion(.9f)<1f);
+        check(SealOrbitGeometry.avatarOcclusion(1f)==0f);
         SealOrbitGeometry g=new SealOrbitGeometry();
         check(!g.fit(0,0,20,20,0,11,10,12,24,2,8));
         // The visual shell follows both bodies' actual contact normal while
@@ -245,12 +274,14 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'sealOrbitView.setGeometry(newTop, expandedBottom,' in geometry
     assert '? 0f : calculateHeaderExtraDiff()' in geometry
     assert 'ExpressiveProfile.portraitLeft(width, size, profileAvatarPosition)' in geometry
-    assert 'ready = reveal >= 1f && entry >= 1f && !photoTransition' in draw
+    assert 'ready = reveal >= 1f && (!hasNft || entry >= 1f) && sealsReady && !photoTransition' in draw
     assert 'boolean useLiveAvatar = reveal >= 1f && !photoTransition' in draw
-    assert 'float alpha = SealOrbitGeometry.collapseOpacity(collapse) * avatar.getAlpha() * photoAlpha;' in draw
+    assert 'model.setAlpha(SealOrbitGeometry.collapseOpacity(progress) * avatar.getAlpha() * photoAlpha)' in draw
     assert 'photoTransition ? geometry.centerX' in draw and 'photoTransition ? geometry.centerY' in draw
     assert 'entryElapsed = motion ? Math.min(.36f, entryElapsed + elapsed) : .36f' in draw
-    assert 'collapseProgress(reveal) * entry' in draw
+    assert 'float scrollProgress = SealOrbitGeometry.collapseProgress(reveal)' in draw
+    assert 'float collapse = scrollProgress * entry' in draw
+    assert 'sealProgress[i] = scrollProgress * progress' in draw
     assert 'entryElapsed = 0' in java_block(RENDERER, 'private void hideBodies()')
     assert 'entryElapsed' not in hide
     assert 'hideBodies()' in java_block(RENDERER, 'private void refresh()')
@@ -259,9 +290,9 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'if (!hasRenderableSeals())' in draw
     assert 'geometry.fit(fitX, fitY, fitW, fitH' in draw
     assert 'Math.min(expandedBottom + dpf2(24), getHeight())' in draw
-    assert 'collapseXCoordinate(cx, geometry.centerX, body.x, collapse)' in draw
-    assert 'collapseCoordinate(cy, geometry.centerY, body.y, collapse)' in draw
-    assert 'radiusScale = collapse' in draw
+    assert 'collapseXCoordinate(cx, geometry.centerX, body.x, progress)' in draw
+    assert 'collapseCoordinate(cy, geometry.centerY, body.y, progress)' in draw
+    assert '2 * body.radius * progress' in draw
     setter = java_block(RENDERER, 'public void setGeometry(')
     assert 'else if (reveal < 1f || photoTransition)' in setter and 'finishTouch(false, false)' in setter
     assert 'photoAlpha <= 0f) hideBodiesForCollapse()' in setter
@@ -274,6 +305,19 @@ def test_live_profile_layer_routes_only_seal_touches_and_real_models():
     assert 'photoAlpha > 0f' in can_render and 'avatar.isShown()' in can_render
     # The actual animation callback drives the geometry every frame.
     assert 'updateActionsPosition()' in java_block(PROFILE, 'private void setAvatarExpandProgress(')
+    # Real close/open routes replay only when appropriate and don't replace
+    # either physics solver, while the actual child and its shell share a mask.
+    assert 'resetSealEntry()' in java_block(RENDERER, 'private void hideBodies()')
+    assert 'oldEntryTimes[index]' in refresh
+    assert 'SealOrbitGeometry.sealEntryStart(newSealIndex++)' in refresh
+    assert 'clipBehindAvatar(canvas, hiddenAvatarPath' in draw
+    draw_child = java_block(RENDERER, 'protected boolean drawChild(')
+    assert 'sealProgress[index]' in draw_child
+    assert 'photoTransition || ready' in draw_child
+    mask = java_block(RENDERER, 'static void clipBehindAvatar(')
+    assert 'shape.write(path,' in mask and 'Region.Op.DIFFERENCE' in mask
+    assert 'if (mask <= 0f' in mask
+
 
 def test_bubbles_tinted_and_drawn_below_unmodified_models():
     draw = java_block(RENDERER, 'protected void dispatchDraw(Canvas canvas)')

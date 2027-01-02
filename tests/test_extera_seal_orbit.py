@@ -100,12 +100,16 @@ def test_glass_renderer_uses_original_shader_and_verified_3d_art():
     assert 'canvas.clipPath(avatarPath, Region.Op.DIFFERENCE)' not in RENDERER
     assert 'orbit.setMaterialPath(geometry, density)' in RENDERER
     assert 'radius * density * 2f / .89f' in RENDERER
-    assert 'radius *= collapse;' in RENDERER
-    assert '(float) v.s.pullX * collapse, (float) v.s.pullY * collapse' in RENDERER
+    assert 'radius *= progress;' in RENDERER
+    assert 'visual.item.kind() != null && i < sealProgress.length ? sealProgress[i] : collapse' in RENDERER
+    assert 'if (v.item.kind() != null && !photoTransition)' in RENDERER
+    assert 'ProfileSealOrbitView.clipBehindAvatar(canvas, hiddenAvatarPath, shape,' in RENDERER
+    assert '(float) v.s.pullX * v.progress, (float) v.s.pullY * v.progress' in RENDERER
     assert 'tap.readOrbit(host, rhythm)' in RENDERER
     assert 'updateFrameTint(cx, cy, actualW, actualH' in RENDERER
     assert 'sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()))' in RENDERER
     assert 'drawChild.accept(canvas, v.model)' in RENDERER
+    assert '(c, model) -> super.drawChild(c, model, getDrawingTime())' in VIEW
     assert 'orbit.maxY = geometry.bottom / density' in RENDERER
     assert 'orbit.satellites.removeIf(s -> !contains(next, s.id))' in RENDERER
     assert 'BadgesRepository.INSTANCE.orbitSealsOf(peer).contains(badge)' in VIEW

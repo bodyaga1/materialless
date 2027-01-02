@@ -166,7 +166,9 @@ public final class HeaderStylePicker {
             if (size <= 0) return;
             final float top = dp(7), bottom = top + size, cy = top + size / 2f;
             final float pinTop = bottom + dp(5), pinBottom = pinTop + dp(38);
-            final float titleLeft = edge + size + gap, titleRight = width - edge - 2 * size - gap;
+            final boolean iosLayout = AppearanceConfig.iosChatHeader();
+            final float titleLeft = edge + size + gap;
+            final float titleRight = width - edge - (iosLayout ? size : 2 * size) - gap;
             final int fill = ChatHeaderUiHelper.getHeaderButtonFillColor(provider, style);
             final int ink = ChatHeaderUiHelper.getHeaderButtonIconColor(provider, style);
             final float outerRadius = dp(22);
@@ -177,31 +179,49 @@ public final class HeaderStylePicker {
             canvas.clipPath(clip);
             drawConversation(canvas, width, height, bottom, pinBottom);
             if (style == BuiltInFeatures.HEADER_STYLE_ORIGINAL) {
-                // The native route has one uninterrupted action bar and pinned row,
-                // not materialless pills disguised as the Telegram preset.
+                // Approximate the native translucent material in this draft; the
+                // real chat uses Telegram's own linked glass/render-node engine.
                 final int nativeFill = Theme.getColor(Theme.key_actionBarDefault, provider);
                 final int nativeInk = Theme.getColor(Theme.key_actionBarDefaultIcon, provider);
-                paint.setColor(nativeFill);
-                canvas.drawRect(0, 0, width, bottom, paint);
-                icon(canvas, back, dp(24), cy, nativeInk, dp(22));
-                icon(canvas, search, width - dp(68), cy, nativeInk, dp(20));
-                icon(canvas, menu, width - dp(22), cy, nativeInk, dp(20));
-                final float a = dp(34), avatarX = dp(68);
+                final float nativeEdge = Math.min(ChatHeaderUiHelper.getEdgeMargin(style), width / 14f);
+                final float nativeGap = ChatHeaderUiHelper.getHeaderGap(style);
+                final float nativeTitleLeft = nativeEdge + size + nativeGap;
+                final float nativeTitleRight = width - nativeEdge - size - nativeGap;
+                final float nativeRadius = size / 2f;
+                final float nativePinRadius = Math.min(dp(18), (pinBottom - pinTop) / 2f);
+                clip.reset();
+                addPreviewGlassPill(nativeEdge, top, nativeEdge + size, bottom, nativeRadius);
+                addPreviewGlassPill(nativeTitleLeft, top, nativeTitleRight, bottom, nativeRadius);
+                addPreviewGlassPill(width - nativeEdge - size, top, width - nativeEdge, bottom, nativeRadius);
+                addPreviewGlassPill(nativeEdge, pinTop, width - nativeEdge, pinBottom, nativePinRadius);
+                canvas.save();
+                canvas.clipPath(clip);
+                final boolean blur = AppearancePreviewScene.blurAvailable() && canvas.isHardwareAccelerated();
+                if (blur) BlurPreview.draw(this, canvas, width, height, bottom, pinBottom);
+                canvas.drawColor((nativeFill & 0x00ffffff) | (blur ? 0x90000000 : 0xe0000000));
+                canvas.restore();
+                paint.setColor(Theme.isCurrentThemeDark() ? 0x28ffffff : 0x24000000);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(1));
+                canvas.drawPath(clip, paint);
+                paint.setStyle(Paint.Style.FILL);
+                icon(canvas, back, nativeEdge + size / 2f, cy, nativeInk, dp(22));
+                if (!iosLayout) icon(canvas, menu, width - nativeEdge - size / 2f, cy, nativeInk, dp(20));
+                final float a = Math.min(dp(40), size - dp(4));
+                final float avatarX = iosLayout ? width - nativeEdge - size / 2f : nativeTitleLeft + a / 2f + dp(2);
                 avatar.setBounds(Math.round(x(avatarX) - a / 2f), Math.round(cy - a / 2f),
                         Math.round(x(avatarX) + a / 2f), Math.round(cy + a / 2f));
                 avatar.draw(canvas);
-                final float textLeft = dp(93), textWidth = width - textLeft - dp(91);
-                text(canvas, "materialless", textLeft, cy - dp(3), textWidth, 14,
-                        Theme.getColor(Theme.key_actionBarDefaultTitle, provider), true);
-                text(canvas, tr("в сети", "online"), textLeft, cy + dp(12), textWidth, 10,
-                        Theme.getColor(Theme.key_actionBarDefaultSubtitle, provider), false);
-                paint.setColor(Theme.getColor(Theme.key_chat_topPanelBackground, provider));
-                canvas.drawRect(0, bottom, width, pinBottom, paint);
-                icon(canvas, pin, width - dp(22), (bottom + pinBottom) / 2f,
+                final float textLeft = nativeTitleLeft + (iosLayout ? dp(5) : a + dp(7)), textWidth = nativeTitleRight - textLeft - dp(5);
+                identityText(canvas, "materialless", textLeft, cy - dp(3), textWidth, 14,
+                        Theme.getColor(Theme.key_actionBarDefaultTitle, provider), true, iosLayout);
+                identityText(canvas, tr("в сети", "online"), textLeft, cy + dp(12), textWidth, 10,
+                        Theme.getColor(Theme.key_actionBarDefaultSubtitle, provider), false, iosLayout);
+                icon(canvas, pin, width - nativeEdge - dp(23), (pinTop + pinBottom) / 2f,
                         Theme.getColor(Theme.key_chat_topPanelClose, provider), dp(20));
-                text(canvas, tr("Закреплённое сообщение", "Pinned message"), dp(16), bottom + dp(15), width - dp(54), 10,
+                text(canvas, tr("Закреплённое сообщение", "Pinned message"), nativeEdge + dp(12), pinTop + dp(14), width - nativeEdge * 2 - dp(54), 10,
                         Theme.getColor(Theme.key_chat_topPanelTitle, provider), true);
-                text(canvas, tr("Добро пожаловать!", "Welcome!"), dp(16), bottom + dp(29), width - dp(54), 11,
+                text(canvas, tr("Добро пожаловать!", "Welcome!"), nativeEdge + dp(12), pinTop + dp(28), width - nativeEdge * 2 - dp(54), 11,
                         Theme.getColor(Theme.key_chat_topPanelMessage, provider), false);
                 canvas.restore();
                 return;
@@ -230,21 +250,23 @@ public final class HeaderStylePicker {
 
             pill(canvas, edge, top, edge + size, bottom, fill, size / 2f);
             pill(canvas, titleLeft, top, titleRight, bottom, fill, size / 2f);
-            pill(canvas, width - edge - 2 * size, top, width - edge, bottom, fill, size / 2f);
+            pill(canvas, width - edge - (iosLayout ? size : 2 * size), top, width - edge, bottom, fill, size / 2f);
             icon(canvas, back, edge + size / 2f, cy, ink, Math.min(dp(22), size * .5f));
-            icon(canvas, search, width - edge - 1.5f * size, cy, ink, Math.min(dp(22), size * .5f));
-            icon(canvas, menu, width - edge - .5f * size, cy, ink, Math.min(dp(22), size * .5f));
+            if (!iosLayout) {
+                icon(canvas, search, width - edge - 1.5f * size, cy, ink, Math.min(dp(22), size * .5f));
+                icon(canvas, menu, width - edge - .5f * size, cy, ink, Math.min(dp(22), size * .5f));
+            }
 
-            final float avatarSize = Math.min(dp(32), size * .76f);
-            final float avatarX = titleLeft + dp(6) + avatarSize / 2f;
+            final float avatarSize = Math.min(dp(iosLayout ? 40 : 32), size * (iosLayout ? .87f : .76f));
+            final float avatarX = iosLayout ? width - edge - size / 2f : titleLeft + dp(6) + avatarSize / 2f;
             avatar.setBounds(Math.round(x(avatarX) - avatarSize / 2f), Math.round(cy - avatarSize / 2f),
                     Math.round(x(avatarX) + avatarSize / 2f), Math.round(cy + avatarSize / 2f));
             avatar.draw(canvas);
-            final float textLeft = titleLeft + dp(10) + avatarSize;
+            final float textLeft = titleLeft + (iosLayout ? dp(7) : dp(10) + avatarSize);
             final float textWidth = titleRight - textLeft - dp(7);
-            text(canvas, "materialless", textLeft, cy - dp(3), textWidth, 13, ink, true);
-            text(canvas, tr("в сети", "online"), textLeft, cy + dp(12), textWidth, 10,
-                    Theme.getColor(Theme.key_actionBarDefaultSubtitle, provider), false);
+            identityText(canvas, "materialless", textLeft, cy - dp(3), textWidth, 13, ink, true, iosLayout);
+            identityText(canvas, tr("в сети", "online"), textLeft, cy + dp(12), textWidth, 10,
+                    Theme.getColor(Theme.key_actionBarDefaultSubtitle, provider), false, iosLayout);
 
             final float rowInset = ChatHeaderUiHelper.getTopPanelPillInset();
             pill(canvas, edge + rowInset, pinTop, width - edge - rowInset, pinBottom, fill,
@@ -282,6 +304,12 @@ public final class HeaderStylePicker {
                     Theme.getColor(incoming ? Theme.key_chat_messageTextIn : Theme.key_chat_messageTextOut, provider), false);
         }
 
+        private void addPreviewGlassPill(float l, float t, float r, float b, float radius) {
+            if (r <= l || b <= t) return;
+            rect.set(Math.min(x(l), x(r)), t, Math.max(x(l), x(r)), b);
+            clip.addRoundRect(rect, radius, radius, Path.Direction.CW);
+        }
+
         private float x(float logicalX) { return LocaleController.isRTL ? getWidth() - logicalX : logicalX; }
 
         private void round(Canvas canvas, float l, float t, float r, float b, int color, float radius) {
@@ -296,6 +324,21 @@ public final class HeaderStylePicker {
             round(canvas, l, t, r, b, color, radius);
             ChatHeaderUiHelper.drawHeaderOutline(canvas, paint, rect, radius,
                     ChatHeaderUiHelper.getHeaderOutlineColor(provider, style), 1f);
+        }
+
+        private void identityText(Canvas canvas, String label, float l, float baseline, float width,
+                                  int size, int color, boolean bold, boolean centered) {
+            if (!centered) {
+                text(canvas, label, l, baseline, width, size, color, bold);
+                return;
+            }
+            if (width <= 0) return;
+            paint.setTextSize(dp(size));
+            paint.setColor(color);
+            paint.setTypeface(bold ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            paint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(TextUtils.ellipsize(label, paint, width, TextUtils.TruncateAt.END).toString(),
+                    x(l + width / 2f), baseline, paint);
         }
 
         private void text(Canvas canvas, String label, float l, float baseline, float width, int size,

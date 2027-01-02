@@ -135,6 +135,18 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean reserveTitleMenuSlot;
     private boolean alignChatMenuToEdge;
     private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
+    private int glassButtonDrawIndex;
+    private boolean nativeIosGlassLayout;
+
+    /** Centered iOS geometry, without substituting Materialless's opaque surfaces. */
+    public void setNativeIosGlassLayout(boolean enabled) {
+        if (nativeIosGlassLayout == enabled) return;
+        nativeIosGlassLayout = enabled;
+        headerButtonPills.clear();
+        selectionButtonPills.clear();
+        requestLayout();
+        invalidate();
+    }
     private final app.exteraless.appearance.HeaderButtonPills headerButtonPills = new app.exteraless.appearance.HeaderButtonPills();
     private final app.exteraless.appearance.HeaderButtonPills selectionButtonPills = new app.exteraless.appearance.HeaderButtonPills();
     private final float[] separatePress = new float[16];
@@ -152,7 +164,24 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     /** Сплошная (непрозрачная) подложка цвета темы; bounds — как у стеклянной, с отступом p на тень. */
     private void drawSolidShape(Canvas canvas, int left, int top, int right, int bottom, int inset, float alpha) {
-        if (right - inset * 2 <= left || alpha <= 0f) return;
+        if (right - inset * 2 <= left || bottom - inset * 2 <= top || alpha <= 0f) return;
+        if (nativeIosGlassLayout && glassFactory != null) {
+            // The caller supplies visible geometry plus any existing shadow inset.
+            // Use one linked upstream drawable per island, reusing it each frame.
+            final int p = dp(6);
+            final int index = glassButtonDrawIndex++;
+            if (index >= glassButtonDrawables.size()) {
+                glassButtonDrawables.add(glassFactory.create(this)
+                        .setColorProvider(glassColorProvider).setPadding(p));
+            }
+            final BlurredBackgroundDrawable glass = glassButtonDrawables.get(index);
+            final float radius = Math.min(right - left - 2f * inset, bottom - top - 2f * inset) / 2f;
+            glass.setRadius(radius);
+            glass.setBounds(left + inset - p, top + inset - p, right - inset + p, bottom - inset + p);
+            glass.setAlpha(Math.round(255f * Math.min(1f, alpha)));
+            glass.draw(canvas);
+            return;
+        }
         final int color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(resourcesProvider);
         separatePaint.setColor(color);
         separatePaint.setAlpha(Math.round(android.graphics.Color.alpha(color) * Math.min(1f, alpha)));
@@ -299,7 +328,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void setSeparateGlassButtons(boolean value) {
-        value &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) value = nativeIosGlassLayout;
         if (separateGlassButtons == value) return;
         separateGlassButtons = value;
         if (!value) {
@@ -322,8 +351,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             menu.setTranslationX(value ? dp(3) - app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : -dp(10));
         }
         if (actionMode != null) {
-            actionMode.setSeparateButtons(value);
-            actionMode.setTranslationX(glassMode && !value ? -dp(10) : 0);
+            actionMode.setSeparateButtons(value && !nativeIosGlassLayout);
+            actionMode.setTranslationX(glassMode && (!value || nativeIosGlassLayout) ? -dp(10) : 0);
         }
         requestLayout();
         invalidate();
@@ -525,34 +554,6 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         this.chatAvatarContainer = chatAvatarContainer;
     }
 
-    /** Native Telegram toolbar, also safe when the fragment's bar is reused after a style change. */
-    public void setupNativeHeader() {
-        setSeparateGlassButtons(false);
-        glassMode = false;
-        glassDrawable = glassDrawableBack = glassDrawableMenu = null;
-        glassButtonDrawables.clear();
-        glassFactory = menuGlassFactory = null;
-        glassColorProvider = cornerMenuColors = null;
-        menuGlassSource = null;
-        transparentHeaderSurface = false;
-        blurredBackground = false;
-        if (menu != null) {
-            menu.setGlassMode(false);
-            menu.setTranslationX(0);
-        }
-        if (actionMode != null) {
-            actionMode.setGlassMode(false);
-            actionMode.setTranslationX(0);
-            ThemeBind.backgroundColor(actionMode, Theme.key_actionBarActionModeDefault, resourcesProvider);
-        }
-        if (backButtonImageView != null) backButtonImageView.setTranslationX(0);
-        ThemeBind.backgroundColor(this, Theme.key_actionBarDefault, resourcesProvider);
-        setItemsColor(getThemedColor(Theme.key_actionBarDefaultIcon), false);
-        setItemsColor(getThemedColor(Theme.key_actionBarActionModeDefaultIcon), true);
-        requestLayout();
-        invalidate();
-    }
-
     public void setupGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundColorProvider colorProvider) {
         setupGlass(factory, colorProvider, false);
     }
@@ -564,6 +565,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         setClipChildren(false);
         glassMode = true;
         glassModeIsForum = isForum;
+        glassButtonDrawables.clear();
         glassFactory = factory;
         glassColorProvider = colorProvider;
 
@@ -596,7 +598,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             menu.setGlassMode(true);
         }
         if (actionMode != null) {
-            actionMode.setTranslationX(separateGlassButtons ? 0 : -dp(10));
+            actionMode.setTranslationX(separateGlassButtons && !nativeIosGlassLayout ? 0 : -dp(10));
             actionMode.setGlassMode(true);
         }
         if (backButtonImageView != null) {
@@ -756,14 +758,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final float cx = (itemMenu != null ? itemMenu.getX() : 0) + item.getX() + item.getWidth() / 2f;
         final float cy = selection ? itemMenu.getY() + itemMenu.getPaddingTop() + (itemMenu.getHeight() - itemMenu.getPaddingTop()) / 2f
                 : getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2f + half;
-        if (separateGlassButtons && app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) {
+        if (separateGlassButtons && !nativeIosGlassLayout && app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) {
             if (selection && selectionButtonPills.getBounds(cx - itemMenu.getX(), out)) {
                 out.offset(itemMenu.getX(), itemMenu.getY());
                 return false;
             }
             if (!selection && headerButtonPills.getBounds(cx, out)) return false;
         }
-        final float halfHeight = selection && separateGlassButtons
+        final float halfHeight = selection && separateGlassButtons && !nativeIosGlassLayout
                 && app.exteraless.features.BuiltInFeatures.groupHeaderButtons() ? s / 2f : half;
         out.set(cx - half, cy - halfHeight, cx + half, cy + halfHeight);
         return false;
@@ -1442,7 +1444,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     blurScrimPaint.setColor(actionModeColor);
                     blurredBackgroundDrawer.drawBlurRect(canvas, 0, rectTmp, blurScrimPaint);
                 }
-                if (separateGlassButtons && ActionBar.this.glassMode) {
+                if (separateGlassButtons && !nativeIosGlassLayout && ActionBar.this.glassMode) {
                     final int size = dp(46);
                     final int center = getPaddingTop() + (getHeight() - getPaddingTop()) / 2;
                     boolean group = app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
@@ -1478,9 +1480,9 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
         };
-        actionMode.setTranslationX(glassMode && !separateGlassButtons ? -dp(10) : 0);
+        actionMode.setTranslationX(glassMode && (!separateGlassButtons || nativeIosGlassLayout) ? -dp(10) : 0);
         actionMode.setGlassMode(glassMode);
-        actionMode.setSeparateButtons(separateGlassButtons);
+        actionMode.setSeparateButtons(separateGlassButtons && !nativeIosGlassLayout);
         actionMode.isActionMode = true;
         actionMode.setClickable(true);
         if (!glassMode) {
@@ -2790,7 +2792,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     }
 
     public void setItemsColor(int color, boolean isActionMode) {
-        if (separateGlassButtons) {
+        if (separateGlassButtons && !nativeIosGlassLayout) {
             color = app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonIconColor(resourcesProvider);
         }
         if (isActionMode) {
@@ -3353,6 +3355,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        glassButtonDrawIndex = 0;
         if (drawSectionsBackground) {
             final int color = Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundGray), customHeaderAlpha / 255f);
 
@@ -3403,9 +3406,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
 
         // --- отдельные круглые подложки под кнопки меню ---
         // стиль отдельных кнопок: подложки сплошные и в поиске тоже; круги меню рисуются только вне поиска
-        final boolean selecting = separateGlassButtons && actionMode != null && actionModeFactor > 0 && actionMode.getVisibility() == VISIBLE;
+        final boolean selecting = separateGlassButtons && !nativeIosGlassLayout && actionMode != null && actionModeFactor > 0 && actionMode.getVisibility() == VISIBLE;
         final boolean suppressIdlePills = hideIdleHeaderPills && !selecting && searchFactor == 0f;
-        final boolean separateStyle = separateGlassButtons && (menu != null || centerTitleAndGlass) && !selecting
+        final boolean separateStyle = separateGlassButtons && (!nativeIosGlassLayout || actionModeFactor == 0f)
+                && (menu != null || centerTitleAndGlass) && !selecting
                 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills;
         final boolean separate = separateStyle && menu != null && searchFactor == 0
                 && !(useCommentSearchTransition() && isSearchActive());
@@ -3460,7 +3464,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             final View avatarView = centeredAvatar != null && centeredAvatar.hasSeparatedCenteredHeader()
                     ? getGlassMenuAvatarView(centeredAvatar) : null;
             if (avatarView != null) {
-                // iOS: the title and the avatar are separate opaque islands.
+                // iOS: the title and the avatar are separate islands using the selected surface.
                 // These bounds come from the same measured container as their
                 // touch targets, even when another header action is present.
                 centeredAvatar.setTranslationX(0);
@@ -3559,7 +3563,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
         }
-        final boolean groupHeaderButtons = groupChatHeaderActions || app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
+        final boolean groupHeaderButtons = !nativeIosGlassLayout
+                && (groupChatHeaderActions || app.exteraless.features.BuiltInFeatures.groupHeaderButtons());
         if (groupHeaderButtons) headerButtonPills.reset();
         if (separate && !suppressIdlePills) {
             for (int i = 0; i < separateCount; i++) {

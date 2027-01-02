@@ -32,6 +32,15 @@ def test_late_music_and_call_bind_to_real_profile_and_keep_anchor():
     action = java_block(EXPRESSIVE, 'private LinearLayout bindActionButton(')
     assert 'button.setTransitionName(name)' in action and 'name = actionTransitionName(key)' in action
     assert 'new ChangeBounds()).addTransition(new Fade(Fade.IN))' in transition
+    assert 'ORDERING_SEQUENTIAL' in transition and 'MaterialMotion.ENTER / 2' in transition
+    opening = java_block(PROFILE[PROFILE.index('public float getInternalVisibility()'):], 'public void onTransitionAnimationEnd(boolean isOpen, boolean backward)')
+    assert 'final boolean openMaterialHero' in opening
+    assert '!(openCommonChats && profileCommonGroupsCount() > 0)' in opening
+    assert 'savedScrollOffset = getHeaderExtraHeight()' in opening
+    assert 'if (!openMaterialHero) checkListViewScroll()' in opening
+    title = java_block(PROFILE, 'private void needLayoutText(float diff, int startWidth, boolean invalidate)')
+    assert '(invalidate || materialColumn) && layoutParams.width != prevWidth' in title
+    assert 'Math.min(nameWidth, params.width)' in PROFILE
     assert 'userInfo != null && userInfo.phone_calls_available' in PROFILE # never predict availability
     assert 'hasSavedMusic && !hasMusic' in rows # don't hide real music to stabilize geometry
     assert 'updateListAnimated(false);' in PROFILE[PROFILE.index('} else if (id == NotificationCenter.profileMusicUpdated)'):PROFILE.index('} else if (id == NotificationCenter.updatedChatRanks)')]

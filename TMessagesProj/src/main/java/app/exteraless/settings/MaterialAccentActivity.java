@@ -16,7 +16,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -44,6 +43,7 @@ final class MaterialAccentActivity extends BaseFragment {
     private final View[] swatches = new View[3];
     private ExpressiveStyle colors;
     private SharedPreferences presets;
+    private LinearLayout screen;
     private LinearLayout presetButtons;
     private FrameLayout previewHolder;
     private TextView previewStatus;
@@ -69,32 +69,41 @@ final class MaterialAccentActivity extends BaseFragment {
         });
         colors = new ExpressiveStyle(getResourceProvider());
         FrameLayout root = new FrameLayout(context);
-        root.setBackgroundColor(colors.canvas);
+        root.setBackgroundColor(colors.canvas | 0xff000000);
+        screen = new LinearLayout(context);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        root.addView(screen, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        // Keep the header outside the content viewport, as in MaterialFontsActivity.
+        // On normal phones all controls fit; the viewport only scrolls for unusually
+        // short windows, enlarged accessibility fonts or when the keyboard is open.
+        applyStandaloneSettingsHeader();
+        actionBar.setAddToContainer(false);
+        AndroidUtilities.removeFromParent(actionBar);
+        screen.addView(actionBar, -1, -2);
         LinearLayout form = new LinearLayout(context);
         SectionsScrollView scroll = new SectionsScrollView(context, form, getResourceProvider());
         scroll.setDrawBackground(false);
         scroll.setDrawSectionSurfaces(false);
         scroll.setDrawSectionCorners(false);
-        root.addView(scroll, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
-        applyStandaloneSettingsHeader(scroll);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(16), dp(12), dp(16), dp(16));
+        form.setPadding(dp(16), dp(6), dp(16), dp(8));
         form.setFocusableInTouchMode(true);
-        scroll.addView(form);
+        scroll.addView(form, -1, -2);
+        onInsets(mSystemInsets.left, mSystemInsets.top, mSystemInsets.right, mSystemInsets.bottom);
         presets = context.getSharedPreferences("materialless_accent_presets", Context.MODE_PRIVATE);
         presetCount = Math.max(1, Math.min(MAX_PRESETS, presets.getInt("count", 1)));
         preset = Math.max(0, Math.min(presetCount - 1, presets.getInt("selected", 0)));
         if (!presets.contains("preset_0")) {
             presets.edit().putString("preset_0", MonetHelper.getCustomAccents()).apply();
         }
-        HorizontalScrollView presetScroll = new HorizontalScrollView(context);
-        presetScroll.setHorizontalScrollBarEnabled(false);
-        presetScroll.setFillViewport(true);
         presetButtons = new LinearLayout(context);
         presetButtons.setOrientation(LinearLayout.HORIZONTAL);
         presetButtons.setGravity(Gravity.CENTER_VERTICAL);
-        presetScroll.addView(presetButtons);
-        form.addView(presetScroll, ExpressiveStyle.row(-1, -2, 0, 0));
+        form.addView(presetButtons, ExpressiveStyle.row(-1, -2, 0, 0));
 
         LinearLayout heading = new LinearLayout(context);
         heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -111,7 +120,7 @@ final class MaterialAccentActivity extends BaseFragment {
             }
         });
         heading.addView(expand, ExpressiveStyle.row(dp(44), dp(44), 0, 0));
-        form.addView(heading, ExpressiveStyle.row(-1, -2, 0, 12));
+        form.addView(heading, ExpressiveStyle.row(-1, -2, 0, 4));
         previewHolder = new FrameLayout(context);
         form.addView(previewHolder, ExpressiveStyle.row(-1, -2, 0, 4));
         previewStatus = ExpressiveStyle.label(context, "", 12, colors.secondary, false);
@@ -119,7 +128,7 @@ final class MaterialAccentActivity extends BaseFragment {
         form.addView(previewStatus, ExpressiveStyle.row(-1, -2, 0, 4));
 
         form.addView(ExpressiveStyle.label(context, tr("Цвета палитры", "Palette colors"), 19, colors.text, true),
-                ExpressiveStyle.row(-1, -2, 0, 14));
+                ExpressiveStyle.row(-1, -2, 0, 8));
         String[] labels = {tr("Основной", "Primary"), tr("Дополнительный", "Secondary"),
                 tr("Третий (необязательно)", "Third (optional)")};
         for (int i = 0; i < fields.length; i++) addColorRow(form, i, labels[i]);
@@ -135,8 +144,8 @@ final class MaterialAccentActivity extends BaseFragment {
         Context context = form.getContext();
         LinearLayout card = new LinearLayout(context);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(12), dp(6), dp(8), dp(6));
-        card.setMinimumHeight(dp(62));
+        card.setPadding(dp(12), dp(4), dp(8), dp(4));
+        card.setMinimumHeight(dp(56));
         card.setBackground(ExpressiveStyle.shape(colors.surface, 22, 22));
         View swatch = swatches[index] = new View(context);
         swatch.setContentDescription(tr("Выбрать цвет: ", "Choose color: ") + title);
@@ -166,7 +175,7 @@ final class MaterialAccentActivity extends BaseFragment {
         edit.setContentDescription(tr("Выбрать цвет: ", "Choose color: ") + title);
         edit.setOnClickListener(v -> chooseColor(index, title));
         card.addView(edit, ExpressiveStyle.row(dp(44), dp(44), 0, 0));
-        form.addView(card, ExpressiveStyle.row(-1, -2, 0, index == 0 ? 8 : 4));
+        form.addView(card, ExpressiveStyle.row(-1, -2, 0, 4));
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -377,6 +386,10 @@ final class MaterialAccentActivity extends BaseFragment {
         AndroidUtilities.hideKeyboard(fragmentView);
         finishFragment();
         MonetHelper.setCustomAccents(value);
+    }
+
+    @Override public void onInsets(int left, int top, int right, int bottom) {
+        if (screen != null) screen.setPadding(left, 0, right, bottom);
     }
 
     @Override public void onFragmentDestroy() {

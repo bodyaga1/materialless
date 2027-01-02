@@ -95,7 +95,7 @@ class ProfileActionsProbe {
     static class MaterialMotion {static boolean enabled=true;static final int ENTER=240;static boolean enabled(){return enabled;}static Object ROUTE_EASING;static int duration(int v){return v;}static Object easing(Object x){return x;}}
     static class ChangeBounds {}
     static class Fade {static final int IN=1;Fade(int i){}}
-    static class TransitionSet {static final int ORDERING_TOGETHER=0;TransitionSet setOrdering(int n){return this;}TransitionSet addTransition(Object t){return this;}void setDuration(int n){}void setInterpolator(Object i){}void addTarget(String target){}}
+    static class TransitionSet {static final int ORDERING_TOGETHER=0, ORDERING_SEQUENTIAL=1;TransitionSet setOrdering(int n){return this;}TransitionSet addTransition(Object t){return this;}void setDuration(int n){}void setInterpolator(Object i){}void addTarget(String target){}}
     static class TransitionManager {static int begins;static void beginDelayedTransition(LinearLayout v,TransitionSet t){begins++;}}
     final LinearLayout primary=new LinearLayout();final ExpressiveStyle colors=new ExpressiveStyle();
     LinearLayout mainButton,leadingShortcut,trailingShortcut;

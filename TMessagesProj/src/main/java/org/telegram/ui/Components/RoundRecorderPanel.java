@@ -388,6 +388,10 @@ final class RoundRecorderPanel extends FrameLayout {
         for (TextView stop : camera2Stops) stop.setEnabled(false);
     }
 
+    void setZoomControlsVisible(boolean visible) {
+        zoomSlot.setVisibility(iosStyle ? GONE : visible ? VISIBLE : INVISIBLE);
+    }
+
     boolean isBound() { return bound; }
 
     void bind(LinearLayout controls, ImageView camera, ImageView flash, ImageView shape, InstantCameraZoomSlider slider) {

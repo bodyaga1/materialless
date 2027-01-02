@@ -20,3 +20,26 @@ This polish is opt-in to the existing Materialless surfaces. Keep original Teleg
 - [Color roles](https://m3.material.io/styles/color/the-color-system)
 - [Expressive lists](https://m3.material.io/components/lists/specs)
 - [Android accessibility and touch targets](https://developer.android.com/design/ui/mobile/guides/foundations/accessibility)
+
+
+## Circular media progress (Closed.26)
+
+After comparing the wavy and flat variants, the approved media design uses the
+existing Material Components **1.14.0** flat circular drawing delegate. The adapter
+lives in the delegate's package because the drawing entry points are package-private:
+review its diagnostic compilation when upgrading MDC.
+
+- [Material Design progress indicators](https://m3.material.io/components/progress-indicators/overview/)
+- [Android Views progress indicator styles and properties](https://github.com/material-components/material-components-android/blob/master/docs/components/ProgressIndicator.md)
+- [Circular indicator tokens](https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/progressindicator/res/values/tokens.xml)
+- [Native drawing delegate](https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/progressindicator/CircularDrawingDelegate.java)
+
+The recorder and playback use a stable **4dp** stroke, rounded caps and a **4dp**
+gap, with the gap reduced for very short segments. File icons retain their
+existing footprint and use a smaller gap if needed. Determinate progress has a
+muted remaining track, starts with no fake active segment, fills to a seamless
+flat circle and stops frame invalidation when real progress is stationary.
+Unknown-size transfers keep a moving flat segment (static under reduced motion).
+The seek thumb, actual duration/byte counters, cancel actions, selected theme
+colors, classic presentation and separate iOS-style recorder remain unchanged.
+No independent wave/phase animation remains on these media surfaces.

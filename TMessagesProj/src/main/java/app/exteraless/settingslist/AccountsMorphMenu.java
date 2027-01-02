@@ -66,27 +66,23 @@ public final class AccountsMorphMenu extends FrameLayout {
     private final Runnable dismissed;
     private final AccountsMenuGeometry.Layout placement;
     private final int windowWidth, windowHeight;
-    private final ArrayList<SideButton> sideButtons = new ArrayList<>();
+    private final ArrayList<SideButton> sideButtons;
     private final float anchorAlpha;
 
     private static final class SideButton {
         final View view;
-        final float translation, scaleX, scaleY, shift, size;
-        SideButton(View view, float shift, float size) {
+        final float translation, shift;
+        SideButton(View view, float shift) {
             this.view = view;
             this.translation = view.getTranslationX();
-            this.scaleX = view.getScaleX();
-            this.scaleY = view.getScaleY();
             this.shift = shift;
-            this.size = size;
         }
         void apply(float progress) {
+            // Never scale the icon or the touch target to squeeze in the menu.
             view.setTranslationX(translation + shift * progress);
-            float scale = AccountsMenuGeometry.lerp(1f, size, progress);
-            view.setScaleX(scaleX * scale);
-            view.setScaleY(scaleY * scale);
         }
     }
+    private record Spread(int left, int right, ArrayList<SideButton> buttons) {}
     private ValueAnimator animator;
     private float progress;
     private boolean closing, removed, drag, edgeScrolling, blockNewTouch;
@@ -181,19 +177,21 @@ public final class AccountsMorphMenu extends FrameLayout {
         final int left = Math.max(0, frame.left - rootPosition[0]), top = Math.max(0, frame.top - rootPosition[1]);
         final int right = Math.min(root.getWidth(), frame.right - rootPosition[0]);
         final int bottom = Math.min(root.getHeight(), frame.bottom - rootPosition[1]);
-        final int rowHeight = Math.max(dp(48), Math.round(20 * anchor.getResources().getDisplayMetrics().scaledDensity + dp(22)));
+        final int rowHeight = Math.max(dp(48), Math.round(36 * anchor.getResources().getDisplayMetrics().scaledDensity + dp(12)));
+        final Spread spread = findSideButtons(anchor, centered, rootPosition[0], x, left, right);
         final AccountsMenuGeometry.Layout placement = AccountsMenuGeometry.fit(x, y, anchor.getWidth(), anchor.getHeight(),
-                left, top, right, bottom, dp(232), entries.size() * rowHeight + dp(13), rowHeight + dp(8));
-        if (placement == null) return null;
+                spread.left, top, spread.right, bottom, dp(232), entries.size() * rowHeight + dp(13), rowHeight + dp(8));
+        // On very narrow layouts use the accessible fallback, not crushed side buttons or labels.
+        if (placement == null || placement.width < dp(132)) return null;
         AccountsMorphMenu menu = new AccountsMorphMenu(root, anchor, fill, ink, label, centered, entries,
-                dismissed, placement, x, y, rowHeight);
+                dismissed, placement, spread.buttons, x, y, rowHeight);
         menu.attach();
         return menu;
     }
 
     private AccountsMorphMenu(ViewGroup root, View anchor, int fill, int ink, CharSequence label,
                               boolean centered, List<Row> entries, Runnable dismissed,
-                              AccountsMenuGeometry.Layout placement, int x, int y, int rowHeight) {
+                              AccountsMenuGeometry.Layout placement, ArrayList<SideButton> sideButtons, int x, int y, int rowHeight) {
         super(anchor.getContext());
         this.root = root;
         this.anchor = anchor;
@@ -207,7 +205,7 @@ public final class AccountsMorphMenu extends FrameLayout {
         windowHeight = root.getHeight();
         source.set(x, y, x + anchor.getWidth(), y + anchor.getHeight());
         target.set(placement.left, placement.top, placement.left + placement.width, placement.top + placement.height);
-        findSideButtons(centered);
+        this.sideButtons = sideButtons;
         final float outer = anchor.getHeight() / 2f / org.telegram.messenger.AndroidUtilities.density;
         final float[] sourceShape = ProfileActionGroup.corners(!centered, false,
                 anchor.getLayoutDirection() == LAYOUT_DIRECTION_RTL, outer);
@@ -249,9 +247,19 @@ public final class AccountsMorphMenu extends FrameLayout {
         headerLabel.setLayoutDirection(anchor.getLayoutDirection());
         ImageView accountIcon = icon(R.drawable.msg_openprofile, this.ink);
         headerLabel.addView(accountIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        // Mirror the real narrow account button at the two ends of the morph.
+        if (anchor instanceof LinearLayout sourceLabel && sourceLabel.getChildCount() > 0) {
+            accountIcon.setVisibility(sourceLabel.getChildAt(0).getVisibility());
+        }
         TextView headerText = label(label, this.ink, 14);
+        if (anchor instanceof LinearLayout sourceLabel && sourceLabel.getChildCount() > 1
+                && sourceLabel.getChildAt(1) instanceof TextView text) {
+            headerText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, text.getTextSize());
+        }
+        headerText.setMaxWidth(Math.max(dp(24), anchor.getWidth() - dp(16)
+                - (accountIcon.getVisibility() == VISIBLE ? dp(24) : 0)));
         LinearLayout.LayoutParams headerTextParams = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        headerTextParams.setMarginStart(dp(4));
+        headerTextParams.setMarginStart(accountIcon.getVisibility() == VISIBLE ? dp(4) : 0);
         headerLabel.addView(headerText, headerTextParams);
         headerLabel.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         header.addView(headerLabel, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -297,6 +305,10 @@ public final class AccountsMorphMenu extends FrameLayout {
             body.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             body.addView(icon(entry.icon, textColor), new LinearLayout.LayoutParams(dp(24), dp(24)));
             TextView text = label(entry.text, textColor, 14);
+            // Cap the panel width before ever shrinking a neighbor. Allow the
+            // longer actions to wrap rather than hiding half of their names.
+            text.setSingleLine(false);
+            text.setMaxLines(2);
             LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
             textParams.setMarginStart(dp(12));
             body.addView(text, textParams);
@@ -307,6 +319,7 @@ public final class AccountsMorphMenu extends FrameLayout {
         if (!placement.down) addSeparator(separator);
         scroller.addView(rows, new ScrollView.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         scroller.setAlpha(0f);
+        scroller.setOnScrollChangeListener((v, sx, sy, oldX, oldY) -> updateRowReveal());
     }
 
     private void addSeparator(View separator) {
@@ -353,30 +366,34 @@ public final class AccountsMorphMenu extends FrameLayout {
         return bg;
     }
 
-    private void findSideButtons(boolean centered) {
-        if (!(anchor.getParent() instanceof ViewGroup row)) return;
+    private static Spread findSideButtons(View anchor, boolean centered, int rootX,
+                                          int x, int left, int right) {
+        ArrayList<SideButton> buttons = new ArrayList<>();
+        if (!(anchor.getParent() instanceof ViewGroup row)) return new Spread(left, right, buttons);
         View bounds = row;
-        // The centered row has padding around it in the card. Side-aligned
-        // layouts must stay in their column so we do not move into the avatar.
+        // The centered row may use the card inset. Side-aligned layouts must
+        // stay in their column so we do not move into the avatar.
         if (centered && row.getParent() instanceof View column
                 && column.getParent() instanceof View card) bounds = card;
-        root.getLocationOnScreen(location);
-        int rootX = location[0];
+        int[] location = new int[2];
         bounds.getLocationOnScreen(location);
-        float left = Math.max(0f, location[0] - rootX) + dp(5);
-        float right = Math.min(windowWidth, location[0] - rootX + bounds.getWidth()) - dp(5);
-        float gap = dp(7);
+        int outerLeft = Math.max(left, location[0] - rootX + dp(5));
+        int outerRight = Math.min(right, location[0] - rootX + bounds.getWidth() - dp(5));
+        int sourceRight = x + anchor.getWidth();
+        int menuLeft = Math.min(x, outerLeft), menuRight = Math.max(sourceRight, outerRight);
         for (int i = 0; i < row.getChildCount(); i++) {
             View button = row.getChildAt(i);
             if (button == anchor || button.getVisibility() != VISIBLE || button.getWidth() == 0) continue;
             button.getLocationOnScreen(location);
-            float center = location[0] - rootX + button.getWidth() * .5f;
-            boolean physicalLeft = center < source.centerX();
-            AccountsMenuGeometry.Side end = AccountsMenuGeometry.side(center, button.getWidth(),
-                    physicalLeft ? left : target.right + gap,
-                    physicalLeft ? target.left - gap : right, physicalLeft);
-            sideButtons.add(new SideButton(button, end.center() - center, end.scale()));
+            final float center = location[0] - rootX + button.getWidth() * .5f;
+            final boolean physicalLeft = center < x + anchor.getWidth() * .5f;
+            final AccountsMenuGeometry.Side end = AccountsMenuGeometry.side(center, button.getWidth(),
+                    physicalLeft ? outerLeft : outerRight, physicalLeft ? x : sourceRight, dp(7), physicalLeft);
+            if (physicalLeft) menuLeft = Math.max(menuLeft, end.menuLimit());
+            else menuRight = Math.min(menuRight, end.menuLimit());
+            buttons.add(new SideButton(button, end.center() - center));
         }
+        return new Spread(menuLeft, menuRight, buttons);
     }
 
     private void attach() {
@@ -427,7 +444,7 @@ public final class AccountsMorphMenu extends FrameLayout {
         }
         ValueAnimator next = ValueAnimator.ofFloat(progress, value);
         animator = next;
-        next.setDuration(MaterialMotion.duration(value == 1f ? 250 : 170));
+        next.setDuration(MaterialMotion.duration(250));
         next.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
         next.addUpdateListener(a -> setProgress((float) a.getAnimatedValue()));
         next.addListener(new AnimatorListenerAdapter() {
@@ -442,16 +459,53 @@ public final class AccountsMorphMenu extends FrameLayout {
 
     private void setProgress(float value) {
         progress = Math.max(0f, Math.min(1f, value));
-        for (SideButton button : sideButtons) button.apply(MaterialMotion.enabled() ? progress : (progress > 0f ? 1f : 0f));
-        scroller.setAlpha(progress);
-        chevron.setAlpha(progress);
+        for (SideButton button : sideButtons) button.apply(progress);
         final float centeredOffset = source.centerX() - target.centerX();
-        final float end = Math.max(0, (placement.width - headerLabel.getMeasuredWidth()) / 2f - dp(16));
+        final float remaining = placement.width - headerLabel.getMeasuredWidth();
+        final boolean arrowFits = remaining >= dp(56); // 16 + 4 + 24 + 12
+        final float end = arrowFits ? Math.max(0, remaining / 2f - dp(16)) : 0f;
+        chevron.setAlpha(arrowFits ? progress : 0f);
         final boolean rtl = header.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         headerLabel.setTranslationX(AccountsMenuGeometry.lerp(centeredOffset, rtl ? end : -end, progress));
         updateClip();
+        updateRowReveal();
         if (drag && Float.isFinite(fingerX)) select(hitRow(fingerX, fingerY));
         invalidate();
+    }
+
+    private void updateRowReveal() {
+        // The scroll views keep their final positions. Fade each label before
+        // the moving clip reaches its text, rather than drawing cut-off glyphs.
+        scroller.setAlpha(progress);
+        final float viewportTop = placement.top + scroller.getTop();
+        final float viewportBottom = viewportTop + scroller.getHeight();
+        final float rowsTop = viewportTop + rows.getTop() - scroller.getScrollY();
+        for (View row : rowViews) {
+            if (progress >= 1f) {
+                row.setAlpha(1f);
+                continue;
+            }
+            ViewGroup body = (ViewGroup) ((ViewGroup) row).getChildAt(0);
+            float contentTop = row.getHeight(), contentBottom = 0;
+            for (int i = 0; i < body.getChildCount(); i++) {
+                View child = body.getChildAt(i);
+                contentTop = Math.min(contentTop, body.getTop() + child.getTop());
+                contentBottom = Math.max(contentBottom, body.getTop() + child.getBottom());
+            }
+            final float top = rowsTop + row.getTop() + contentTop;
+            final float bottom = rowsTop + row.getTop() + contentBottom;
+            final float alpha = placement.down
+                    ? AccountsMenuGeometry.rowReveal(visible.bottom, Math.min(viewportBottom, bottom), viewportBottom, dp(8))
+                    : AccountsMenuGeometry.rowReveal(-visible.top, -Math.max(viewportTop, top), -viewportTop, dp(8));
+            // The side edges may also expand on a narrow phone. Do not expose
+            // labels until the width can contain the padded row content.
+            final float contentLeft = placement.left + row.getLeft() + dp(12);
+            final float contentRight = placement.left + row.getRight() - dp(12);
+            final float horizontal = Math.min(
+                    AccountsMenuGeometry.rowReveal(-visible.left, -contentLeft, -target.left, dp(8)),
+                    AccountsMenuGeometry.rowReveal(visible.right, contentRight, target.right, dp(8)));
+            row.setAlpha(Math.min(alpha, horizontal));
+        }
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -515,6 +569,7 @@ public final class AccountsMorphMenu extends FrameLayout {
                 || rawY < location[1] || rawY >= location[1] + scroller.getHeight()) return -1;
         for (int i = 0; i < rowViews.size(); i++) {
             View row = rowViews.get(i);
+            if (row.getAlpha() < .5f) continue;
             row.getLocationOnScreen(location);
             if (rawX >= location[0] && rawX < location[0] + row.getWidth()
                     && rawY >= location[1] && rawY < location[1] + row.getHeight()) return i;

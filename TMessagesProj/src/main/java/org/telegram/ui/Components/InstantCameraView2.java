@@ -436,7 +436,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         startedNotificationSent = false;
         stopNotificationSent = false;
         lastVisibleDurationMs = 0L;
-        progressView.setRecording(false);
         progressView.setProgress(0f);
         showInitialPlaceholder();
         beginRoundRecording(delegate);
@@ -589,6 +588,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             return;
         }
         if (state != 1 && state != 4 || pendingSend != null) return;
+        prepareRecorderSendTransition();
         long duration = getCurrentDurationMs();
         if (duration < MINIMUM_DURATION_MS) {
             NotificationCenter.getInstance(currentAccount).postNotificationName(
@@ -771,7 +771,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private void setRecordingUiFrameClockActive(boolean active) {
         if (active == recordingUiFallbackRegistered) return;
         recordingUiFallbackRegistered = active;
-        progressView.setRecording(active);
         lastPreviewUiFrameRealtimeNs = 0L;
         if (active) {
             Choreographer60FpsContent.getInstance().addFrameCallback(

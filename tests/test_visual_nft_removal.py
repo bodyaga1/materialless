@@ -35,7 +35,8 @@ def test_native_gift_tab_and_profile_decoration_remain():
     assert "new GiftSheet" in java_block(profile, "private void onGiftPermiumClicked()")
     assert "new GiftSheet" in java_block(chat, "case OPTION_GIFT:")
     assert "GiftSheet.GiftCell.Factory.asStarGift(0, userGift," in gifts
-    assert "boolean hasGifts = giftsContainer != null && (userInfo" in shared
+    assert "boolean hasGifts = giftsContainer != null && (giftsContainer.hasLoadedGifts()" in shared
+    assert "userInfo.stargifts_count > 0" in shared
     assert "info.stargifts_count > 0" in shared
     assert "SharedLocalPremium.nameStatus(user)" in profile
     assert "SharedLocalPremium.nameStatus(user)" in settings

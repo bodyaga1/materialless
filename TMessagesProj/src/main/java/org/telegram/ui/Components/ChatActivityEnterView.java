@@ -13056,9 +13056,14 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void onResume() {
+        isPaused = false;
         app.exteraless.appearance.InputPlate.onHook(this); // materialless: подложка под панелью ввода
         refreshComposerTypeface();
-        isPaused = false;
+        // Reconcile the visible composer after an external activity or fragment returns.
+        if (InputPlate.styled(this)) {
+            InputPlate.place(this);
+            invalidate();
+        }
         // [VOICE-FIELD-KEEP] a paused voice restored in this chat brings its field text back (the draft may land a bit later)
         if (org.telegram.ui.VoiceLive.VoiceLive.isFieldMode()) {
             for (long d : new long[]{150, 500, 1200}) {
@@ -22548,7 +22553,9 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public boolean canShowPlateAction() {
-        return !destroyed && !isPaused && dictationButtonsHidden == 0f && !richDraftActive
+        // Fragment pause is not a visual composer mode: it can still be drawn
+        // during external-activity and predictive-back transitions.
+        return !destroyed && dictationButtonsHidden == 0f && !richDraftActive
                 && audioToSend == null && videoToSendMessageObject == null
                 && (botWebViewButton == null || botWebViewButton.getVisibility() != VISIBLE);
     }
@@ -22587,6 +22594,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                     new app.exteraless.components.ComposerActionButton.Delegate() {
                         @Override
                         public void onPrimary(app.exteraless.components.ComposerActionState.Action action) {
+                            if (isPaused || !canShowPlateAction() || recordingAudioVideo) return;
                             if (action == app.exteraless.components.ComposerActionState.Action.BOT) {
                                 if (botCommandsMenuButton != null) botCommandsMenuButton.performClick();
                             } else if (canShowPlateEditAttachment()) {
@@ -22600,6 +22608,7 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                         @Override
                         public void onSilentToggle() {
+                            if (isPaused || !canShowPlateAction() || recordingAudioVideo) return;
                             if (notifyButton != null) notifyButton.performClick();
                         }
 

@@ -106,6 +106,7 @@ import java.util.List;
 import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.SectionMotion;
 import app.exteraless.appearance.ProfileDropdownMotion;
+import app.exteraless.appearance.ProfileDropdownCorners;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.utils.AndroidUtil;
 import xyz.nextalone.nagram.NaConfig;
@@ -1890,6 +1891,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
 
     private void onSlideAnimationEnd(final boolean backAnimation) {
         clearHorizontalBackGesture();
+        if (profileBackCorners != null) {
+            profileBackCorners.clear();
+            profileBackCorners = null;
+        }
         if (profileBackMotion != null) {
             profileBackMotion.clear();
             profileBackMotion = null;
@@ -2062,6 +2067,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         if (routeMotionEnabled && currentFragment instanceof ProfileActivity
                 && ((ProfileActivity) currentFragment).profileDropdownSource() == lastFragment) {
             profileBackMotion = new ProfileDropdownMotion(fragmentView);
+            profileBackCorners = new ProfileDropdownCorners(containerView);
             profileBackProgress = 0f;
             useActionBarCrossfade = false;
         }
@@ -2243,6 +2249,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private boolean predictiveBackLeft;
 
     private ProfileDropdownMotion profileBackMotion;
+    private ProfileDropdownCorners profileBackCorners;
     private float profileBackProgress;
 
     private void applyProfileBackProgress(float progress) {
@@ -2250,7 +2257,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         final float visible = 1f - profileBackProgress;
         final int travel = Math.max(containerView.getMeasuredHeight(), AndroidUtilities.displaySize.y);
         containerView.setTranslationY(ProfileDropdownMotion.offset(travel, visible));
-        containerView.setAlpha(ProfileDropdownMotion.alpha(visible));
+        containerView.setAlpha(1f); // Opaque curtain during drag, commit and reversal.
         profileBackMotion.update(visible);
         setInnerTranslationX(profileBackProgress * containerView.getMeasuredWidth());
     }

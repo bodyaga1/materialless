@@ -95,7 +95,7 @@ def test_redesign_routes_and_reversal():
     assert "if (drawDivider && !isCardStyle())" in TOPICS
     assert RAIL.count("configureOpenAnimator(openAnimator)") == 3
     assert "cancelOpeningForGesture();" in RAIL
-    assert "currentActionBarView.setAlpha(expressiveTopics() ? openedProgress : 1f)" in RAIL
+    assert "currentActionBarView.setAlpha(expressiveTopics() ? forumHeaderAlpha(openedProgress) : 1f)" in RAIL
 
 def test_standalone_forum_bottom_panel_uses_join_state_and_safe_insets():
     layout = java_block(TOPICS, "public View createView(Context context)")

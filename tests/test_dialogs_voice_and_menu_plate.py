@@ -66,7 +66,8 @@ def test_overflow_plate_does_not_depend_on_stale_menu_width(tmp_path):
     assert "float alpha = separateAlpha[i] * previewChromeFactor();" in bar
     assert "bottomPreviewChromeProgress < 0f ? 1f : bottomPreviewChromeProgress" in java_block(bar, "private float previewChromeFactor()")
     assert "float alpha = item.getAlpha() * fadeT;" in bar
-    assert "openMenuOverlay.takesAnchorSurface() ? 0f : item.getAlpha()" in bar
+    assert "separateReserved[separateCount] = item == openMenuItem && openMenuOverlay != null && openMenuOverlay.takesAnchorSurface()" in bar
+    assert "separateAlpha[separateCount] = separateReserved[separateCount] ? 0f : item.getAlpha()" in bar
     if not shutil.which("java"):
         pytest.skip("JDK required")
     probe = tmp_path / "AnchorWidthProbe.java"

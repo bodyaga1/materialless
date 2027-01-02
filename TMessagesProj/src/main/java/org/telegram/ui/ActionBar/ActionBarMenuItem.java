@@ -292,7 +292,8 @@ public class ActionBarMenuItem extends FrameLayout {
     }
 
     private boolean usesConnectedHeaderPress() {
-        if (!app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) return false;
+        if (!app.exteraless.features.BuiltInFeatures.groupHeaderButtons()
+                || app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) return false;
         return parentMenu != null && parentMenu.parentActionBar != null && parentMenu.parentActionBar.hasSeparateGlassButtons()
                 || getParent() instanceof SimpleActionBarMenu simple && simple.parentBar.isSolidButtons();
     }

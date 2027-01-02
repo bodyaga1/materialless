@@ -201,6 +201,7 @@ public class ActionBarPopupWindow extends PopupWindow {
         public boolean swipeBackGravityRight;
         public boolean swipeBackGravityBottom;
         public boolean bottomChatPreview;
+        private boolean connectedActionRows;
         private int bottomChatPreviewSurface;
 
         private OnDispatchKeyEventListener mOnDispatchKeyEventListener;
@@ -373,6 +374,9 @@ public class ActionBarPopupWindow extends PopupWindow {
                         return;
                     }
                     int surface = expressiveSurfaceColor(ActionBarPopupWindowLayout.this.resourcesProvider);
+                    if (connectedActionRows) {
+                        surface = ActionBarPopupWindowLayout.this.getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
+                    }
                     float radius = Math.min(expressiveCornerRadius >= 0 ? expressiveCornerRadius : dp(MENU_CORNER_DP),
                             Math.min(getWidth(), getHeight()) / 2f);
                     menuOutline.rewind();
@@ -382,6 +386,11 @@ public class ActionBarPopupWindow extends PopupWindow {
                     customSurfacePaint.setColor(surface);
                     canvas.drawPath(menuOutline, customSurfacePaint);
                     super.dispatchDraw(canvas);
+                    if (connectedActionRows) {
+                        // Rounded row surfaces and their real gaps own the seams; no hairline dividers.
+                        canvas.restoreToCount(save);
+                        return;
+                    }
                     customSurfacePaint.setColor(androidx.core.graphics.ColorUtils.blendARGB(surface, Color.BLACK, .24f));
                     boolean previousRow = false;
                     for (int i = 0; i < getChildCount(); i++) {
@@ -496,6 +505,29 @@ public class ActionBarPopupWindow extends PopupWindow {
             linearLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
             if (scrollView != null) scrollView.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
             if (swipeBackLayout != null) swipeBackLayout.getLayoutParams().width = LayoutHelper.MATCH_PARENT;
+        }
+
+        /** Preserve the native popup and click targets; group only a menu made entirely of action rows. */
+        public boolean setConnectedActionRows(boolean destructiveLast) {
+            ArrayList<ActionBarMenuSubItem> rows = new ArrayList<>();
+            for (int i = 0; i < getItemsCount(); i++) {
+                View item = getItemAt(i);
+                if (item.getVisibility() != VISIBLE) continue;
+                if (!(item instanceof ActionBarMenuSubItem row)) return false;
+                rows.add(row);
+            }
+            if (rows.isEmpty()) return false;
+            connectedActionRows = true;
+            int ordinaryCount = rows.size() - (destructiveLast ? 1 : 0);
+            for (int i = 0; i < rows.size(); i++) {
+                ActionBarMenuSubItem row = rows.get(i);
+                boolean destructive = destructiveLast && i == ordinaryCount;
+                row.setConnectedPopupRow(i == 0 || destructive, i == ordinaryCount - 1 || destructive, destructive);
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) row.getLayoutParams();
+                lp.topMargin = i == 0 ? 0 : dp(destructive ? 8 : 2);
+                row.setLayoutParams(lp);
+            }
+            return true;
         }
 
         public boolean canScrollBottomPreviewMenu() {

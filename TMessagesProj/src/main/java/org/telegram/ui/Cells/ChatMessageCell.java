@@ -6062,8 +6062,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
 
-        if (expressiveRoundPlayback != null) expressiveRoundPlayback.resetMotion();
-
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -13285,16 +13283,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         if (currentMessageObject.type == MessageObject.TYPE_ROUND_VIDEO
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings()) {
             if (expressiveRoundPlayback == null) {
-                expressiveRoundPlayback = new app.exteraless.player.RoundVideoPlaybackProgress();
+                expressiveRoundPlayback = new app.exteraless.player.RoundVideoPlaybackProgress(getContext());
             }
-            expressiveRoundPlayback.bind(currentMessageObject.currentAccount,
-                    currentMessageObject.getDialogId(), currentMessageObject.getId());
             float opacity = roundProgressAlpha * (!hasLinkPreview ? 1f - getVideoTranscriptionProgress() : 1f);
             int accent = getThemedColor(Theme.key_featuredStickers_addButton);
             expressiveRoundPlayback.draw(canvas, rect, audioProgress, roundSeekbarOutProgress, roundSeekbarOutAlpha,
-                    opacity, roundToPauseProgress, Math.max(0f, inset - AndroidUtilities.dpf2(.6f)),
-                    accent, this, playing && !drawPause && mediaController.isPlayingMessageAndReadyToDraw(currentMessageObject),
-                    photoImage.getVisible());
+                    opacity, accent);
             if (pauseProgress > 0) {
                 float radius = rect.width() / 2f;
                 seekbarRoundX = (float) (rect.centerX() + Math.sin(Math.toRadians(-360 * audioProgress + 180)) * radius);
@@ -13305,7 +13299,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             return;
         }
-        if (expressiveRoundPlayback != null) expressiveRoundPlayback.resetMotion();
 
         int oldAplha = -1;
         if (roundProgressAlpha != 1f || !hasLinkPreview && getVideoTranscriptionProgress() > 0) {
@@ -18509,7 +18502,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             }
             clipContent = true;
         }
-        drawContent(canvas, false);
+        // Floating forwarding previews draw their content in the parent. Inline
+        // standalone previews have no such parent; render their native text here.
+        drawContent(canvas, currentMessageObject.preview && drawInlinePreviewText());
 
         if (expiredStoryView != null && expiredStoryView.visible) {
             expiredStoryView.draw(canvas, this);

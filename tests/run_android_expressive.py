@@ -61,6 +61,8 @@ def generate(out):
                  'updater/ChangelogEntries', 'updater/ReleaseChangelog', 'updater/ChangelogSections', 'updater/ExpressiveChangelog', 'updater/ChangelogActivity'):
         base = 'org/telegram/ui/' if path.startswith(('Components/', 'Business/', 'ActionBar/')) else 'app/exteraless/'
         code = source(base + path + '.java')
+        if path == 'appearance/M3CircularProgress':
+            code = code.replace('import com.google.android.material.progressindicator.MateriallessCircularIndicator;', '')
         if path == 'settingslist/MorphingBadgeView':
             # This isolated APK tests layout, not the library's animation engine.
             # The production build uses the actual Material 1.14 LoadingIndicator;
@@ -127,6 +129,7 @@ class LoadingIndicatorDrawable extends Drawable {
     public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
     public int getOpacity() { return PixelFormat.TRANSLUCENT; }
 }''')
+    write('MateriallessCircularIndicator', (ROOT / 'tests/android/TransferIndicatorBridgeStub.java').read_text(encoding='utf-8'))
     resources = source('tw/nekomimi/nekogram/ui/icons/IconsResources.java')
     resources = re.sub(r'^(?:package |import (?:androidx|app.exteraless|xyz.nextalone)\.).*$', '', resources, flags=re.M)
     write('IconsResources', resources.replace('@Nullable', ''))

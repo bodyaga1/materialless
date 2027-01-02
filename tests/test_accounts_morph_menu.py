@@ -33,27 +33,38 @@ public class AccountsGeometryProbe {
         yes(AccountsMenuGeometry.fit(10,4,150,52,0,24,280,600,232,157,56)==null);
         yes(AccountsMenuGeometry.fit(10,90,150,52,0,65,280,150,232,157,56)==null);
         yes(AccountsMenuGeometry.lerp(10,100,0)==10 && AccountsMenuGeometry.lerp(10,100,1)==100);
-        // The player-like spreading must preserve clearance on the entire morph,
-        // including a narrow screen where a full side button cannot fit.
-        for(int w:new int[]{280,320,390,720}) {
-            float sourceL=w/2f-76, sourceR=w/2f+76;
-            float leftCenter=sourceL-8-24, rightCenter=sourceR+8+24;
-            var target=AccountsMenuGeometry.fit((int)sourceL,290,152,52,0,24,w,780,232,157,56);
-            var left=AccountsMenuGeometry.side(leftCenter,48,5,target.left-7,true);
-            var right=AccountsMenuGeometry.side(rightCenter,48,target.left+target.width+7,w-5,false);
-            yes(left.center() <= leftCenter+1 && right.center()>=rightCenter-1);
-            for (int i=0;i<=100;i++) {
-                float t=i/100f;
-                float lc=AccountsMenuGeometry.lerp(leftCenter,left.center(),t);
-                float rc=AccountsMenuGeometry.lerp(rightCenter,right.center(),t);
-                float lw=48*AccountsMenuGeometry.lerp(1,left.scale(),t);
-                float rw=48*AccountsMenuGeometry.lerp(1,right.scale(),t);
-                float ml=AccountsMenuGeometry.lerp(sourceL,target.left,t);
-                float mr=AccountsMenuGeometry.lerp(sourceR,target.left+target.width,t);
-                if (lw>0.01f) yes(lc+lw*.5f<=ml+.01f);
-                if (rw>0.01f) yes(rc-rw*.5f>=mr-.01f);
+        // A 4dp-seam row sits 16dp inside the card. Reserve the full
+        // 48/52dp buttons first; the menu adapts to the remaining width.
+        for(int w:new int[]{280,320,390,720}) for(int side:new int[]{48,52}) {
+            for(int inset:new int[]{12,16,24}) {
+                int sourceL=inset+side+4, sourceR=w-inset-side-4;
+                float leftCenter=sourceL-4-side/2f, rightCenter=sourceR+4+side/2f;
+                var left=AccountsMenuGeometry.side(leftCenter,side,5,sourceL,7,true);
+                var right=AccountsMenuGeometry.side(rightCenter,side,w-5,sourceR,7,false);
+                var target=AccountsMenuGeometry.fit(sourceL,290,sourceR-sourceL,52,
+                        left.menuLimit(),24,right.menuLimit(),780,232,157,56);
+                yes(target!=null && left.center()<leftCenter && right.center()>rightCenter);
+                for (int i=0;i<=100;i++) {
+                    float t=i/100f;
+                    float lc=AccountsMenuGeometry.lerp(leftCenter,left.center(),t);
+                    float rc=AccountsMenuGeometry.lerp(rightCenter,right.center(),t);
+                    float ml=AccountsMenuGeometry.lerp(sourceL,target.left,t);
+                    float mr=AccountsMenuGeometry.lerp(sourceR,target.left+target.width,t);
+                    yes(lc+side*.5f<=ml+.01f && rc-side*.5f>=mr-.01f);
+                    yes(lc-side*.5f>=5 && rc+side*.5f<=w-5);
+                }
             }
         }
+        // Both directions use the same reveal, and the glyphs have faded out
+        // before the clipping edge intersects them on the return trip.
+        yes(AccountsMenuGeometry.rowReveal(49,50,100,8)==0f);
+        yes(AccountsMenuGeometry.rowReveal(50,50,100,8)==0f);
+        yes(AccountsMenuGeometry.rowReveal(54,50,100,8)==.5f);
+        yes(AccountsMenuGeometry.rowReveal(58,50,100,8)==1f);
+        yes(AccountsMenuGeometry.rowReveal(-54,-50,0,8)==0f);
+        yes(AccountsMenuGeometry.rowReveal(-46,-50,0,8)==.5f);
+        yes(AccountsMenuGeometry.rowReveal(-42,-50,0,8)==1f);
+        yes(AccountsMenuGeometry.rowReveal(100,100,100,8)==1f);
         for(int i=1;i<=100;i++)yes(AccountsMenuGeometry.lerp(10,100,i/100f)>AccountsMenuGeometry.lerp(10,100,(i-1)/100f));
     }
 }
@@ -154,7 +165,13 @@ def test_real_settings_action_paths_and_lifetime_are_preserved():
 
 
 def test_side_buttons_share_overlay_animation_and_restore_every_exit():
-    assert 'findSideButtons(centered)' in MENU
+    assert 'findSideButtons(anchor, centered' in MENU
+    assert 'spread.left, top, spread.right' in MENU
+    assert 'button.apply(progress)' in MENU
+    assert 'setScaleX' not in MENU and 'setScaleY' not in MENU
+    assert 'row.setAlpha(Math.min(alpha, horizontal))' in MENU
+    assert 'row.getAlpha() < .5f' in MENU
+    assert 'text.setMaxLines(2)' in MENU
     assert 'for (SideButton button : sideButtons) button.apply(' in java_block(MENU,'private void setProgress(')
     assert 'button.apply(0f)' in java_block(MENU,'private void remove(')
     assert 'anchor.setAlpha(0f)' in java_block(MENU,'private void attach(')

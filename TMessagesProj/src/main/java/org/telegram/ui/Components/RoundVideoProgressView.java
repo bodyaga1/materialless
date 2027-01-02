@@ -29,7 +29,6 @@ public final class RoundVideoProgressView extends FrameLayout {
     private final float ringInset;
 
     private float progress;
-    private boolean recording;
     private boolean recorderPanel;
     private boolean iosStyle;
     private app.exteraless.camera.ZentibaRoundVisual zentibaVisual;
@@ -64,13 +63,6 @@ public final class RoundVideoProgressView extends FrameLayout {
         invalidate();
     }
 
-    public void setRecording(boolean recording) {
-        if (this.recording == recording) return;
-        this.recording = recording;
-        if (!recording && expressiveRing != null) expressiveRing.resetMotion();
-        invalidate();
-    }
-
     public void setRecorderPanel(boolean active) {
         if (recorderPanel == active) return;
         recorderPanel = active;
@@ -79,14 +71,7 @@ public final class RoundVideoProgressView extends FrameLayout {
 
     public void setIosStyle(boolean iosStyle) {
         this.iosStyle = iosStyle;
-        if (expressiveRing != null) expressiveRing.resetMotion();
         invalidate();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        if (expressiveRing != null) expressiveRing.resetMotion();
     }
 
     @Override
@@ -106,15 +91,15 @@ public final class RoundVideoProgressView extends FrameLayout {
             iosProgressPaint.setAlpha(Math.round(progressPaint.getAlpha() * .6f));
             if (zentibaVisual == null) canvas.drawArc(arcBounds, -90f, progress * 360f, false, iosProgressPaint);
         } else if (app.exteraless.camera.LocalRoundVideoShape.selected() != 0) {
-            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
+            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress(getContext());
             expressiveRing.drawShapedRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
-                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                    BuiltInFeatures.expressiveSettings() || recorderPanel);
         } else if (BuiltInFeatures.expressiveSettings() || recorderPanel) {
-            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress();
+            if (expressiveRing == null) expressiveRing = new RoundVideoPlaybackProgress(getContext());
             expressiveRing.drawRecording(canvas, arcBounds, progress, progressPaint.getAlpha() / 255f,
-                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);
+                    Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
         } else {
-            if (expressiveRing != null) expressiveRing.resetMotion();
             canvas.drawOval(arcBounds, backgroundPaint);
             canvas.drawArc(arcBounds, -90f, progress * 360f, false, progressPaint);
         }

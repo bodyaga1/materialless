@@ -12,7 +12,7 @@ BAR = (ROOT / "ActionBar/ActionBar.java").read_text()
 
 
 def test_saved_header_uses_native_actions_and_paired_surface():
-    assert "&& (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {" in CHAT
+    assert "final boolean iosHeaderLayout = avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions();" in CHAT
     assert "actionBar.setGroupChatHeaderActions(useSavedHeaderActions());" in CHAT
     assert "showSearchAsIcon = useSavedHeaderActions() || showSearchAsIcon && !isTitleCentered();" in CHAT
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in CHAT
@@ -64,7 +64,7 @@ class SavedHeaderProbe {
             p.isInsideContainer=(mask&64)!=0;
             p.inPreviewMode=(mask&128)!=0;
             check(p.useSavedHeaderActions()==(mask==0));
-            BuiltInFeatures.nativeHeader=true;check(!p.useSavedHeaderActions());BuiltInFeatures.nativeHeader=false;
+            BuiltInFeatures.nativeHeader=true;check(p.useSavedHeaderActions()==(mask==0));BuiltInFeatures.nativeHeader=false;
             p.inBubbleMode=true;
             check(!p.useSavedHeaderActions());
         }

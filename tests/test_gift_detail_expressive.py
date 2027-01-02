@@ -52,7 +52,7 @@ class ExpressiveGiftDetailTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("java"), "Java required")
     def test_collapse_endpoints_and_pinned_body_boundary(self):
         methods = "\n".join(java_block(GIFT, s) for s in (
-            "static float giftPinnedTop(", "static float giftCollapseFraction(", "static float giftCompactHeight(",
+            "static float giftSheetTop(", "static float giftCollapseFraction(", "static float giftCompactHeight(",
         ))
         harness = """
 class GiftCollapseTest {
@@ -79,15 +79,18 @@ class GiftCollapseTest {
                         previous = visible;
                     }
                     near(previous, compact);
-                    for (int opened : new int[]{0, 100, 300}) {
-                        for (int i = 0; i <= 100; i++) {
-                            float raw = opened - distance * i / 100;
-                            float top = giftPinnedTop(raw, opened, distance);
-                            near(top, opened);
-                            near(giftCollapseFraction(top - raw, distance), i / 100f);
+                    for (int free : new int[]{-300, -100, 0, 100, 300}) {
+                        int E = Math.round(expanded), M = 400, V = E + M + free;
+                        for (int i = 0; i <= (int) distance; i++) {
+                            float top = giftSheetTop(V, E, M, i, distance);
+                            near(top, Math.max(0, free + i));
+                            float raw = top - i;
+                            near(giftCollapseFraction(top - raw, distance), i / distance);
+                            // Sender follows displayed hero without introducing a second gap.
+                            near(raw + expanded, top + expanded - i);
+                            if (free + i >= 0) near(raw + E + M, V);
                         }
-                        float raw = opened - distance - 20;
-                        near(giftPinnedTop(raw, opened, distance), Math.max(0, opened - 20));
+                        near(giftSheetTop(V, E, M, (int) Math.ceil(distance) + 20, distance), Math.max(0, free + distance));
                     }
                     assert expanded - distance - 50 < compact; // body can scroll underneath pinned header
                     near(giftCollapseFraction(0, distance), 0); // reverse reaches expanded
@@ -152,7 +155,8 @@ def test_short_gift_sheet_has_scroll_range_and_wraps_native_prices(tmp_path):
     assert 'giftViewport + giftMaxScroll' in container
     assert 'setMeasuredDimension(MeasureSpec.getSize(widthSpec), Math.max(0, getLayoutParams().height))' in container
     assert 'giftScroller.onInterceptTouchEvent(event)' in container and 'giftScroller.onTouchEvent(event)' in container
-    assert 'giftOpeningTop() - giftScrollY()' in container
+    assert 'giftVisualTop(0) - giftScrollY()' in container
+    assert 'giftOpeningTop() - giftScrollY()' in container  # accessibility fallback when hero cannot morph
     assert 'giftScroller.smoothScrollTo(0, next)' in container
     assert 'recyclerListView.setVisibility(active ? INVISIBLE : VISIBLE)' in container
     assert 'container.usesGiftScroller() && container.giftScrollY() > 0' in java_block(GIFT,"protected boolean canDismissWithSwipe()")
@@ -252,9 +256,9 @@ def test_material_gift_top_gap_matches_side_gap_without_adding_a_second_margin(t
     # True layout inset keeps the full metadata visible at max scroll, even when
     # the available viewport is short. Both expanded and compact origins share it.
     scroll_range = java_block(GIFT, "static int giftScrollRange(")
-    pinned_top = java_block(GIFT, "static float giftPinnedTop(")
+    sheet_top = java_block(GIFT, "static float giftSheetTop(")
     probe = tmp_path / "GiftGapGeometry.java"
-    probe.write_text("class GiftGapGeometry {" + scroll_range + pinned_top + """
+    probe.write_text("class GiftGapGeometry {" + scroll_range + sheet_top + """
       public static void main(String[] args) {
         for(float density : new float[]{1,1.25f,2,2.7f,3.5f}){
           int side=(int)Math.ceil(14*density), local=(int)Math.ceil(4*density),extra=side-local;
@@ -265,7 +269,7 @@ def test_material_gift_top_gap_matches_side_gap_without_adding_a_second_margin(t
                 int range=giftScrollRange(viewport,hero+extra,details,opening,100);
                 assert opening+hero+extra+details-range<=viewport;
                 for(int scroll=0;scroll<=range;scroll++){
-                    float raw=opening-scroll,outer=giftPinnedTop(raw,opening,100);
+                    float outer=giftSheetTop(viewport,hero+extra,details,scroll,100),raw=outer-scroll;
                     float heroOrigin=outer+extra, heroBg=heroOrigin+local;
                     assert Math.abs(heroBg-outer-side)<.01f;
                 }
@@ -337,6 +341,11 @@ class GiftPagerClock {
         float unpagedTop(){return natural;}
         void updateTranslations(){}
         void setGiftPagerOffset(float off){giftPagerOffset=off;}
+        void setSharedGiftFooter(boolean shared){}
+        boolean canDrawGiftFooter(){return true;}
+        float giftCollapseProgress(){return .5f;}
+        int giftBodyScroll(){return 0;}
+        void applyGiftScrollState(float collapse,int body){}
         """+container_methods+r"""
     }
     class Sheet {ContainerView container;View actionView=new View();}
@@ -347,6 +356,7 @@ class GiftPagerClock {
     boolean useMaterialGiftPaging(){return true;}
     boolean isDismissed(){return false;}
     int getMeasuredWidth(){return width;}
+    void invalidate(){}
     """+methods+transform+r"""
     static void near(float a,float b){if(Math.abs(a-b)>.02f)throw new AssertionError(a+" != "+b);}
     static void check(boolean b){if(!b)throw new AssertionError();}
@@ -410,3 +420,71 @@ class GiftPagerClock {
     assert "clearGiftHandoff()" in java_block(GIFT, "protected void onDetachedFromWindow()", after="private class ContainerView")
     assert "container.stopGiftHandoffAnimation()" in java_block(GIFT, "public void dismiss()")
     assert "!isAttachedToWindow() || isDismissed()" in java_block(GIFT, "private void finishGiftHandoff()")
+
+
+def test_gift_pager_preserves_collapse_and_fixed_footer(tmp_path):
+    methods = "\n".join(java_block(GIFT, marker) for marker in (
+        "static int giftScrollForState(", "static float giftCollapseFraction(",
+        "static float giftSheetTop(", "static int giftScrollRange(", "static float giftPagerTop(",
+    ))
+    probe = tmp_path / "GiftScrollState.java"
+    probe.write_text("class GiftScrollState {" + methods + r"""
+      static void near(float a,float b){assert Math.abs(a-b)<1.01f : a+" != "+b;}
+      public static void main(String[] args){
+        for(int fromDistance:new int[]{50,130,220})for(int toDistance:new int[]{80,180,270})
+          for(int viewport:new int[]{400,800,1200})for(int fromBody:new int[]{100,240,900})for(int toBody:new int[]{80,250,1000}){
+            int hero=310, E=hero+10;
+            int fromMax=giftScrollRange(viewport,E,fromBody,Math.max(0,viewport-E-fromBody),fromDistance);
+            int toMax=giftScrollRange(viewport,E,toBody,Math.max(0,viewport-E-toBody),toDistance);
+            for(int fromScroll=0;fromScroll<=fromMax;fromScroll++){
+              float p=giftCollapseFraction(fromScroll,fromDistance);
+              int body=Math.max(0,fromScroll-fromDistance);
+              int toScroll=giftScrollForState(toMax,toDistance,p,body);
+              assert toScroll>=0 && toScroll<=toMax;
+              near(Math.min(p,1f)*toDistance,Math.min(toScroll,toDistance));
+              int expectedBody=Math.min(body,Math.max(0,toMax-toDistance));
+              if(p==1f){assert toScroll>=toDistance; assert toScroll-toDistance==expectedBody;}
+              float start=giftSheetTop(viewport,E,fromBody,fromScroll,fromDistance);
+              float end=giftSheetTop(viewport,E,toBody,toScroll,toDistance);
+              for(int i=0;i<=10;i++){
+                float shared=giftPagerTop(start,end,i*32,320);
+                near(shared,start+(end-start)*i/10f);
+              }
+              // When content fits, no gap between the last row's reserved footer space and bottom edge.
+              if(end>0)near(end+E+toBody-toScroll,viewport);
+            }
+          }
+        assert giftScrollForState(150,129.2f,1f,0)==130;
+      }
+    }""")
+    subprocess.run(["java", "-ea", str(probe)], check=True)
+    align = java_block(GIFT, "private void alignGiftPageTops(")
+    assert align.index("to.applyGiftScrollState(") < align.index("float fromTop =")
+    assert "from.setSharedGiftFooter(shareFooter)" in align and "to.setSharedGiftFooter(shareFooter)" in align
+    assert "from.canDrawGiftFooter() && to.canDrawGiftFooter()" in align
+    footer = java_block(GIFT, "private void drawGiftPagerFooter(")
+    assert "footer.draw(canvas)" in footer and "footer.getLeft(), footer.getY()" in footer
+    assert "getTranslationX()) <= Math.abs" in footer
+    assert "fromReady && !from.sharedGiftFooter" in footer and "toReady && !to.sharedGiftFooter" in footer
+    assert "saveLayerAlpha(" in footer and "footer.getAlpha()" in footer
+    touch = java_block(GIFT, "public boolean dispatchTouchEvent(MotionEvent event)", after="viewPager = new ViewPagerFixed(context)")
+    assert "isPaging() && event.getY() >= active.sheet().buttonContainer.getY()" in touch
+    assert "!isPaging() && (giftPagerHandoffPending || active != container || !Float.isNaN(active.pendingGiftCollapse))" in touch
+    gate = java_block(GIFT, "private boolean canDrawGiftFooter()")
+    assert "buttonContainer.getVisibility() == VISIBLE" in gate and "buttonContainer.getAlpha() > 0f" in gate
+    assert "child == buttonContainer && sharedGiftFooter" in java_block(GIFT, "protected boolean drawChild(")
+    finish = java_block(GIFT, "private void finishGiftPaging()")
+    assert finish.index("container.pendingGiftCollapse = selected.giftCollapseProgress()") < finish.index("set(selectedSheet.savedStarGift, giftsList)")
+    layout = java_block(GIFT, "protected void onLayout(boolean changed, int left, int top, int right, int bottom)", after="private class ContainerView")
+    assert layout.index("applyGiftScrollState(pendingGiftCollapse, pendingGiftBodyScroll)") < layout.index("finishGiftHandoff()")
+    config = java_block(GIFT, "private void configureGiftDetails()")
+    assert "Float.isNaN(container.pendingGiftCollapse)" in config
+    assert "dp(expressive ? 12 + 48 + 12 : 12 + 48 + 8)" in config
+    assert "Float.isNaN(pendingGiftCollapse)" in java_block(GIFT, "protected void onDetachedFromWindow()", after="private class ContainerView")
+    hero = java_block(GIFT, "private void updateGiftCollapse(float scroll)")
+    assert ": displayedHeight;" in hero  # no unused trailing header padding on normal gifts
+    surface = java_block(GIFT, "private void updateGiftDetailSurface()")
+    assert "lp.leftMargin = lp.rightMargin = dp(expressive ? 0 : 4)" in surface
+    assert "afterTableTextView.setMinimumHeight(expressive ? dp(44) : 0)" in surface
+    assert "giftSenderRow.getMeasuredHeight()" in GIFT
+    assert "top + dp(5)" in java_block(GIFT,"protected void dispatchDraw(@NonNull Canvas canvas)",after="private class ContainerView")

@@ -811,10 +811,6 @@ public final class InputPlate {
         if (att == null || emo.getWidth() <= 0 || cont.getWidth() <= 0) {
             return;
         }
-        if (att.getWidth() <= 0 && !noAttach(view, st) && !view.canShowPlateEditAttachment()) {
-            return;
-        }
-
         if (st.tfc != null) {
             st.tfc.setClipChildren(false);
             // отступ сверху (подложка выше родной) иначе обрезает всё, что рисуется выше него
@@ -1251,24 +1247,23 @@ public final class InputPlate {
                 if (al.getScaleY() != 1f) al.setScaleY(1f);
                 if (al.getVisibility() != View.VISIBLE) al.setVisibility(View.VISIBLE);
             }
-            if (!st.actionVisible && att.getVisibility() != View.VISIBLE) att.setVisibility(View.VISIBLE);
+            // The replacement owns the slot. Keep the native view measured,
+            // but never expose it for a frame merely to obtain its geometry.
+            if (att.getVisibility() == View.GONE) att.setVisibility(View.INVISIBLE);
             if (att.getAlpha() != 1f) att.setAlpha(1f);
         }
         if ((preview || handingOff) && att.getVisibility() != View.INVISIBLE) {
             // Only the bin, then the actual material attachment action, may occupy this slot.
             att.setVisibility(View.INVISIBLE);
         }
-        if (!editAttachment && att.getWidth() <= 0) {
-            return;
-        }
-
         att.setPivotX(att.getWidth() / 2f);
         att.setPivotY(att.getHeight() / 2f);
         float f = D / Math.max(1, Math.max(att.getWidth(), att.getHeight()));
         att.setScaleX(f);
         att.setScaleY(f);
         // общий центр строки: скрепка, «таблетка», эмодзи, текст и круг справа
-        final float cy = rowCenter(view, editAttachment ? emo : att, s);
+        final boolean useEmojiAnchor = editAttachment || att.getWidth() <= 0 || att.getHeight() <= 0;
+        final float cy = rowCenter(view, useEmojiAnchor ? emo : att, s);
         st.cy = cy;
         adjustTopViewRoom(view, st, s, cy);
         updatePlateTop(view, st, s, cy);
@@ -1282,7 +1277,7 @@ public final class InputPlate {
         }
         final app.exteraless.components.ComposerActionButton action = view.updatePlateComposerAction(Math.round(D), showAction);
         st.actionVisible = showAction && action != null && action.getVisibility() == View.VISIBLE;
-        if (action != null && (handingOff || st.trashHandoffStyled)) {
+        if (action != null && (showAction || handingOff || st.trashHandoffStyled)) {
             final float progress = handingOff ? Math.max(0f, trashHandoff) : 1f;
             action.setPivotX(D / 2f);
             action.setPivotY(D / 2f);
@@ -1332,7 +1327,7 @@ public final class InputPlate {
             // столько же откладываем от левого края (210); так в любой высоте поля
             final float emoGap = D / 2f - 1.5f * s;
             emo.setTranslationX(210f * s + emoGap + shift * s - emo.getWidth() / 2f - emo.getLeft());
-            float rowOffset = editAttachment ? cy - nativeCenterY(view, emo) : att.getTranslationY();
+            float rowOffset = useEmojiAnchor ? cy - nativeCenterY(view, emo) : att.getTranslationY();
             emo.setTranslationY(rowOffset + 1.5f * s);
         }
 

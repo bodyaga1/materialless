@@ -124,6 +124,6 @@ def test_selection_does_not_replace_pills_with_generic_blur():
     assert "canvas.drawRoundRect(0, y - radius" in mode
     assert "ChatHeaderUiHelper.getHeaderButtonFillColor(resourceProvider)" in mode
     shared = java_block(BAR, "public ActionBarMenu createActionMode(boolean needTop, String tag)")
-    assert "if (separateGlassButtons && ActionBar.this.glassMode)" in shared
-    assert "actionMode.setSeparateButtons(separateGlassButtons)" in shared
+    assert "if (separateGlassButtons && !nativeIosGlassLayout && ActionBar.this.glassMode)" in shared
+    assert "actionMode.setSeparateButtons(separateGlassButtons && !nativeIosGlassLayout)" in shared
     assert "drawSolidShape(canvas, cx - radius" in shared

@@ -34,18 +34,22 @@ final class AccountsMenuGeometry {
         return a + (b - a) * Math.max(0, Math.min(1, t));
     }
 
-    /** Fit each neighboring control into the remaining physical space.
-     * Its center moves outward, and on narrow screens it shrinks rather than overlapping. */
-    record Side(float center, float scale) {}
+    /** Reserve both the full side button and clearance before sizing the menu. */
+    record Side(float center, int menuLimit) {}
 
-    static Side side(float center, float width, float low, float high, boolean left) {
-        float space = Math.max(0f, high - low);
-        float fitted = Math.min(width, space);
-        float next = left ? Math.min(center, high - fitted / 2f)
-                : Math.max(center, low + fitted / 2f);
-        next = space <= 0f ? (left ? low : high)
-                : Math.max(low + fitted / 2f, Math.min(high - fitted / 2f, next));
-        return new Side(next, width <= 0f ? 0f : fitted / width);
+    static Side side(float center, float width, int outer, int sourceEdge, int gap, boolean left) {
+        final float half = width / 2f;
+        final float next = left ? Math.min(center, outer + half) : Math.max(center, outer - half);
+        final int limit = left ? Math.min(sourceEdge, (int) Math.ceil(next + half + gap))
+                : Math.max(sourceEdge, (int) Math.floor(next - half - gap));
+        return new Side(next, limit);
+    }
+
+    /** The moving edge must reach a label before it is drawn. A row already
+     * clipped by the scroll viewport may fade in over the final few pixels. */
+    static float rowReveal(float edge, float contentEnd, float targetEnd, float fade) {
+        float start = Math.min(contentEnd, targetEnd - fade);
+        return lerp(0f, 1f, (edge - start) / fade);
     }
 
     private AccountsMenuGeometry() {}

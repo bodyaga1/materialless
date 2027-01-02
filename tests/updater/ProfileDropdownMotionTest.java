@@ -76,19 +76,19 @@ public class ProfileDropdownMotionTest {
 
         Gesture gesture = new Gesture();
         gesture.applyProfileBackProgress(.5f);
-        check(gesture.containerView.translationY == -400 && gesture.containerView.alpha == .5f,
-                "Back gesture folds profile upward with progress");
+        check(gesture.containerView.translationY == -400 && gesture.containerView.alpha == 1f,
+                "Back gesture moves the opaque profile upward with progress");
         check(gesture.innerTranslationX == 200 && gesture.behind.effect != null,
                 "Navigation progress and background blur follow the gesture");
         gesture.applyProfileBackProgress(.25f);
-        check(gesture.containerView.translationY == -200 && gesture.containerView.alpha > .5f,
+        check(gesture.containerView.translationY == -200 && gesture.containerView.alpha == 1f,
                 "Reversing the gesture restores the profile continuously");
         gesture.applyProfileBackProgress(0f);
         check(gesture.containerView.translationY == 0 && gesture.containerView.alpha == 1f && gesture.behind.effect == null,
                 "Cancellation restores the visible profile and clears blur");
         gesture.applyProfileBackProgress(1f);
-        check(gesture.containerView.translationY == -800 && gesture.containerView.alpha == 0f && gesture.behind.effect == null,
-                "Completion fully reveals the previous screen");
+        check(gesture.containerView.translationY == -800 && gesture.containerView.alpha == 1f && gesture.behind.effect == null,
+                "Completion fully reveals the previous screen by moving the opaque profile offscreen");
     }
 
     static void check(boolean value, String message) {

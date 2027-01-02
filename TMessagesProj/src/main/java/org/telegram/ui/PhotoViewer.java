@@ -2873,12 +2873,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
 
             if (withProgressAnimation) {
                 if (animatedProgressValue != 1 || currentProgress != 1) {
-                    boolean rotate = M3CircularProgress.rotateTransfer();
-                    if (rotate) radOffset += 360 * dt / 3000.0f;
+                    boolean animate = M3CircularProgress.animateTransfer();
+                    if (M3CircularProgress.rotateTransfer()) radOffset += 360 * dt / 3000.0f;
                     float progressDiff = currentProgress - animationProgressStart;
                     if (Math.abs(progressDiff) > 0) {
                         currentProgressTime += dt;
-                        if (currentProgressTime >= 300) {
+                        if (!animate || currentProgressTime >= 300) {
                             animatedProgressValue = currentProgress;
                             animationProgressStart = currentProgress;
                             currentProgressTime = 0;
@@ -2886,7 +2886,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                             animatedProgressValue = animationProgressStart + progressDiff * decelerateInterpolator.getInterpolation(currentProgressTime / 300.0f);
                         }
                     }
-                    postInvalidate = rotate || progressDiff != 0;
+                    postInvalidate = M3CircularProgress.rotateTransfer() || progressDiff != 0;
                 }
 
                 if (animatedAlphaValue > 0 && previousBackgroundState != -2) {
@@ -2915,6 +2915,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         }
 
         public void setProgress(float value, boolean animated) {
+            animated &= M3CircularProgress.animateTransfer();
             if (!animated) {
                 animatedProgressValue = value;
                 animationProgressStart = value;
@@ -3073,7 +3074,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     progressPaint.setAlpha((int) (255 * alpha));
                 }
                 progressRect.set(x + diff, y + diff, x + sizeScaled - diff, y + sizeScaled - diff);
-                app.exteraless.appearance.M3CircularProgress.drawTransfer(canvas, progressRect, -90 + radOffset, Math.max(4, 360 * animatedProgressValue), progressPaint);
+                app.exteraless.appearance.M3CircularProgress.drawTransfer(canvas, progressRect, -90 + radOffset, M3CircularProgress.transferSweep(animatedProgressValue), progressPaint);
                 updateAnimation(true);
             } else {
                 updateAnimation(false);

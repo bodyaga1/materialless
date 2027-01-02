@@ -3435,7 +3435,7 @@ public class ChatActivity extends BaseFragment implements
      * of the simple headers, on frosted glass crossfaded from the glass of the buttons.
      */
     private void setupHeaderMenuOverlay(ViewGroup parentView) {
-        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() || headerItem == null || (inPreviewMode && chatMode != MODE_PINNED) || isInsideContainer || parentChatActivity != null || !(fragmentView instanceof FrameLayout)) {
+        if (headerItem == null || (inPreviewMode && chatMode != MODE_PINNED) || isInsideContainer || parentChatActivity != null || !(fragmentView instanceof FrameLayout)) {
             return;
         }
         if (glassBackgroundSourceFrostedRenderNode != null) {
@@ -5395,10 +5395,12 @@ public class ChatActivity extends BaseFragment implements
         });
 
         ActionBarMenu menu = actionBar.createMenu();
-        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                && (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {
-            // The iOS layout is independently selectable from the Material 3
-            // header toggle, but uses the same opaque themed button surfaces.
+        final boolean iosHeaderLayout = avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions();
+        actionBar.setNativeIosGlassLayout(iosHeaderLayout
+                && app.exteraless.features.BuiltInFeatures.originalTelegramHeaders());
+        if (iosHeaderLayout) {
+            // Same measured title/avatar layout; original mode draws native glass,
+            // whereas Materialless presets keep their thematic solid surfaces.
             actionBar.setSeparateGlassButtons(true);
         }
         // The centered/Saved layout may independently enable opaque header buttons.
@@ -5865,24 +5867,18 @@ public class ChatActivity extends BaseFragment implements
         navbarContentDrawableFactory.setSourceRootView(viewPositionWatcher, parentView);
         scrimBlur3Factory.setSourceRootView(viewPositionWatcher, parentView);
 
-        if (headerItem != null && !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+        if (headerItem != null) {
             headerItem.setBlurredBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuBackground(resourceProvider));
         }
 
         contentView.setOccupyStatusBar(!inBubbleMode && !isInsideContainer && !inPreviewMode);
 
-        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-            actionBar.setupNativeHeader();
-            if (isReport()) {
-                ThemeBind.backgroundColor(actionBar, Theme.key_actionBarActionModeDefault, getResourceProvider());
-                ThemeBind.actionBarItemsColor(actionBar, Theme.key_actionBarActionModeDefaultIcon, getResourceProvider(), false);
-            }
-        } else {
-            actionBar.setupGlass(
+        // Original Telegram uses the upstream glass scaffold, not the flat
+        // fallback and not the independently selected Materialless surface.
+        actionBar.setupGlass(
                 glassBackgroundDrawableFactory,
                 BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate),
                 ChatObject.isForum(currentChat));
-        }
         app.exteraless.appearance.ChatHeaderUiHelper.applyChatHeaderGlassStyle(actionBar);
         actionBar.setCommentSearchTransition(isComments);
         animatorSearchFieldVisibility.setInterpolator(actionBar.useCommentSearchTransition()
@@ -9301,13 +9297,9 @@ public class ChatActivity extends BaseFragment implements
             hashtagSearchTabs.setVisibility(View.GONE);
             hashtagSearchTabs.setTabs(searchViewPager.createTabsView(true, ViewPagerFixed.SELECTOR_TYPE_BUBBLE_STYLE));
             hashtagSearchTabs.setPadding(0, dp(7.66f), 0, dp(7.66f));
-            if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-                ThemeBind.backgroundColor(hashtagSearchTabs, Theme.key_chat_topPanelBackground, themeDelegate);
-            } else {
-                hashtagSearchTabs.setBackground(glassBackgroundDrawableFactory.create(hashtagSearchTabs)
+            hashtagSearchTabs.setBackground(glassBackgroundDrawableFactory.create(hashtagSearchTabs)
                     .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(resourceProvider))
                     .setRadius(dp(18)).setPadding(dp(7f)));
-            }
 
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
@@ -10596,36 +10588,29 @@ public class ChatActivity extends BaseFragment implements
                 }
             };
             actionBarSearchTags.setVisibility(View.GONE);
-            if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-                ThemeBind.backgroundColor(actionBarSearchTags, Theme.key_chat_topPanelBackground, themeDelegate);
-            } else {
-                actionBarSearchTags.setBlurredFactory(
+            actionBarSearchTags.setBlurredFactory(
                     glassBackgroundDrawableFactory,
                     BlurredBackgroundProviderImpl.topPanelChatActivityTags(resourceProvider)
-                );
-            }
+            );
             contentView.addView(actionBarSearchTags, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 38, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(3), 0, 0));
         }
 
         checkUi_topPanelLayoutWidth();
-        // Original Telegram is a flat, theme-colored stack; it does not use either
-        // the selected Materialless panel surface or the independent composer's glass.
-        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-            topPanelLayout.setNativeHeaderStyle(true);
-        } else {
-            final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled();
-            final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
-                    : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
-            final var topPanelBackground = topPanelFactory.create(topPanelLayout)
-                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
-                    .setRadius(dp(18))
-                    .setPadding(dp(7));
-            if (!nativeTopPanel) {
-                topPanelBackground.setLiquidGlassEffectAllowed(
-                        app.exteraless.features.BuiltInFeatures.plateStyle() == app.exteraless.appearance.PlateStyle.LIQUID);
-            }
-            topPanelLayout.setBlurredBackground(topPanelBackground);
+        // Native pins, translation and mini-players share Telegram's own
+        // rounded glass stack with its hardware/Lite Mode fallback.
+        final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled()
+                || app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
+        final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
+                : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
+        final var topPanelBackground = topPanelFactory.create(topPanelLayout)
+                .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
+                .setRadius(dp(18))
+                .setPadding(dp(7));
+        if (!nativeTopPanel) {
+            topPanelBackground.setLiquidGlassEffectAllowed(
+                    app.exteraless.features.BuiltInFeatures.plateStyle() == app.exteraless.appearance.PlateStyle.LIQUID);
         }
+        topPanelLayout.setBlurredBackground(topPanelBackground);
 
         if (chatMode == MODE_SEARCH && !isFeedSearch()) {
             animatorSearchResultAsListVisibility.setValue(true, false);
@@ -42278,6 +42263,7 @@ public class ChatActivity extends BaseFragment implements
             return;
         }
 
+        instantCameraView.prepareRecorderSendTransition();
         final InstantCameraViewBase.InstantViewCameraContainer cameraContainer = instantCameraView.getCameraContainer();
         AnimatorSet allAnimators = new AnimatorSet();
         allAnimators.playTogether(
@@ -45094,6 +45080,7 @@ public class ChatActivity extends BaseFragment implements
                                     AnimatorSet animatorSet = new AnimatorSet();
 
                                     cameraContainer.setImageReceiver(imageReceiver);
+                                    instantCameraView.prepareRecorderSendTransition();
 
                                     AnimatorSet allAnimators = new AnimatorSet();
                                     if (instantCameraView.usesZentibaSendTransition()) {
@@ -55191,8 +55178,7 @@ public class ChatActivity extends BaseFragment implements
 
     /** Saved Messages is an organizer, not a peer with a right-side profile avatar. */
     private boolean useSavedHeaderActions() {
-        return !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                && app.exteraless.appearance.AppearanceConfig.iosChatHeader()
+        return app.exteraless.appearance.AppearanceConfig.iosChatHeader()
                 && chatMode == MODE_DEFAULT && isSavedMessagesSidebar()
                 && startLoadFromDate == 0 && !isInsideContainer && !inPreviewMode && !inBubbleMode;
     }
@@ -55256,8 +55242,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private boolean canShowCenteredTitle(ChatActivity parentFragment) {
-        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                || !app.exteraless.appearance.AppearanceConfig.iosChatHeader()) {
+        if (!app.exteraless.appearance.AppearanceConfig.iosChatHeader()) {
             return false;
         }
         if (parentFragment == null) {
@@ -55565,9 +55550,6 @@ public class ChatActivity extends BaseFragment implements
 
         app.exteraless.appearance.ChatHeaderUiHelper.setupChatTopFade(chatActivityFadeView, actionBar,
             getThemedColor(app.exteraless.appearance.ChatHeaderUiHelper.getChatFadeColorKey()), (int) fadeHeight);
-        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-            chatActivityFadeView.setFadeTopAlpha(0);
-        }
         checkUi_headerPlate();
     }
 
@@ -55632,8 +55614,7 @@ public class ChatActivity extends BaseFragment implements
     private float getTopPanelHeightWithPadding(float padding) {
         ChatActivity chatActivity = parentChatActivity != null ? parentChatActivity : this;
         if (chatActivity.topPanelLayout == null) return 0;
-        return chatActivity.topPanelLayout.getAnimatedHeightWithPadding(
-                app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() ? 0 : padding);
+        return chatActivity.topPanelLayout.getAnimatedHeightWithPadding(padding);
     }
 
     private void checkUi_topPanelLayoutVisibility() {
@@ -55649,9 +55630,8 @@ public class ChatActivity extends BaseFragment implements
                 * (1f - getHashtagTabsShownT());
 
             final boolean separate = pinnedPlateStyle();
-            final boolean nativeHeader = app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
-            final int edge = nativeHeader ? 0 : separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
-            final int vertical = nativeHeader ? 0 : dp(7);
+            final int edge = separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
+            final int vertical = dp(7);
             topPanelLayout.setMaterialChatSpacing(separate);
             topPanelLayout.setPadding(edge + (int) sideMenu, vertical, edge, vertical);
         }

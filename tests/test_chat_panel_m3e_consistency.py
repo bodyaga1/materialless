@@ -19,7 +19,8 @@ def test_shared_row_geometry_and_rapid_reply_switch(tmp_path):
     for method in ('private void drawSharedBackground(', 'protected boolean drawChild(', 'protected void dispatchDraw('):
         block = java_block(stack, method)
         assert 'setMaterialRowBounds(' in block and 'materialRowRadius()' in block
-    assert 'nativeHeaderStyle' in java_block(stack, 'protected void dispatchDraw(')
+    assert 'drawSharedBackground(canvas)' in java_block(stack, 'protected void dispatchDraw(')
+    assert 'nativeHeaderStyle' not in stack
     assert 'Gravity.END | Gravity.CENTER_VERTICAL' in java_block(translate, 'public void applyGlassMenuStyle()')
     assert 'Theme.key_chat_searchPanelText' in java_block(translate, 'public void updateColors()')
     assert 'setIndependentBackground(addProfilePictureButton' in java_block(chat, 'private void createAddProfilePictureButton()')

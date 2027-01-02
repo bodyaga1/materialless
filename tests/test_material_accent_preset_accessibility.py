@@ -54,14 +54,15 @@ def test_saved_preset_swatches_fit_large_font_without_changing_normal_height():
     assert 'presetButtons.setGravity(Gravity.CENTER_VERTICAL)' in create
 
 
-def test_preset_strip_wraps_in_vertical_scroll_and_centers_mixed_cards():
+def test_preset_strip_fits_without_horizontal_scroll_and_centers_mixed_cards():
     from itertools import product
     source=(MAIN/'java/app/exteraless/settings/MaterialAccentActivity.java').read_text()
     create=java_block(source,'public View createView(')
     outer=(MAIN/'java/org/telegram/ui/Components/SectionsScrollView.java').read_text()
     assert 'class SectionsScrollView extends ScrollView' in outer and 'onMeasure(' not in outer
-    assert 'scroll.addView(form);' in create and 'presetScroll.addView(presetButtons);' in create
-    assert 'form.addView(presetScroll, ExpressiveStyle.row(-1, -2, 0, 0));' in create
+    assert 'scroll.addView(form, -1, -2);' in create
+    assert 'HorizontalScrollView' not in source
+    assert 'form.addView(presetButtons, ExpressiveStyle.row(-1, -2, 0, 0));' in create
     assert 'presetButtons.setGravity(Gravity.CENTER_VERTICAL);' in create
     method=java_block(source,'private void addPresetButton(')
     assert 'button.setMinimumHeight(dp(54));' in method

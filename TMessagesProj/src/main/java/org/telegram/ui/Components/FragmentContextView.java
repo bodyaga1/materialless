@@ -2984,9 +2984,11 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     }
 
     private void updateAudioSurfaceBackground() {
-        if (hasMaterialMusicBar() || hasMaterialVoiceBar()) {
-            // Both the music card and voice pill paint their own rounded surface.
-            // No stock rectangular backing (including during theme changes).
+        if (hasMaterialMusicBar() || hasMaterialVoiceBar()
+                || fragment instanceof ChatActivity && !usesRedesignedTopPlayer()) {
+            // Redesigned players draw their own plate; Original Telegram chats
+            // get the shared glass from ChatActivityTopPanelLayout. Never cover
+            // either with the stock rectangular backing.
             frameLayout.setBackground(null);
             frameLayout.setTag(null);
         } else {

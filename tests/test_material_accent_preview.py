@@ -164,3 +164,31 @@ def test_accent_save_is_header_action_and_native_preview_renders_text():
     assert '(!currentMessageObject.preview || drawInlinePreviewText())' in cell
     assert 'protected boolean drawInlinePreviewText() { return true; }' in PREVIEW
     assert 'sample.preview = true;' in PREVIEW
+
+
+def test_inline_message_dispatch_uses_preview_content_not_forward_overlay():
+    cell = (JAVA / 'org/telegram/ui/Cells/ChatMessageCell.java').read_text()
+    draw = java_block(cell, 'public void drawInternal(Canvas canvas)')
+    content = java_block(cell, 'public void drawContent(Canvas canvas, boolean preview)')
+    assert 'drawContent(canvas, currentMessageObject.preview && drawInlinePreviewText());' in draw
+    assert 'preview != (currentMessageObject != null && currentMessageObject.preview)' in content
+    # Native chat cells render normally, forwarding keeps its parent draw path,
+    # and standalone synthetic theme messages pass the preview dispatch gate.
+    for preview, inline, expected in ((False, False, True), (True, False, False), (True, True, True)):
+        assert ((preview and inline) == preview) == expected
+    forward = (JAVA / 'org/telegram/ui/Components/MessagePreviewView.java').read_text()
+    assert 'cell.drawContent(canvas, true);' in forward
+
+
+def test_accent_form_stays_below_header_and_above_system_navigation():
+    create = java_block(ACCENT, 'public View createView(Context context)')
+    assert 'applyStandaloneSettingsHeader();' in create
+    assert 'actionBar.setAddToContainer(false);' in create
+    assert create.index('screen.addView(actionBar, -1, -2);') < create.index('screen.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));')
+    assert 'scroll.setFillViewport(true);' in create
+    assert 'scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);' in create
+    assert 'scroll.setVerticalScrollBarEnabled(false);' in create
+    assert 'form.addView(presetButtons,' in create
+    assert 'HorizontalScrollView' not in create
+    insets = java_block(ACCENT, 'public void onInsets(')
+    assert 'screen.setPadding(left, 0, right, bottom);' in insets

@@ -690,8 +690,17 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
 
     // ---------- появление и место на экране ----------
 
+    private boolean recorderControlsVisible = true;
+
+    public void setRecorderControlsVisible(boolean visible) {
+        recorderControlsVisible = visible;
+        if (!visible) cancelZoomInput();
+        setImportantForAccessibility(visible ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        applyAppearProgress();
+    }
+
     private void applyAppearProgress() {
-        setAlpha(openAlpha * appearProgress);
+        setAlpha(recorderControlsVisible ? openAlpha * appearProgress : 0f);
         final float scale = appearProgress * 0.1f + 0.9f;
         setScaleX(scale);
         setScaleY(scale);
@@ -788,7 +797,7 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
     public void setOpenAlpha(float value) {
         if (openAlpha != value) {
             openAlpha = value;
-            setAlpha(value * appearProgress);
+            setAlpha(recorderControlsVisible ? value * appearProgress : 0f);
         }
     }
 
@@ -888,7 +897,7 @@ public class InstantCameraZoomSlider extends CameraZoomSliderView {
     @Override
     @SuppressLint("ClickableViewAccessibility")
     public boolean onTouchEvent(MotionEvent event) {
-        if (!isEnabled() || getAlpha() < 0.5f) {
+        if (!recorderControlsVisible || !isEnabled() || getAlpha() < 0.5f) {
             return false;
         }
         return super.onTouchEvent(event);

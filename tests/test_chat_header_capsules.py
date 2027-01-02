@@ -19,7 +19,7 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     header = (ROOT / "app/exteraless/appearance/HeaderPlate.java").read_text()
     backup = (ROOT / "tw/nekomimi/nekogram/helpers/SettingsBackupPolicy.java").read_text()
     width = java_block(chat, "private void checkUi_topPanelLayoutWidth()")
-    assert "final int vertical = nativeHeader ? 0 : dp(7)" in width
+    assert "final int vertical = dp(7)" in width
     assert "topPanelLayout.setPadding(edge + (int) sideMenu, vertical, edge, vertical)" in width
     assert "pinnedPlateRect.set(left, inset, right, panel.getHeight() - inset)" in chat
     assert "getItemSpacing()" in stack and "Math.max(0, visible - 1) * spacing" in animated
@@ -90,7 +90,7 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
         for(boolean m:new boolean[]{false,true}){
             m3=m;
             original=false;check(getTopPanelTranslationY(12,4,.5f)==(m ? 9f : 5f));
-            original=true;check(getTopPanelTranslationY(12,4,.5f)==10f);
+            original=true;check(getTopPanelTranslationY(12,4,.5f)==(m ? 9f : 5f));
         }
         check(chatHeaderStackBlur());values.put(HEADER_PLATE_BLUR,false);check(!chatHeaderStackBlur());
         values.put(CHAT_HEADER_STACK_BLUR,true);check(chatHeaderStackBlur());
@@ -130,6 +130,10 @@ def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path)
             boolean md3Music, voice, materialChatSpacing;
             static final int STYLE_AUDIO_PLAYER=1;
             int currentStyle=STYLE_AUDIO_PLAYER;
+            static class ChatActivity {}
+            Object fragment;
+            boolean original=false;
+            boolean usesRedesignedTopPlayer(){return !original;}
             static class Theme {static final int key_inappPlayerBackground=17;}
             int getThemedColor(int color){return color;}
             boolean hasMaterialVoiceBar(){return currentStyle==STYLE_AUDIO_PLAYER && !md3Music && voice;}
@@ -171,6 +175,13 @@ def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path)
             check(ctx.frameLayout.background==null && p.hasIndependentPlate(ctx.parent));
             p.materialChatSpacing=false;check(!p.hasIndependentPlate(ctx.parent));
             ctx.voice=false;ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background!=null && ctx.frameLayout.tag!=null);
+            // Original Telegram chat mini-player draws on the parent's native glass.
+            ctx.fragment=new FragmentContextView.ChatActivity();ctx.original=true;
+            ctx.updateAudioSurfaceBackground();
+            check(ctx.frameLayout.background==null && ctx.frameLayout.tag==null);
+            check(!p.hasIndependentPlate(ctx.parent));
+            ctx.original=false;ctx.updateAudioSurfaceBackground();
             check(ctx.frameLayout.background!=null && ctx.frameLayout.tag!=null);
             // Calls are not treated as music, even with a stale music flag.
             ctx.currentStyle=2;ctx.md3Music=true;

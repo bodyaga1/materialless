@@ -398,7 +398,9 @@ public class MaterialTest extends Instrumentation {
             Bitmap quarter=Bitmap.createBitmap(dp(60),dp(60),Bitmap.Config.ARGB_8888);
             M3CircularProgress.drawTransfer(new Canvas(quarter),new RectF(dp(6),dp(6),dp(54),dp(54)),rotation,90,paint);
             int visible=0,outside=0;
-            for(int y=0;y<quarter.getHeight();y++)for(int x=0;x<quarter.getWidth();x++)if(quarter.getPixel(x,y)!=0){
+            // The newly gapped remaining track is intentionally muted.
+            // Check the opaque active indicator's placement, not track pixels.
+            for(int y=0;y<quarter.getHeight();y++)for(int x=0;x<quarter.getWidth();x++)if((quarter.getPixel(x,y)>>>24)>128){
                 visible++;if(x<dp(28)||y>dp(32))outside++;
             }
             check(visible>0&&outside==0,"transfer rotated away from twelve o'clock "+rotation);

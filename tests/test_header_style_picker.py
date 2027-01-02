@@ -121,6 +121,7 @@ class HeaderPresetProbe {
         BuiltInFeatures.master=true;
         check(getHeaderStyle()==2 && isSeparateButtonsStyle());
         BuiltInFeatures.stored=3; check(getHeaderStyle()==3 && !isSeparateButtonsStyle());
+        check(getEdgeMargin()==AndroidUtilities.dp(6) && getHeaderGap(3)==AndroidUtilities.dp(6));
         check(BuiltInFeatures.originalTelegramHeaders() && !BuiltInFeatures.headerRedesignsEnabled() && isSeparateControlsStyle());
         legacy=true; backdrop=true; ios=true; check(!isSeparateButtonsStyle() && isSeparateControlsStyle());
         ActionBar reused=new ActionBar(); reused.separate=true;
@@ -145,8 +146,9 @@ def test_ios_header_places_avatar_and_title_in_independent_touchable_plates():
     chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text()
     bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
     avatar = (JAVA / "org/telegram/ui/Components/ChatAvatarContainer.java").read_text()
-    assert "&& (avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions())) {" in chat
-    assert "!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()" in chat
+    assert "final boolean iosHeaderLayout = avatarContainer.hasSeparatedCenteredHeader() || useSavedHeaderActions();" in chat
+    assert "actionBar.setNativeIosGlassLayout(iosHeaderLayout" in chat
+    assert "originalTelegramHeaders()" not in java_block(chat, "private boolean canShowCenteredTitle(")
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in chat
     assert "case MODE_SEARCH, MODE_SAVED, MODE_QUICK_REPLIES, MODE_WELCOME_MESSAGES, MODE_EDIT_BUSINESS_LINK -> false" in chat
     measure = java_block(bar, "protected void measureChildWithMargins(")
@@ -193,14 +195,134 @@ def test_live_header_preview_is_reusable_theme_aware_and_draft_only():
     assert "RenderEffect.createBlurEffect" in PICKER
 
 
-def test_original_header_hides_ineffective_legacy_header_switches_without_mutating_them():
+def test_original_header_keeps_ios_option_orthogonal_to_material(tmp_path):
     source = (JAVA / 'app/exteraless/settings/OpenExteraAppearanceActivity.java').read_text()
     rows = java_block(source, 'private void addAppearanceBasicsRows()')
     assert 'BuiltInFeatures.headerRedesignsEnabled() ? addRow("md3ChatHeader") : -1' in rows
-    assert 'BuiltInFeatures.headerRedesignsEnabled() ? addRow("iosChatHeader") : -1' in rows
+    assert 'BuiltInFeatures.redesignsEnabled() ? addRow("iosChatHeader") : -1' in rows
     assert 'AppearanceConfig.newChatHeaderStyle()' in java_block(source, 'private int md3SelectedCount()')
     assert 'AppearanceConfig.iosChatHeader()' in java_block(source, 'private int iosSelectedCount()')
     assert 'if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.newChatHeaderStyle.setConfigBool(enable);' in java_block(source, 'private void toggleAllMd3Styles()')
-    assert 'if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.iosChatHeader.setConfigBool(enable);' in java_block(source, 'private void toggleAllIosStyles()')
+    assert 'setIosChatHeaderEnabled(enable);' in java_block(source, 'private void toggleAllIosStyles()')
     assert 'MD3_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)' in source
-    assert 'IOS_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)' in source
+    assert 'IOS_STYLE_COUNT - (BuiltInFeatures.redesignsEnabled() ? 0 : 1)' in source
+    assert 'AppearanceConfig.iosChatHeader(), false, true)' in source
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    controller = java_block(source, "private void setIosChatHeaderEnabled(boolean enabled)")
+    f = tmp_path / "IosSwitch.java"
+    f.write_text("""
+class IosSwitch {
+    static class BuiltInFeatures {
+        static final String HEADER_STYLE="header_style";
+        static int selected=3;static boolean master=true;
+        static boolean redesignsEnabled(){return master;}
+        static boolean originalTelegramHeaders(){return selected==3;}
+        static void setInt(String key,int v){selected=v;}
+    }
+    static class AppearanceConfig {
+        static Pref iosChatHeader=new Pref();
+        static class Pref {boolean value;void setConfigBool(boolean v){value=v;}}
+    }
+    """ + controller + """
+    static void check(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args) {
+        IosSwitch p=new IosSwitch();
+        // Toggle is a deliberate user choice; ordinary Original leaves the saved iOS flag untouched.
+        p.setIosChatHeaderEnabled(true);
+        check(BuiltInFeatures.selected==3 && AppearanceConfig.iosChatHeader.value);
+        p.setIosChatHeaderEnabled(false);
+        check(BuiltInFeatures.selected==3 && !AppearanceConfig.iosChatHeader.value);
+        BuiltInFeatures.selected=2;p.setIosChatHeaderEnabled(true);
+        check(BuiltInFeatures.selected==2 && AppearanceConfig.iosChatHeader.value);
+        BuiltInFeatures.selected=3;BuiltInFeatures.master=false;p.setIosChatHeaderEnabled(false);
+        check(BuiltInFeatures.selected==3 && AppearanceConfig.iosChatHeader.value);
+    }
+}
+""")
+    subprocess.run(["javac", str(f)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "IosSwitch"], check=True)
+
+
+def test_native_ios_uses_same_geometry_and_actual_glass_factory():
+    bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
+    chat = (JAVA / "org/telegram/ui/ChatActivity.java").read_text()
+    config = (JAVA.parent / "kotlin/app/exteraless/appearance/AppearanceConfig.kt").read_text()
+    assert "BuiltInFeatures.redesignsEnabled() && iosChatHeader.Bool()" in config
+    assert "originalTelegramHeaders()" not in java_block(chat,"private boolean canShowCenteredTitle(")
+    assert "originalTelegramHeaders()) value = nativeIosGlassLayout;" in java_block(bar,"public void setSeparateGlassButtons(")
+    draw = java_block(bar,"private void drawSolidShape(")
+    assert "nativeIosGlassLayout && glassFactory != null" in draw
+    assert "glassFactory.create(this)" in draw and ".setColorProvider(glassColorProvider)" in draw
+    assert "glass.setBounds(left + inset - p, top + inset - p, right - inset + p, bottom - inset + p)" in draw
+    assert draw.index("glass.draw(canvas)") < draw.index("getHeaderButtonFillColor")
+    assert "glassButtonDrawIndex = 0" in java_block(bar,"protected void dispatchDraw(",after="private Path sectionsPath;")
+    assert "separateGlassButtons && !nativeIosGlassLayout" in java_block(bar,"public void setItemsColor(")
+    assert "isSeparateButtonsStyle()" in java_block(chat,"public boolean pinnedPlateStyle()")
+
+
+def test_native_ios_glass_geometry_alpha_and_pool_reuse(tmp_path):
+    if not shutil.which("javac"):
+        pytest.skip("JDK required")
+    bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
+    draw = java_block(bar, "private void drawSolidShape(").replace("app.exteraless.appearance.", "").replace("android.graphics.Color.", "Color.")
+    probe = tmp_path / "IosGlassProbe.java"
+    probe.write_text("""
+import java.util.ArrayList;
+class IosGlassProbe {
+    static int dp(int d){return d;}
+    static class Color {static int alpha(int c){return c>>>24;}}
+    static class RectF {
+        float l,t,r,b;
+        void set(float l,float t,float r,float b){this.l=l;this.t=t;this.r=r;this.b=b;}
+        float height(){return b-t;}
+    }
+    static class Paint {void setColor(int c){} void setAlpha(int a){}}
+    static class Canvas {
+        int solid,glass;
+        void drawRoundRect(RectF r,float x,float y,Paint p){solid++;}
+    }
+    static class ChatHeaderUiHelper {
+        static int getHeaderButtonFillColor(Object p){return 0xff303030;}
+        static float localCornerRadius(Object p,float r){return r;}
+        static int getHeaderOutlineColor(Object p){return 0;}
+        static void drawHeaderOutline(Canvas c,Paint p,RectF r,float radius,int color,float a){}
+    }
+    static class BlurredBackgroundDrawable {
+        int l,t,r,b,padding,alpha;float radius;Object provider;
+        BlurredBackgroundDrawable setColorProvider(Object p){provider=p;return this;}
+        BlurredBackgroundDrawable setPadding(int p){padding=p;return this;}
+        void setRadius(float r){radius=r;}
+        void setBounds(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}
+        void setAlpha(int a){alpha=a;}
+        void draw(Canvas c){c.glass++;}
+    }
+    static class Factory {int created;BlurredBackgroundDrawable create(Object owner){created++;return new BlurredBackgroundDrawable();}}
+    final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables=new ArrayList<>();
+    final Factory glassFactory=new Factory();
+    final Object glassColorProvider=new Object(),resourcesProvider=new Object();
+    final RectF separateRect=new RectF();final Paint separatePaint=new Paint();
+    boolean nativeIosGlassLayout=true;int glassButtonDrawIndex;
+    """+draw+"""
+    static void ck(boolean b){if(!b)throw new AssertionError();}
+    public static void main(String[] args) {
+        IosGlassProbe a=new IosGlassProbe(); Canvas c=new Canvas();
+        a.drawSolidShape(c,4,8,62,66,6,1f);
+        a.drawSolidShape(c,76,8,300,66,6,.5f);
+        ck(c.glass==2 && c.solid==0 && a.glassFactory.created==2);
+        var d=a.glassButtonDrawables.get(0);
+        ck(d.l==4 && d.t==8 && d.r==62 && d.b==66 && d.padding==6 && d.radius==23 && d.alpha==255);
+        ck(d.provider==a.glassColorProvider);
+        var e=a.glassButtonDrawables.get(1);ck(e.alpha==128 && e.radius==23);
+        a.glassButtonDrawIndex=0;
+        a.drawSolidShape(c,20,20,66,66,0,.4f);
+        ck(a.glassFactory.created==2 && d.l==14&&d.t==14&&d.r==72&&d.b==72&&d.alpha==102);
+        a.nativeIosGlassLayout=false;a.drawSolidShape(c,0,0,70,70,6,1f);
+        ck(c.solid==1 && c.glass==3);
+        a.nativeIosGlassLayout=true;a.drawSolidShape(c,0,0,70,70,6,0f);
+        ck(c.glass==3);
+    }
+}
+""")
+    subprocess.run(["javac",str(probe)],check=True)
+    subprocess.run(["java","-cp",str(tmp_path),"IosGlassProbe"],check=True)

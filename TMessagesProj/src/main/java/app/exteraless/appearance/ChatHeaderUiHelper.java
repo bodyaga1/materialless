@@ -127,8 +127,7 @@ public final class ChatHeaderUiHelper {
 
     /** (a + dp(m3 ? -1 : -5)) - b * c. */
     public static float getTopPanelTranslationY(float base, float value, float factor) {
-        final int offset = app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
-                ? 0 : AndroidUtilities.dp(isMaterial3ChatHeaderStyle() ? -1 : -5);
+        final int offset = AndroidUtilities.dp(isMaterial3ChatHeaderStyle() ? -1 : -5);
         return (base + offset) - value * factor;
     }
 
@@ -177,6 +176,7 @@ public final class ChatHeaderUiHelper {
         return switch (style) {
             case 1 -> AndroidUtilities.dp(16);
             case 2 -> AndroidUtilities.dp(4);
+            case 3 -> AndroidUtilities.dp(6); // Telegram's native glass inset.
             default -> getInputEdgeMargin();
         };
     }
@@ -188,7 +188,7 @@ public final class ChatHeaderUiHelper {
         return getHeaderGap(getHeaderStyle());
     }
     public static int getHeaderGap(int style) {
-        return style == 1 || style == 2 ? AndroidUtilities.dp(6) : getInputGap();
+        return style >= 1 && style <= 3 ? AndroidUtilities.dp(6) : getInputGap();
     }
 
     public static int getTitleInsetWithBackButton() {
@@ -318,8 +318,6 @@ public final class ChatHeaderUiHelper {
     }
 
     public static void setupGlassAvatarContainer(ChatAvatarContainer avatarContainer) {
-        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
-            avatarContainer.setGlassMode();
-        }
+        avatarContainer.setGlassMode();
     }
 }

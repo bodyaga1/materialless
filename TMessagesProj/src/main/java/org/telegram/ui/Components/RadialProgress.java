@@ -219,12 +219,12 @@ public class RadialProgress {
 
         if (progress) {
             if (animatedProgressValue != 1) {
-                boolean rotate = M3CircularProgress.animateTransfer();
-                if (rotate) radOffset += 360 * dt / rotationSpeed;
+                boolean animate = M3CircularProgress.animateTransfer();
+                if (animate && (roundRectProgress || M3CircularProgress.rotateTransfer())) radOffset += 360 * dt / rotationSpeed;
                 float progressDiff = currentProgress - animationProgressStart;
                 if (progressDiff > 0) {
                     currentProgressTime += dt;
-                    if (currentProgressTime >= 300) {
+                    if (!animate || currentProgressTime >= 300) {
                         animatedProgressValue = currentProgress;
                         animationProgressStart = currentProgress;
                         currentProgressTime = 0;
@@ -232,7 +232,7 @@ public class RadialProgress {
                         animatedProgressValue = animationProgressStart + progressDiff * decelerateInterpolator.getInterpolation(currentProgressTime / 300.0f);
                     }
                 }
-                if (rotate || progressDiff > 0) invalidateParent();
+                if ((animate && (roundRectProgress || M3CircularProgress.rotateTransfer())) || progressDiff > 0) invalidateParent();
             }
             if (drawMiniProgress) {
                 if (animatedProgressValue >= 1 && previousMiniDrawable != null) {
@@ -295,6 +295,7 @@ public class RadialProgress {
     }
 
     public void setProgress(float value, boolean animated) {
+        animated &= M3CircularProgress.animateTransfer();
         if (drawMiniProgress) {
             if (value != 1 && animatedAlphaValue != 0 && previousMiniDrawable != null) {
                 animatedAlphaValue = 0.0f;
@@ -499,7 +500,7 @@ public class RadialProgress {
                     miniProgressPaint.setAlpha((int) (255 * overrideAlpha));
                 }
                 cicleRect.set(cx - AndroidUtilities.dp(halfSize - 2) * alpha, cy - AndroidUtilities.dp(halfSize - 2) * alpha, cx + AndroidUtilities.dp(halfSize - 2) * alpha, cy + AndroidUtilities.dp(halfSize - 2) * alpha);
-                M3CircularProgress.drawTransfer(canvas, cicleRect, -90 + radOffset, Math.max(4, 360 * animatedProgressValue), miniProgressPaint);
+                M3CircularProgress.drawTransfer(canvas, cicleRect, -90 + radOffset, M3CircularProgress.transferSweep(animatedProgressValue), miniProgressPaint);
                 updateAnimation(true);
             } else {
                 updateAnimation(false);
@@ -539,7 +540,7 @@ public class RadialProgress {
                     finalPaint = progressPaint;
                 }
                 cicleRect.set(progressRect.left + diff, progressRect.top + diff, progressRect.right - diff, progressRect.bottom - diff);
-                drawArc(canvas, cicleRect, -90 + radOffset, Math.max(4, 360 * animatedProgressValue), false, finalPaint);
+                drawArc(canvas, cicleRect, -90 + radOffset, roundRectProgress ? Math.max(4, 360 * animatedProgressValue) : M3CircularProgress.transferSweep(animatedProgressValue), false, finalPaint);
                 updateAnimation(true);
             } else {
                 updateAnimation(false);

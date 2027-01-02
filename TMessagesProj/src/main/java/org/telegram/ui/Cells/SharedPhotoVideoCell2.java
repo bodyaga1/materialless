@@ -49,6 +49,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
@@ -120,6 +121,20 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
 
     public boolean isStory;
     public boolean isStoryUploading;
+    private boolean observingStoryUpload;
+    private final NotificationCenter.NotificationCenterDelegate storyUploadObserver = (id, account, args) -> invalidate();
+
+    private void updateStoryUploadObserver() {
+        boolean observe = attached && isStoryUploading;
+        if (observe == observingStoryUpload) return;
+        observingStoryUpload = observe;
+        if (observe) {
+            NotificationCenter.getInstance(currentAccount).addObserver(storyUploadObserver, NotificationCenter.uploadStoryProgress);
+        } else {
+            NotificationCenter.getInstance(currentAccount).removeObserver(storyUploadObserver, NotificationCenter.uploadStoryProgress);
+        }
+    }
+
     public boolean isStoryPinned;
 
     static long lastUpdateDownloadSettingsTime;
@@ -293,6 +308,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
         }
         isStory = currentMessageObject != null && currentMessageObject.isStory();
         isStoryUploading = currentMessageObject != null && currentMessageObject.uploadingStory != null;
+        updateStoryUploadObserver();
         updateSpoilers2();
         if (messageObject == null) {
             imageReceiver.onDetachedFromWindow();
@@ -785,10 +801,13 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
                     imageReceiver.getCenterX() - r, imageReceiver.getCenterY() - r,
                     imageReceiver.getCenterX() + r, imageReceiver.getCenterY() + r
             );
-            final float a = (System.currentTimeMillis() % 1500L) / 1500f * 360f;
-            float sweep = animatedProgress.set(lerp(0.15f, 0.95f, currentMessageObject != null ? currentMessageObject.getProgress() : 0f)) * 360;
+            final boolean rotate = app.exteraless.appearance.M3CircularProgress.rotateTransfer();
+            final float a = rotate ? (System.currentTimeMillis() % 1500L) / 1500f * 360f : -90f;
+            final float progress = currentMessageObject != null ? currentMessageObject.getProgress() : 0f;
+            float sweep = animatedProgress.set(rotate ? lerp(0.15f, 0.95f, progress) : progress,
+                    !app.exteraless.appearance.M3CircularProgress.animateTransfer()) * 360;
             app.exteraless.appearance.M3CircularProgress.drawTransfer(canvas, AndroidUtilities.rectTmp, a, sweep, progressPaint);
-            if (app.exteraless.appearance.M3CircularProgress.animateTransfer()) invalidate();
+            if (rotate) invalidate();
         }
 
         bounds.set(imageReceiver.getImageX(), imageReceiver.getImageY(), imageReceiver.getImageX2(), imageReceiver.getImageY2());
@@ -1051,6 +1070,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         attached = true;
+        updateStoryUploadObserver();
         if (checkBoxBase != null) {
             checkBoxBase.onAttachedToWindow();
         }
@@ -1072,6 +1092,7 @@ public class SharedPhotoVideoCell2 extends FrameLayout {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         attached = false;
+        updateStoryUploadObserver();
         if (checkBoxBase != null) {
             checkBoxBase.onDetachedFromWindow();
         }

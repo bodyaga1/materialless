@@ -278,7 +278,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         iosGroupRow = addRow("iosStyles");
         if (iosExpanded) {
             iosNavBarRow = addRow("iosNavBar");
-            iosChatHeaderRow = BuiltInFeatures.headerRedesignsEnabled() ? addRow("iosChatHeader") : -1;
+            iosChatHeaderRow = BuiltInFeatures.redesignsEnabled() ? addRow("iosChatHeader") : -1;
         } else {
             iosNavBarRow = iosChatHeaderRow = -1;
         }
@@ -747,8 +747,9 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
             rebuildAllAndSelf(view, enable);
             return;
         } else if (position == iosChatHeaderRow) {
-            AppearanceConfig.iosChatHeader.setConfigBool(!AppearanceConfig.iosChatHeader.Bool());
-            rebuildAllAndSelf(view, AppearanceConfig.iosChatHeader.Bool());
+            final boolean enable = !AppearanceConfig.iosChatHeader();
+            setIosChatHeaderEnabled(enable);
+            rebuildAllAndSelf(view, enable);
             return;
         } else if (position == dividerStyleRow) {
             showSelector(position, getString(R.string.OEAppearanceDividerStyle), new CharSequence[]{
@@ -1107,7 +1108,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                     if (position == iosGroupRow) {
                         cell.setTextAndCheck(getString(R.string.OEAppearanceIosDesign),
                                 iosSelectedCount() > 0, true);
-                        cell.setCollapseArrow(iosSelectedCount() + "/" + (IOS_STYLE_COUNT - (BuiltInFeatures.headerRedesignsEnabled() ? 0 : 1)), !iosExpanded,
+                        cell.setCollapseArrow(iosSelectedCount() + "/" + (IOS_STYLE_COUNT - (BuiltInFeatures.redesignsEnabled() ? 0 : 1)), !iosExpanded,
                                 OpenExteraAppearanceActivity.this::toggleAllIosStyles);
                         break;
                     }
@@ -1154,7 +1155,7 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
                                 AppearanceConfig.iosNavigationBarStyle.Bool(), iosChatHeaderRow >= 0, true);
                     } else if (position == iosChatHeaderRow) {
                         cell.setText(getString(R.string.OEAppearanceIosChatHeader), "",
-                                AppearanceConfig.iosChatHeader.Bool(), false, true);
+                                AppearanceConfig.iosChatHeader(), false, true);
                     }
                     cell.setPad(1);
                     // По умолчанию ячейка этого типа красит текст серым; у exteraGram
@@ -1359,10 +1360,15 @@ public class OpenExteraAppearanceActivity extends MateriallessSectionSettingsAct
         return n;
     }
 
+    /** Only the layout changes; never overwrite the selected header material. */
+    private void setIosChatHeaderEnabled(boolean enabled) {
+        if (BuiltInFeatures.redesignsEnabled()) AppearanceConfig.iosChatHeader.setConfigBool(enabled);
+    }
+
     private void toggleAllIosStyles() {
         boolean enable = iosSelectedCount() == 0;
         AppearanceConfig.iosNavigationBarStyle.setConfigBool(enable);
-        if (BuiltInFeatures.headerRedesignsEnabled()) AppearanceConfig.iosChatHeader.setConfigBool(enable);
+        setIosChatHeaderEnabled(enable);
         if (enable) {
             AppearanceConfig.newNavigationBarStyle.setConfigBool(false);
         }

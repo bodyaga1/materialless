@@ -85,6 +85,7 @@ import app.exteraless.appearance.MaterialMotion;
 import app.exteraless.appearance.PressMorph;
 import app.exteraless.features.BuiltInFeatures;
 import app.exteraless.settingslist.ExpressiveStyle;
+import xyz.nextalone.nagram.NaConfig;
 
 public class MessagePreviewView extends FrameLayout {
 
@@ -2772,9 +2773,9 @@ public class MessagePreviewView extends FrameLayout {
             this.colors = colors;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
+            setBaselineAligned(false);
             setMinimumHeight(dp(54));
             setPaddingRelative(dp(18), dp(8), dp(16), dp(8));
-            setClipChildren(false); // Some installed switch styles draw past the nominal bounds.
             setBackground(PressMorph.Surface.grouped(this, colors.hero, colors.text, 13, 28, 28, 28, 28));
             setFocusable(true);
             ImageView icon = new ImageView(context);
@@ -2792,9 +2793,17 @@ public class MessagePreviewView extends FrameLayout {
                 toggle.setColors(Theme.key_switchTrack, Theme.key_switchTrackChecked, Theme.key_windowBackgroundWhite, Theme.key_windowBackgroundWhite);
                 toggle.setClickable(false);
                 toggle.setFocusable(false);
-                toggle.setScaleX(LocaleController.isRTL ? -1 : 1);
                 toggle.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-                addView(toggle, dp(37), dp(36));
+                // M3 already resolves RTL in its thumb geometry; older styles draw left to right.
+                toggle.setScaleX(LocaleController.isRTL && NaConfig.INSTANCE.getSwitchStyle().Int() != Switch.SWITCH_STYLE_M3 ? -1 : 1);
+                // Keep the native 37dp switch: its Extera and M3 tracks extend outside that width.
+                // A centered slot contains the overflow inside the padded row, instead of clipping it.
+                FrameLayout toggleSlot = new FrameLayout(context);
+                toggleSlot.setClipChildren(false);
+                toggleSlot.setClipToPadding(false);
+                toggleSlot.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                toggleSlot.addView(toggle, LayoutHelper.createFrame(37, 36, Gravity.CENTER));
+                addView(toggleSlot, dp(49), dp(36));
             } else {
                 toggle = null;
                 ImageView arrow = new ImageView(context);

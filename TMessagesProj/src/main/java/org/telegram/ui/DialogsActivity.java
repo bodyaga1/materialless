@@ -368,7 +368,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     private final String ACTION_MODE_SEARCH_DIALOGS_TAG = "search_dialogs_action_mode";
     private boolean rightFragmentTransitionInProgress;
-    private boolean rightFragmentTransitionIsOpen;
     private boolean allowGlobalSearch = true;
 
     private TLRPC.RequestPeerType requestPeerType;
@@ -1006,6 +1005,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (child == blurredView) {
                 return true;
             }
+            // Do not blend two readable headers on top of each other. Keep the
+            // main list's padding animation independent of this visual handoff.
+            int forumHeaderLayer = -1;
+            if (app.exteraless.appearance.ChatCardStyle.enabled()
+                    && (child == actionBar || child == headerPlate || child == fragmentSearchField
+                        || child == filterTabsView || child == dialogStoriesCell || child == topPanelLayout || child == topBubblesFadeView)) {
+                // Main header is fully gone at the midpoint, before the topic header appears.
+                float visibility = RightSlidingDialogContainer.forumHeaderAlpha(1f - getRightSlidingProgress());
+                if (visibility <= 0f) return true;
+                if (visibility < 1f) {
+                    float bottom = child == headerPlate ? getMeasuredHeight() : child.getY() + child.getHeight();
+                    forumHeaderLayer = canvas.saveLayerAlpha(0, 0, getMeasuredWidth(), Math.max(0, bottom),
+                            Math.round(255f * visibility), Canvas.ALL_SAVE_FLAG);
+                }
+            }
             boolean result;
             if (child == viewPages[0] || (viewPages.length > 1 && child == viewPages[1]) || child == topPanelLayout || child == filterTabsView) {
                 canvas.save();
@@ -1041,6 +1055,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else {
                 result = super.drawChild(canvas, child, drawingTime);
             }
+            if (forumHeaderLayer != -1) canvas.restoreToCount(forumHeaderLayer);
             return result;
         }
 
@@ -1186,11 +1201,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 if (fragmentSearchField != null) {
                     fragmentSearchField.setTranslationY(lerp(scrollYOffset + tabsYOffset, -dp(hasStories ? DialogStoriesCell.HEIGHT_IN_DP : 0), rightSlidingProgress) + getSearchFieldAdditionOffset());
                 }
-                float rightFragmentOffset = 0;
-                if (rightFragmentTransitionInProgress) {
-                    float scrollOffset = rightFragmentTransitionIsOpen ? 0 : scrollYOffset;
-                    rightFragmentOffset = -AndroidUtilities.lerp(-scrollOffset, scrollOffset, rightSlidingDialogContainer.openedProgress);
-                }
                 float addH = 0;
                 if (hasStories) {
                     addH += dp(DialogStoriesCell.HEIGHT_IN_DP);
@@ -1198,7 +1208,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 addH += getIdleSearchFieldHeight();
                 addH *= rightSlidingDialogContainer.openedProgress;
 
-                viewPages[0].setTranslationY(rightFragmentOffset - addH);
+                viewPages[0].setTranslationY(-addH);
             } else {
                 if (fragmentSearchField != null) {
                     fragmentSearchField.setTranslationY(lerp(
@@ -1851,6 +1861,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         private int appliedPaddingTop;
         private int lastTop;
         private int lastListPadding;
+        private long forumTransitionAnchorId;
+        private int forumTransitionAnchorOffset;
         private float rightFragmentOpenedProgress;
 
         Paint paint = new Paint();
@@ -1964,6 +1976,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     animationSupportViewsByDialogId = new LongSparseArray<>();
                 }
 
+                animationSupportViewsByDialogId.clear();
                 for (int i = 0; i < animationSupportListView.getChildCount(); i++) {
                     View child = animationSupportListView.getChildAt(i);
                     if (child instanceof DialogCell && child.getBottom() > 0) {
@@ -1976,7 +1989,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             float maxBottom = Integer.MIN_VALUE;
             DialogCell selectedCell = null;
 
-            float scrollOffset = rightFragmentTransitionIsOpen ? 0 : scrollYOffset;
             float hiddenFraction = 0f;
             if (parentPage.layoutManager != null && parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive()) {
                 View archive = parentPage.layoutManager.findViewByPosition(0);
@@ -2014,12 +2026,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             }
                             dialogCell.collapseOffset = (animateToView.getTop() - animationSupportListView.getPaddingTop() + getPaddingTop() - dialogCell.getTop()) * rightFragmentOpenedProgress;
 
-                            if (dialogCell.getTop() + dialogCell.collapseOffset < maxTop) {
-                                maxTop = dialogCell.getTop() + dialogCell.collapseOffset - scrollOffset;
-                            }
+                            maxTop = Math.min(maxTop, dialogCell.getTop() + dialogCell.collapseOffset);
                             float bottom = dialogCell.getTop() + AndroidUtilities.lerp(dialogCell.getMeasuredHeight(), animateToView.getMeasuredHeight(), rightFragmentOpenedProgress);
                             if (bottom + dialogCell.collapseOffset > maxBottom) {
-                                maxBottom = bottom + dialogCell.collapseOffset - scrollOffset;
+                                maxBottom = bottom + dialogCell.collapseOffset;
                             }
                         }
                     }
@@ -2040,7 +2050,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                     canvas.translate(view.getX(), view.getY());
                     if (dialogCell != null) {
-                        dialogCell.rightFragmentOffset = -scrollOffset;
+                        dialogCell.rightFragmentOffset = 0;
                     } else {
                         canvas.saveLayerAlpha(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight(), (int) (255 * (1f - rightFragmentOpenedProgress)), Canvas.ALL_SAVE_FLAG);
                     }
@@ -2098,11 +2108,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 for (int i = 0; i < animationSupportViewsByDialogId.size(); i++) {
                     View view = animationSupportViewsByDialogId.valueAt(i);
                     int position = animationSupportListView.getChildLayoutPosition(view);
-                    if (position < minSupportedViewsPosition && view.getTop() > maxUndrawTop) {
-                        maxUndrawTop = view.getTop();
+                    if (position < minSupportedViewsPosition && view.getBottom() > maxUndrawTop) {
+                        maxUndrawTop = view.getBottom();
                     }
-                    if (position > maxSupportedViewsPosition && view.getBottom() < maxUndrawBottom) {
-                        maxUndrawBottom = view.getBottom();
+                    if (position > maxSupportedViewsPosition && view.getTop() < maxUndrawBottom) {
+                        maxUndrawBottom = view.getTop();
                     }
                 }
                 for (int i = 0; i < animationSupportViewsByDialogId.size(); i++) {
@@ -2116,14 +2126,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         dialogCell.setRightFragmentOpenedProgress(rightFragmentOpenedProgress);
                         dialogCell.setForumRailSelected(dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId());
 
-                        int restoreCount = canvas.save();
+                        if (rightFragmentOpenedProgress == 0f || minSupportedViewsPosition == Integer.MAX_VALUE) continue;
+                        final float y;
                         if (position > maxSupportedViewsPosition) {
-                            canvas.translate(view.getX(), maxBottom + view.getBottom() - maxUndrawBottom);
+                            y = maxBottom + view.getTop() - maxUndrawBottom;
+                        } else if (position < minSupportedViewsPosition) {
+                            y = maxTop + view.getTop() - maxUndrawTop;
                         } else {
-                            canvas.translate(view.getX(), maxBottom + view.getTop() - maxUndrawTop);
+                            continue;
                         }
+                        int restoreCount = canvas.saveLayerAlpha(view.getX(), y, view.getX() + view.getWidth(),
+                                y + view.getHeight(), Math.round(255f * rightFragmentOpenedProgress), Canvas.ALL_SAVE_FLAG);
+                        canvas.translate(view.getX(), y);
                         view.draw(canvas);
-
                         canvas.restoreToCount(restoreCount);
                     }
                 }
@@ -2223,7 +2238,14 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         protected void onMeasure(int widthSpec, int heightSpec) {
             int t = 0;
             int pos = parentPage.layoutManager.findFirstVisibleItemPosition();
-            if (pos != RecyclerView.NO_POSITION && parentPage.itemTouchhelper.isIdle() && !parentPage.layoutManager.hasPendingScrollPosition() && parentPage.listView.getScrollState() != RecyclerView.SCROLL_STATE_DRAGGING) {
+            if (rightFragmentTransitionInProgress && forumTransitionAnchorId != 0 && animationSupportListView != null) {
+                int anchorPosition = parentPage.dialogsAdapter.findDialogPosition(forumTransitionAnchorId);
+                if (anchorPosition >= 0) {
+                    ignoreLayout = true;
+                    parentPage.layoutManager.scrollToPositionWithOffset(anchorPosition, forumTransitionAnchorOffset);
+                    ignoreLayout = false;
+                }
+            } else if (pos != RecyclerView.NO_POSITION && parentPage.itemTouchhelper.isIdle() && !parentPage.layoutManager.hasPendingScrollPosition() && parentPage.listView.getScrollState() != RecyclerView.SCROLL_STATE_DRAGGING) {
                 if (parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive() && parentPage.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN) {
                     // Anchor the first chat after the hidden archive to its own top.
                     pos = Math.max(1, pos);
@@ -2509,36 +2531,37 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             invalidate();
         }
 
-        public void setAnimationSupportView(RecyclerListView animationSupportListView, float scrollOffset, boolean opened, boolean backward) {
-            RecyclerListView anchorListView = animationSupportListView == null ? this.animationSupportListView : this;
+        public void setAnimationSupportView(RecyclerListView animationSupportListView, boolean opened) {
+            RecyclerListView anchorListView = animationSupportListView == null && opened ? this.animationSupportListView : this;
             DialogCell anchorView = null;
-            DialogCell selectedDialogView = null;
             if (anchorListView == null) {
                 this.animationSupportListView = animationSupportListView;
                 return;
             }
             int maxTop = Integer.MAX_VALUE;
-            int padding = 0;//getPaddingTop();
-//            if (hasStories) {
-//                padding -= AndroidUtilities.dp(DialogStoriesCell.HEIGHT_IN_DP);
-//            }
+            int padding = anchorListView.getPaddingTop();
+            Rect decorated = new Rect();
             for (int i = 0; i < anchorListView.getChildCount(); i++) {
                 View child = anchorListView.getChildAt(i);
                 if (child instanceof DialogCell) {
                     DialogCell dialogCell = (DialogCell) child;
-                    if (dialogCell.getDialogId() == rightSlidingDialogContainer.getCurrentFragmetDialogId()) {
-                        selectedDialogView = dialogCell;
-                    }
-                    if (child.getTop() >= padding && dialogCell.getDialogId() != 0 && child.getTop() < maxTop) {
-                        anchorView = (DialogCell) child;
-                        maxTop = anchorView.getTop();
+                    anchorListView.getLayoutManager().getDecoratedBoundsWithMargins(child, decorated);
+                    boolean hiddenArchive = parentPage.dialogsType == DIALOGS_TYPE_DEFAULT
+                            && parentPage.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && hasHiddenArchive()
+                            && anchorListView.getChildLayoutPosition(child) == 0;
+                    if (!hiddenArchive && decorated.bottom > padding && dialogCell.getDialogId() != 0 && decorated.top < maxTop) {
+                        anchorView = dialogCell;
+                        maxTop = decorated.top;
                     }
                 }
             }
-            if (selectedDialogView != null && getAdapter().getItemCount() * dp(70) > getMeasuredHeight() && (anchorView.getTop() - getPaddingTop()) > (getMeasuredHeight() - getPaddingTop()) / 2f) {
-                anchorView = selectedDialogView;
-            }
             this.animationSupportListView = animationSupportListView;
+            if (animationSupportListView != null && anchorView != null) {
+                forumTransitionAnchorId = anchorView.getDialogId();
+                forumTransitionAnchorOffset = maxTop - anchorListView.getPaddingTop();
+            } else {
+                forumTransitionAnchorId = 0;
+            }
 
             if (anchorView != null) {
                 if (animationSupportListView != null) {
@@ -2547,10 +2570,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (anchorView != null) {
                         DialogsAdapter adapter = (DialogsAdapter) animationSupportListView.getAdapter();
                         int p = adapter.findDialogPosition(anchorView.getDialogId());
-                        int offset = (int) (anchorView.getTop() - anchorListView.getPaddingTop() + scrollOffset);
+                        int offset = maxTop - anchorListView.getPaddingTop();
                         if (p >= 0) {
                             boolean hasArchive = parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && parentPage.archivePullViewState == ARCHIVE_ITEM_STATE_HIDDEN && hasHiddenArchive();
-                            int fixedOffset = adapter.fixScrollGap(this, p, offset, hasArchive, hasStories, canShowFilterTabsView, opened);
+                            int fixedOffset = adapter.fixScrollGap(animationSupportListView, p, offset, hasArchive, hasStories, canShowFilterTabsView, opened);
                             ((LinearLayoutManager) animationSupportListView.getLayoutManager()).scrollToPositionWithOffset(p, fixedOffset);
                         }
                     }
@@ -2558,10 +2581,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                // if (!backward) {
                     DialogsAdapter adapter = (DialogsAdapter) getAdapter();
                     int p = adapter.findDialogPosition(anchorView.getDialogId());
-                    int offset = (int) (anchorView.getTop() - anchorListView.getPaddingTop());
-                    if (backward) {
-                        offset -= (int) scrollYOffset;
-                    }
+                    int offset = maxTop - anchorListView.getPaddingTop();
                     if (p >= 0) {
                         ((LinearLayoutManager) getLayoutManager()).scrollToPositionWithOffset(p, offset);
                     }
@@ -5897,8 +5917,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             boolean anotherFragmentOpened;
             DialogsActivity.ViewPage transitionPage;
 
-            float fromScrollYProperty;
-
             @Override
             boolean getOccupyStatusbar() {
                 return actionBar != null && actionBar.getOccupyStatusBar();
@@ -5907,9 +5925,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             @Override
             public void openAnimationStarted(boolean open) {
                 rightFragmentTransitionInProgress = true;
-                rightFragmentTransitionIsOpen = open;
                 contentView.requestLayout();
-                fromScrollYProperty = scrollYOffset;
 
                 transitionPage = viewPages[0];
                 if (transitionPage.animationSupportListView == null) {
@@ -5964,7 +5980,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     DialogsActivity.this.setScrollY(atTop ? 0 : -getMaxScrollYOffset());
                 }
 
+                transitionPage.listView.cancelClickRunnables(true);
                 transitionPage.listView.stopScroll();
+                if (transitionPage.dialogsItemAnimator.isRunning()) {
+                    transitionPage.dialogsItemAnimator.endAnimations();
+                }
                 transitionPage.animationSupportDialogsAdapter.setDialogsType(transitionPage.dialogsType);
                 transitionPage.dialogsAdapter.setCollapsedView(false, transitionPage.listView);
                 transitionPage.dialogsAdapter.setDialogsListFrozen(true);
@@ -5974,8 +5994,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 hideFloatingButton(anotherFragmentOpened);
                 transitionPage.dialogsAdapter.notifyDataSetChanged();
                 transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
-                float scrollOffset = !open ? scrollYOffset : -scrollYOffset;
-                transitionPage.listView.setAnimationSupportView(transitionPage.animationSupportListView, scrollOffset, open, false);
+                transitionPage.listView.setAnimationSupportView(transitionPage.animationSupportListView, open);
                 transitionPage.listView.setClipChildren(false);
                 transitionPage.listView.stopScroll();
                 checkUi_searchFieldHint();
@@ -5993,17 +6012,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 transitionPage.listView.invalidate();
                 transitionPage.dialogsAdapter.notifyDataSetChanged();
                 transitionPage.animationSupportDialogsAdapter.notifyDataSetChanged();
-                transitionPage.listView.setAnimationSupportView(null, 0, hasFragment(), backward);
+                transitionPage.listView.setAnimationSupportView(null, hasFragment());
                 rightFragmentTransitionInProgress = false;
                 contentView.requestLayout();
                 if (!hasFragment()) {
-                    invalidateScrollY = true;
-                    if (scrollYOffset != 0) {
-                        fixScrollYAfterArchiveOpened = true;
-                    }
-                    if (fragmentView != null) {
-                        fragmentView.invalidate();
-                    }
+                    transitionPage.setTranslationY(0);
+                    fixScrollYAfterArchiveOpened = false;
+                    transitionPage.listView.postOnAnimation(() -> {
+                        if (rightSlidingDialogContainer.hasFragment() || rightFragmentTransitionInProgress) return;
+                        invalidateScrollY = true;
+                        if (fragmentView != null) fragmentView.invalidate();
+                    });
                 }
                 if (searchViewPager != null) {
                     searchViewPager.updateTabs();
@@ -15106,8 +15125,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         fragmentSearchField.setAlpha(alpha);
         fragmentSearchField.setVisibility(alpha > 0 ? View.VISIBLE : View.GONE);
-        animatorSearchButtonVisible.setValue(alpha <= 0.01f,
-                !headerPlateOn || app.exteraless.appearance.MaterialMotion.enabled());
+        if (getRightSlidingProgress() == 0f) {
+            animatorSearchButtonVisible.setValue(alpha <= 0.01f,
+                    !headerPlateOn || app.exteraless.appearance.MaterialMotion.enabled());
+        }
     }
 
     private void checkUi_searchFieldStyle() {
@@ -15345,7 +15366,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     * (1f - Math.max(progressToActionMode, animatorActionModeVisible.getFloatValue()));
             if (searching || actionBar.isActionModeShowed() || (filterTabsView != null && filterTabsView.isEditing())) available = 0f;
             float collapse = left ? factor0 * factor1 : 0f;
-            boolean search = left && (!ghost || collapse >= .5f);
+            boolean search = getRightSlidingProgress() > 0f ? cornerIsSearch : left && (!ghost || collapse >= .5f);
             if (cornerIsSearch != search || cornerButton.getDrawable() == null) {
                 cornerIsSearch = search;
                 cornerButton.setImageResource(search ? R.drawable.outline_header_search : R.drawable.ayu_ghost);

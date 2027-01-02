@@ -20,8 +20,12 @@ public class ProfileAnchor {
         int getTop(){ return top; }
         int getBottom(){ return bottom; }
     }
+    static class RecyclerView { static final int SCROLL_STATE_IDLE=0; }
     static class RecyclerListView {
         static final int NO_POSITION = -1;
+        boolean pending; int state;
+        boolean hasPendingAdapterUpdates(){return pending;}
+        int getScrollState(){return state;}
         ArrayList<View> children = new ArrayList<>();
         int getChildCount(){return children.size();}
         View getChildAt(int i){return children.get(i);}
@@ -29,6 +33,8 @@ public class ProfileAnchor {
         int getHeight(){return 800;}
     }
     class Layout {
+        boolean pendingScroll;
+        boolean hasPendingScrollPosition(){return pendingScroll;}
         View findViewByPosition(int p) {
             for(View v:listView.children) if(v.position==p)return v;
             return null;
@@ -38,7 +44,8 @@ public class ProfileAnchor {
     RecyclerListView listView = new RecyclerListView();
     Layout layoutManager = new Layout();
     int emptyRow=0, emptyRow2=-1, sharedMediaRow=4;
-    boolean allowPullingDown, isPulledDown, savedScrollToSharedMedia;
+    boolean allowPullingDown, isPulledDown, savedScrollToSharedMedia, searchMode, profileHeaderScrollPending;
+    float extraHeight;
     int savedScrollPosition=-1, savedScrollOffset;
     int getHeaderExtraHeight(){return 280;}
 ''' + geometry + capture + '''
@@ -78,6 +85,30 @@ public class ProfileAnchor {
         check(0, 340);
         allowPullingDown=false;
         check(0, 280);
+        // Two independent callbacks before the first layout cannot replace its
+        // queued row-zero anchor with the stale position (or visible media).
+        listView.pending = true;
+        layoutManager.pendingScroll = true;
+        tiles.top = 120;
+        check(0, 280);
+        tiles.position = -1;
+        check(0, 280);
+        // A full refresh can invalidate every child even when no offset was queued.
+        layoutManager.pendingScroll = false;
+        savedScrollPosition = -1;
+        extraHeight = 260;
+        check(0, 260);
+        // Explicit navigation or touch drag prevents fallback from stealing scroll.
+        savedScrollPosition = -1;
+        layoutManager.pendingScroll = true;
+        check(4,690);
+        layoutManager.pendingScroll = false;
+        listView.state = 1;
+        check(4,690);
+        listView.state = 0;
+        listView.pending = false;
+        tiles.position = 0;
+        tiles.top = 280;
         // Old classic layout keeps its native media behavior.
         expressiveProfile = null;
         check(4, 690);
@@ -95,6 +126,8 @@ def test_late_action_tile_rebind_keeps_anchor_without_stealing_pending_scroll():
     assert 'listView.getScrollState() == RecyclerView.SCROLL_STATE_IDLE' in bind
     assert '!layoutManager.hasPendingScrollPosition()' in bind
     assert '!savedScrollToSharedMedia && !searchMode' in bind
+    assert 'listAdapter.notifyItemChanged(position)' in bind
+    assert bind.index('visibleExpressiveHeaderTop()') < bind.index('listAdapter.notifyItemChanged(position)')
     update = java_block(PROFILE, 'private void updateListAnimated(boolean updateOnlineCount, boolean triedInLayout)')
     assert 'headerFullyOpen' in update
     assert 'if (keepHeaderAnchor && headerFullyOpen) savedScrollOffset = getHeaderExtraHeight();' in update

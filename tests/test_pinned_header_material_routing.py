@@ -81,30 +81,29 @@ def test_all_chat_top_panel_rows_follow_effective_style():
     assert "if (materialChatSpacing)" in shared and "getHeaderButtonFillColor(localAppearanceProvider)" in shared
     assert "canvas.drawRoundRect(materialRowRect" in shared
     assert "isActiveCallPanel(entry.item.view)" in shared
-    assert "originalTelegramHeaders()" in java_block(CHAT, "private boolean useSavedHeaderActions()")
-    assert "originalTelegramHeaders()" in java_block(CHAT, "private boolean canShowCenteredTitle(")
+    assert "originalTelegramHeaders()" not in java_block(CHAT, "private boolean useSavedHeaderActions()")
+    assert "originalTelegramHeaders()" not in java_block(CHAT, "private boolean canShowCenteredTitle(")
 
 
-def test_original_header_uses_flat_theme_toolbar_and_top_rows_without_touching_composer():
+def test_original_header_uses_native_glass_toolbar_and_top_rows_without_touching_composer():
     bar = (ROOT / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
-    native = java_block(bar, "public void setupNativeHeader()")
-    assert "glassMode = false;" in native
-    assert "glassDrawable = glassDrawableBack = glassDrawableMenu = null" in native
-    assert "ThemeBind.backgroundColor(this, Theme.key_actionBarDefault" in native
-    assert "menu.setGlassMode(false)" in native
-    assert "menu.setTranslationX(0)" in native
-    assert "originalTelegramHeaders()" in CHAT[CHAT.index("actionBar.setupNativeHeader()")-140:CHAT.index("actionBar.setupNativeHeader()")]
-    assert "topPanelLayout.setNativeHeaderStyle(true);" in CHAT
-    route = java_block(STACK, "public void setNativeHeaderStyle(")
-    assert "backgroundDrawable = null" in route
-    assert "nativeHeaderStyle ? 0f" in java_block(STACK, "private void checkBoundsAndClipping()")
-    dispatch = java_block(STACK, "protected void dispatchDraw(")
-    assert "Theme.key_chat_topPanelBackground" in dispatch
-    assert "canvas.drawRect(clipRectF, panelPaint)" in dispatch
-    assert "else if (backgroundDrawable != null" in dispatch
-    assert "originalTelegramHeaders()" in java_block(CHAT, "private void setupHeaderMenuOverlay(")
-    assert "originalTelegramHeaders() ? 0 : padding" in java_block(CHAT, "private float getTopPanelHeightWithPadding(")
-    # Composer's independent styling, glass factory and blur preferences remain in place.
+    avatar = java_block(HELPER, "public static void setupGlassAvatarContainer(")
+    assert "avatarContainer.setGlassMode();" in avatar and "originalTelegramHeaders" not in avatar
+    assert "actionBar.setupNativeHeader()" not in CHAT
+    setup = java_block(bar, "public void setupGlass(BlurredBackgroundDrawableViewFactory factory,\n")
+    assert "glassMode = true;" in setup
+    assert "glassDrawableBack = factory.create(this)" in setup and "glassDrawableMenu = factory.create(this)" in setup
+    start = CHAT.index("final boolean nativeTopPanel =")
+    panel = CHAT[start:CHAT.index("topPanelLayout.setBlurredBackground(topPanelBackground)",start)]
+    assert "originalTelegramHeaders()" in panel
+    assert "nativeTopPanel ? glassBackgroundDrawableFactory" in panel
+    assert "if (!nativeTopPanel)" in panel  # materialless surface preference cannot override original
+    assert "nativeHeaderStyle" not in STACK and "setNativeHeaderStyle(true)" not in CHAT
+    assert "backgroundDrawable.draw(canvas)" in java_block(STACK, "private void drawSharedBackground(")
+    overlay = java_block(CHAT, "private void setupHeaderMenuOverlay(")
+    assert "originalTelegramHeaders()" not in overlay and "headerRedesignsEnabled()" in overlay
+    assert "getAnimatedHeightWithPadding(padding)" in java_block(CHAT, "private float getTopPanelHeightWithPadding(")
+    assert "separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7)" in java_block(CHAT, "private void checkUi_topPanelLayoutWidth()")
     assert "chatInputViewsContainer.setInputIslandBubbleDrawable" in CHAT
     assert "chatInputViewsContainer.setUnderKeyboardBackgroundDrawable" in CHAT
     assert "originalTelegramHeaders()" in java_block(HELPER, "public static boolean isSeparateControlsStyle()")

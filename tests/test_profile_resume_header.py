@@ -82,6 +82,9 @@ class ProfileResumeProbe {
     static class SharedMedia {int getTop(){return 5;}void setVisibleHeight(int h){}}
     static class Bar {boolean isSearchFieldVisible(){return false;}}
     static class Top {int invalidations;void invalidate(){invalidations++;}}
+    static class Manager {boolean pending; boolean hasPendingScrollPosition(){return pending;}}
+    Manager layoutManager = new Manager();
+    int savedScrollPosition=-1,savedScrollOffset;
     Object expressiveProfile=new Object(), avatarContainer2=new Object(), imageUpdater;
     ProfileList listView=new ProfileList();
     SharedMedia sharedMediaLayout=new SharedMedia(); Bar actionBar=new Bar(); Top topView=new Top();
@@ -107,6 +110,10 @@ class ProfileResumeProbe {
         checkListViewScroll();ck(extraHeight==320 && profileHeaderScrollPending);
         listView.rebind(new View(0,110),new View(1,200));listView.layout();
         ck(extraHeight==110 && !profileHeaderScrollPending);
+        // A queued passive hero offset must land before we use stale valid rows.
+        savedScrollPosition=0;savedScrollOffset=110;layoutManager.pending=true;
+        listView.rows.get(0).top=0;checkListViewScroll();ck(extraHeight==110);
+        layoutManager.pending=false;savedScrollPosition=-1;
         // Legitimate collapse while scrolling or returning to scrolled profile.
         listView.invalidateAllPositions();checkListViewScroll();ck(extraHeight==110);
         listView.rebind(new View(1,0),new View(2,120));listView.layout();

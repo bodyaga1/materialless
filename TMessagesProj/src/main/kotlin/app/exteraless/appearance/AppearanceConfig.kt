@@ -512,7 +512,8 @@ object AppearanceConfig {
     @JvmStatic
     fun iosChatHeader(): Boolean {
         ensureLoaded()
-        return app.exteraless.features.BuiltInFeatures.headerRedesignsEnabled() && iosChatHeader.Bool()
+        // Layout is orthogonal to the selected header material.
+        return app.exteraless.features.BuiltInFeatures.redesignsEnabled() && iosChatHeader.Bool()
     }
 
     // ---- AI-функции Telegram ----

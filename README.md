@@ -4,11 +4,11 @@
 
 # materialless
 
-Неофициальный Telegram-клиент для Android с Material 3 Expressive, персонализацией профиля, настраиваемой навигацией и плагинами exteraless.
+Неофициальный Telegram-клиент для Android с Material 3 Expressive, собственной интерактивной орбитой печатей, глубокой персонализацией и плагинами exteraless.
 
 [Стабильная версия](https://github.com/bodyaga1/materialless/releases/latest) · [Бета-версии](https://github.com/bodyaga1/materialless/releases) · [Сообщить об ошибке](https://github.com/bodyaga1/materialless/issues) · [Telegram](https://t.me/oppochatt)
 
-[English](#english)
+[Возможности](#возможности) · [Орбита печатей](#seal-orbit) · [Сборка](#сборка) · [English](#english)
 
 </div>
 
@@ -30,11 +30,11 @@ Material 3 Expressive, навигации, профилях, списке чат
 
 ## Возможности
 
-Ниже — возможности materialless 1.9.4. Актуальные изменения и исправления перечислены в заметках релизов.
+Ниже — основные возможности стабильной ветки и направление развития materialless. Конкретный набор функций зависит от версии; актуальные изменения перечислены в заметках релизов.
 
 | Раздел | Что умеет materialless |
 | --- | --- |
-| **Интерфейс** | Material 3 Expressive и Monet, три стиля шапок, карточки чатов и настроек, настраиваемые цвета, фигуры, шрифты, иконпаки и анимации. |
+| **Интерфейс** | Material 3 Expressive и Monet, выбор стиля шапок, карточки чатов и настроек, настраиваемые цвета, фигуры, шрифты, иконпаки и анимации. |
 | **Навигация** | Плавающая нижняя панель, настраиваемые кнопки, подписи и порядок, группировка настроек, поиск и интерактивный мастер первого запуска. |
 | **Профили** | Студия профиля: форма, рамка и положение аватара, цвета и живые обложки, публичное оформление и быстрый профиль в чате. |
 | **Коллекционные печати** | Нумерованные 3D-печати со своими эффектами, отдельный выбор и порядок витрины, сворачиваемая витрина, до восьми интерактивных печатей вокруг аватара. Передача доступна для подходящих подтверждённых печатей. |
@@ -42,6 +42,49 @@ Material 3 Expressive, навигации, профилях, списке чат
 | **Медиа и звонки** | Выбор плеера materialless или exteraGram, голосовые и круглые видеосообщения, переработанные истории и панели звонков. |
 | **Плагины** | Форматы `.plugin`, `.elyx`, `.eaf`, журнал активности, разрешения, импорт/экспорт и отключение после повторных сбоев. |
 | **Обновления** | GitHub Stable/Beta, автопроверка и подробная история версий. |
+
+<a id="seal-orbit"></a>
+
+### Орбита печатей materialless
+
+Интерактивная орбита коллекционных печатей — **собственная разработка проекта materialless**:
+отдельная система компоновки вокруг аватара, интеграция нумерованных 3D-коллекционных моделей
+и управление их поведением. До восьми печатей можно перемещать и бросать; после отпускания
+они пружинисто возвращаются к траектории, расталкивая соседние пузыри. Контур учитывает форму,
+размер и положение аватара, а выбор объектов для орбиты не зависит от порядка витрины.
+
+Основная реализация: [ProfileSealOrbitView](TMessagesProj/src/main/java/app/exteraless/badges/ProfileSealOrbitView.java),
+[SealOrbitGeometry](TMessagesProj/src/main/java/app/exteraless/badges/SealOrbitGeometry.java).
+Физика пружин используется совместно с орбитой NFT-подарков. Альтернативный режим стеклянных капель
+и соответствующие эффекты адаптированы из exteraGram; [описание и авторство заимствованного кода](docs/exteragram-seal-orbit.md).
+
+Авторство оригинальных элементов реализации принадлежит проекту materialless и соответствующим авторам.
+При использовании кода сохраняйте авторские уведомления и соблюдайте GPL-3.0 и применимые лицензии
+сторонних компонентов. Это не ограничивает права, предоставленные GPL.
+
+### Что отличает materialless
+
+- **Единый визуальный язык.** Выразительные формы, тематические цвета и поверхности, связанные группы
+  кнопок, морфинг и пружинные переходы; редизайны можно отключить.
+- **Профиль как личное пространство.** Студия аватара, рамок и обложки, оформление из цветов фотографии,
+  коллекционные печати, музыка и персональные настройки вместо одного фиксированного шаблона.
+- **Навигация под себя.** Настраиваемый Floating Dock, порядок и действия кнопок, свайпы и быстрый
+  предпросмотр чатов; не требуется привыкать к одной навигационной схеме.
+- **Знакомый Telegram.** Сохраняются привычные чаты, группы, медиа, звонки и выбор отдельных
+  оригинальных элементов вместо замены интерфейса целиком.
+- **Открытая разработка.** Код, история изменений, проверки и инструкции сборки доступны в репозитории;
+  стабильная версия отделена от экспериментальной.
+
+<a id="development"></a>
+
+### Разработка следующей версии (1.9.5)
+
+В тестовой ветке дорабатываются независимая iOS-компоновка шапок и Telegram Liquid Glass,
+нативная [студия Floating Dock](docs/floating-dock-native.md), [запись кружков в стиле iOS](docs/ios-round-recorder.md)
+с изменяемыми локальными формами, [Material 3 Expressive](docs/material3-expressive-polish.md)
+для кнопок и индикаторов, предпросмотр пересылки, меню аккаунтов и плавные переходы профиля.
+Орбита получает последовательное появление из-за аватара и пульсацию под музыку.
+Это описание разработки, а не обещание наличия всех функций в опубликованном Stable APK.
 
 Возможности режима призрака, сохранения удалённых сообщений и истории правок унаследованы от основы.
 Подробнее: [музыкальный плеер](https://github.com/bodyaga1/materialless/blob/beta/docs/exteragram-music-player.md),
@@ -253,7 +296,7 @@ python3 -m pytest tests/ -q
 Сохранение поиска при выборе участников также адаптировано из [патча Inugram](https://github.com/teidesu/inugram/blob/4a379d80cb78e65a090f17e041c540ffe8161b06/patches/feature/keep-search-peer-select.patch) (MIT).
 
 Экспериментальные функции exteraGram 13.5.0 адаптированы из [исходного кода exteraGram](https://github.com/exteraSquad/exteraGram/tree/216aa7de4398173b2b7e484e08aba1a81300f521) с сохранением авторства и применимых условий GPL-3.0-or-later. Форма видеосообщений в этой версии меняется локально: протокол Telegram 237 и формат отправки остаются прежними.
-Отдельная [альтернативная анимация печатей](docs/exteragram-seal-orbit.md) использует оригинальную физику и стеклянные капли из этой версии exteraGram с нашими 3D-печатями.
+Отдельная [альтернативная анимация печатей](docs/exteragram-seal-orbit.md) адаптирует стеклянные капли и связанные эффекты exteraGram к собственной траектории, физике взаимодействия и 3D-печатям materialless.
 
 Лицензия репозитория — [GNU GPL v3](LICENSE). Для сторонних компонентов действуют их лицензии, включая [дополнительные условия exteraGram](ADDITIONAL_TERMS.exteragram.md). Проект не является официальным приложением Telegram.
 
@@ -264,15 +307,50 @@ python3 -m pytest tests/ -q
 Telegram client with Material 3 Expressive, configurable navigation, profile customization,
 media tools and exteraless plugins.
 
-The features below describe materialless 1.9.4. See release notes for the latest changes and fixes.
+The overview describes the stable client and the direction of development. See the release notes for features available in a particular build.
 
-- **Interface:** Material 3 Expressive, Monet, three header styles, chat and settings cards, icon packs, fonts, shapes and animation preferences.
+- **Interface:** Material 3 Expressive, Monet, selectable header styles, chat and settings cards, icon packs, fonts, shapes and animation preferences.
 - **Navigation:** customizable floating navigation, grouped settings, search and interactive onboarding.
 - **Profiles:** Profile Studio, avatar shapes, frames and placement, live covers, public profile styling and quick profiles in chats.
 - **Collectible seals:** numbered 3D collectibles with individual particles, independent ordered compact showcase and up to eight draggable seals around the avatar. The showcase can be hidden; transfers are available for eligible verified seals.
 - **Chats and media:** message swipe actions, per-chat styling, live bottom chat preview, full-screen composer, redesigned stories and call controls, Materialless/exteraGram player selection and native round-video features.
 - **Plugins:** exteraless formats, permission controls, logs, import/export and failure recovery.
 - **Updates:** Stable/Beta via GitHub, automatic checks and version history.
+
+### The materialless seal orbit
+
+The interactive collectible seal orbit is **an original materialless project development**:
+its profile-aware layout, integration of numbered 3D collectibles and interaction design.
+Up to eight seals can be dragged and thrown; they spring back toward their moving targets,
+pushing neighboring bubbles aside. The trajectory adapts to avatar placement and geometry,
+and the orbit selection is independent of the showcase order.
+
+Implementation: [ProfileSealOrbitView](TMessagesProj/src/main/java/app/exteraless/badges/ProfileSealOrbitView.java)
+and [SealOrbitGeometry](TMessagesProj/src/main/java/app/exteraless/badges/SealOrbitGeometry.java).
+The spring solver is shared with the NFT gift orbit. The optional glass-drop renderer and related effects
+are adapted from exteraGram; see [upstream attribution](docs/exteragram-seal-orbit.md).
+Please retain applicable copyright notices and comply with GPL-3.0 and third-party licenses when redistributing
+derivative code. This notice does not restrict any GPL-granted rights.
+
+### What makes materialless different
+
+- **A cohesive visual language:** theme-aware Material 3 Expressive surfaces, connected controls,
+  pressure morphs and spring transitions, with optional redesigns.
+- **A personal profile:** avatar and cover customization, profile-derived colors, collectible
+  seals, and profile music.
+- **Your navigation:** an adjustable Floating Dock, configurable swipe actions and a live chat preview.
+- **Familiar Telegram functionality:** established messaging, groups, media and calls, with a choice
+  of original and redesigned components.
+- **Open development:** source history, build instructions, regression checks and separate release channels.
+
+### In development (1.9.5)
+
+Test builds explore independent iOS header layout and Telegram Liquid Glass,
+the [native Floating Dock Studio](docs/floating-dock-native.md),
+[optional iOS-style round-video controls](docs/ios-round-recorder.md),
+[Material 3 Expressive interaction and progress polish](docs/material3-expressive-polish.md),
+the forward preview and account switcher, plus avatar-origin seal transitions and music-reactive pulses.
+These are development features, not a claim that every one is available in the published Stable APK.
 
 **Optional active-install statistics:** a random installation code, client version and activity time are used for approximate counts. No Telegram ID, phone number, contacts or messages are collected. Cloudflare processes network addresses during connections; the counter does not store them. Participation is voluntary and can be changed in settings. [Privacy and implementation](https://github.com/bodyaga1/materialless/blob/beta/server/active-installs/README.md).
 

@@ -753,9 +753,12 @@ public final class ExpressiveProfile {
                 || !primary.isAttachedToWindow() || !primary.isShown()) return;
         // ChangeBounds captures the current, possibly mid-animation bounds. Do not
         // endTransitions(): that would jump the existing buttons to their old target.
-        TransitionSet transition = new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
+        // The new shortcut is already at its final layout bounds. Fading it
+        // in together with ChangeBounds draws it on top of the still-wide main
+        // button. Shrink the existing row first, then reveal the new shortcut.
+        TransitionSet transition = new TransitionSet().setOrdering(TransitionSet.ORDERING_SEQUENTIAL)
                 .addTransition(new ChangeBounds()).addTransition(new Fade(Fade.IN));
-        transition.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
+        transition.setDuration(MaterialMotion.duration(MaterialMotion.ENTER / 2));
         transition.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
         for (int key : new int[]{KEY_JOIN, KEY_MESSAGE, KEY_EDIT_INFO, KEY_DISCUSS, KEY_NOTIFICATION,
                 KEY_SHARE, KEY_SET_PHOTO, KEY_SETTINGS, KEY_CALL, KEY_VOICE_CHAT, KEY_STREAM}) {

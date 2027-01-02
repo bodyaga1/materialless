@@ -60,6 +60,8 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     private android.graphics.ColorFilter appliedIconFilter;
     private Drawable appliedSelectorBackground;
     private boolean expressivePopupItem;
+    private int connectedPopupTop = -1, connectedPopupBottom = -1;
+    private boolean connectedPopupDestructive;
     private boolean expressiveWrappedLabel;
     private int expressiveSurfaceColor;
     private android.graphics.Typeface originalPopupTypeface;
@@ -613,6 +615,25 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         updateBackground();
     }
 
+    /** Opt-in geometry for a group of ordinary actions with a separate destructive row. */
+    void setConnectedPopupRow(boolean first, boolean last, boolean destructive) {
+        connectedPopupTop = first ? ActionBarPopupWindow.MENU_CORNER_DP : 4;
+        connectedPopupBottom = last ? ActionBarPopupWindow.MENU_CORNER_DP : 4;
+        connectedPopupDestructive = destructive;
+        setItemHeight(54);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        // ItemOptions measures before attaching to a window; size the wrapped rows before anchoring.
+        if (expressivePopupItem) updateBackground();
+        else refreshExpressivePopupStyle();
+    }
+
+    private int expressivePopupFill() {
+        int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
+        int accent = getThemedColor(connectedPopupDestructive ? Theme.key_text_RedRegular : Theme.key_featuredStickers_addButton);
+        return app.exteraless.settingslist.ExpressiveStyle.mix(base, accent,
+                connectedPopupDestructive ? .30f : .10f) | 0xff000000;
+    }
+
     public boolean hasExpressiveMenuSurface() {
         return expressivePopupItem && getBackground() == appliedSelectorBackground;
     }
@@ -630,6 +651,10 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        refreshExpressivePopupStyle();
+    }
+
+    private void refreshExpressivePopupStyle() {
         boolean expressive = isExpressivePopup() && getBackground() == appliedSelectorBackground;
         if (expressivePopupItem == expressive) return;
         expressivePopupItem = expressive;
@@ -639,7 +664,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             if (textView.getMaxLines() == 1) {
                 expressiveWrappedLabel = true;
                 textView.setSingleLine(false);
-                textView.setMaxLines(2);
+                textView.setMaxLines(connectedPopupTop >= 0 ? 3 : 2);
                 textView.setEllipsize(TextUtils.TruncateAt.END);
             }
         } else if (originalPopupTypeface != null) {
@@ -655,12 +680,14 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
 
     public void updateBackground() {
         if (expressivePopupItem) {
-            int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
-            int accent = getThemedColor(Theme.key_featuredStickers_addButton);
-            int color = app.exteraless.settingslist.ExpressiveStyle.mix(base, accent, .10f) | 0xff000000;
-            expressiveSurfaceColor = color;
-            int topRadius = top ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
-            int bottomRadius = bottom ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
+            int color = expressiveSurfaceColor = expressivePopupFill();
+            if (connectedPopupDestructive) {
+                int ink = app.exteraless.settingslist.ExpressiveStyle.readableInk(
+                        getThemedColor(Theme.key_text_RedRegular), color);
+                setColors(ink, ink);
+            }
+            int topRadius = connectedPopupTop >= 0 ? connectedPopupTop : top ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
+            int bottomRadius = connectedPopupBottom >= 0 ? connectedPopupBottom : bottom ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
             int left = getPaddingLeft(), topPadding = getPaddingTop(), right = getPaddingRight(), bottomPadding = getPaddingBottom();
             app.exteraless.appearance.PressMorph.Surface morph = app.exteraless.appearance.PressMorph.Surface.grouped(
                     this, color, textColor, 13, topRadius, topRadius, bottomRadius, bottomRadius);
@@ -730,10 +757,8 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
                 themedSelectorColor = color;
             }
             if (expressivePopupItem && getBackground() == appliedSelectorBackground) {
-                int base = getThemedColor(Theme.key_actionBarDefaultSubmenuBackground) | 0xff000000;
-                int accent = getThemedColor(Theme.key_featuredStickers_addButton);
-                int surface = app.exteraless.settingslist.ExpressiveStyle.mix(base, accent, .10f) | 0xff000000;
-                if (surface != expressiveSurfaceColor) updateBackground();
+                int surface = expressivePopupFill();
+                if (connectedPopupDestructive || surface != expressiveSurfaceColor) updateBackground();
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -748,6 +773,7 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         if (expressivePopupItem) {
             colors.add(Theme.key_actionBarDefaultSubmenuBackground);
             colors.add(Theme.key_featuredStickers_addButton);
+            if (connectedPopupDestructive) colors.add(Theme.key_text_RedRegular);
         }
     }
 }

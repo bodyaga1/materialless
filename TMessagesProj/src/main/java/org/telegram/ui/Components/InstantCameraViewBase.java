@@ -119,7 +119,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
     private ZentibaZoomDial zentibaZoomDial;
     protected final void updateZentibaZoom(float min,float max,float ratio,java.util.function.DoubleConsumer action) {
-        if (!recorderIosStyle || !recorderPanelActive || max <= min || recorderPanel == null || recorderPanel.getHeight() == 0) {
+        if (recorderCameraClosing || !recorderIosStyle || !recorderPanelActive || max <= min || recorderPanel == null || recorderPanel.getHeight() == 0) {
             hideZentibaZoom();return;
         }
         if (zentibaZoomDial == null) {
@@ -694,9 +694,24 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         if (callback != null) callback.onActiveChanged(recordingUiFrameClockActive);
     }
 
+    /** The outgoing preview can remain onscreen for the message flight, but never its zoom controls. */
+    public final void prepareRecorderSendTransition() {
+        recorderCameraClosing = true;
+        hideZentibaZoom();
+        if (recorderZoom != null) recorderZoom.setRecorderControlsVisible(false);
+        if (recorderPanel != null) recorderPanel.setZoomControlsVisible(false);
+        postInvalidateOnAnimation();
+    }
+
     /** Dispatches a visibility change without owning the host animation. */
     protected final void dispatchAnimationState(boolean open, boolean fromPaused) {
         recorderCameraClosing = !open;
+        if (open) {
+            if (recorderZoom != null) recorderZoom.setRecorderControlsVisible(true);
+            if (recorderPanel != null) recorderPanel.setZoomControlsVisible(true);
+        } else {
+            prepareRecorderSendTransition();
+        }
         if (animationCallback != null) animationCallback.onAnimation(open, fromPaused);
     }
 

@@ -917,7 +917,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
-        if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
         cancelCameraFlip();
         cancelZoomGestures();
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.fileUploaded);
@@ -991,17 +990,17 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 canvas.scale(cameraContainer.getScaleX(), cameraContainer.getScaleY(), rect.centerX(), rect.centerY());
             }
             if (recorderShapeValue() != 0) {
-                if (expressiveRecordingRing == null) expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
+                if (expressiveRecordingRing == null) expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress(getContext());
                 expressiveRecordingRing.drawShapedRecording(canvas, rect, progress, paint.getAlpha() / 255f,
-                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider),
+                        app.exteraless.features.BuiltInFeatures.expressiveSettings() || isRecorderPanelActive());
             } else if (app.exteraless.features.BuiltInFeatures.expressiveSettings() || isRecorderPanelActive()) {
                 if (expressiveRecordingRing == null) {
-                    expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress();
+                    expressiveRecordingRing = new app.exteraless.player.RoundVideoPlaybackProgress(getContext());
                 }
                 expressiveRecordingRing.drawRecording(canvas, rect, progress, paint.getAlpha() / 255f,
-                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider), this, recording);
+                        Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider));
             } else {
-                if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
                 canvas.drawArc(rect, -90, 360 * progress, false, paint);
             }
             canvas.restore();
@@ -1166,7 +1165,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             updateFlash();
             recordedTime = 0;
             progress = 0;
-            if (expressiveRecordingRing != null) expressiveRecordingRing.resetMotion();
         }
         cancelled = false;
         file = null;
@@ -1472,6 +1470,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         if (textureView == null) {
             return;
         }
+        if (state != 3) prepareRecorderSendTransition();
         cancelCameraFlip();
         cancelZoomGestures();
         stopProgressTimer();
@@ -1585,6 +1584,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     public void cancel(boolean byGesture) {
         clearInitialCameraTimeout();
+        prepareRecorderSendTransition();
         cancelCameraFlip();
         cancelZoomGestures();
         stopProgressTimer();

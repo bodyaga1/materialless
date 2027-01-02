@@ -228,6 +228,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     private final LinearLayout infoLayout;
     private final LinkSpanDrawable.LinksTextView beforeTableTextView;
     private final TableView tableView;
+    private View giftSenderRow;
     private final LinkSpanDrawable.LinksTextView afterTableTextView;
     private final ButtonWithCounterView button;
     private final FrameLayout buttonContainer;
@@ -312,6 +313,28 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         };
         container = new ContainerView(context);
         viewPager = new ViewPagerFixed(context) {
+            private boolean consumeGiftPagerTouch;
+
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent event) {
+                final int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    final ContainerView active = giftPageContainer(getCurrentView());
+                    // The pinned footer is drawn outside the moving page while its
+                    // real hit region still belongs to that page. Allow retouching
+                    // the hero during a swipe, but never activate either gift's
+                    // footer until the selected gift has been rebound.
+                    consumeGiftPagerTouch = useMaterialGiftPaging() && active != null
+                            && ((isPaging() && event.getY() >= active.sheet().buttonContainer.getY())
+                            || (!isPaging() && (giftPagerHandoffPending || active != container || !Float.isNaN(active.pendingGiftCollapse))));
+                }
+                if (consumeGiftPagerTouch) {
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) consumeGiftPagerTouch = false;
+                    return true;
+                }
+                return super.dispatchTouchEvent(event);
+            }
+
             @Override
             protected void swapViews() {
                 super.swapViews();
@@ -373,6 +396,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     // the pager's display list during a settle without calling
                     // dispatchDraw, so interpolation must live on this clock.
                     alignGiftPageTops(viewPages, getMeasuredWidth());
+                    invalidate(); // the shared footer is drawn in pager coordinates
                 } else if (getMeasuredWidth() <= 0) {
                     view.setTranslationX(tx);
                 } else {
@@ -409,6 +433,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 canvas.save();
                 canvas.clipRect(backgroundPaddingLeft, -getHeight(), getWidth() - backgroundPaddingLeft, getHeight() * 2);
                 super.dispatchDraw(canvas);
+                if (useMaterialGiftPaging()) drawGiftPagerFooter(canvas, viewPages);
                 canvas.restore();
             }
 
@@ -539,7 +564,17 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         infoLayout.addView(tableView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 12));
 
-        afterTableTextView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
+        afterTableTextView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider) {
+            @Override
+            protected void onMeasure(int widthSpec, int heightSpec) {
+                super.onMeasure(widthSpec, heightSpec);
+                // The sender row has already been measured by TableView above us.
+                // Match its actual height, but grow for translated or large text.
+                if (topView != null && topView.materialGiftCard && giftSenderRow != null && giftSenderRow.getParent() == tableView) {
+                    setMeasuredDimension(getMeasuredWidth(), resolveSize(Math.max(getMeasuredHeight(), giftSenderRow.getMeasuredHeight()), heightSpec));
+                }
+            }
+        };
         ThemeBind.textColor(afterTableTextView, Theme.key_dialogTextGray2, resourcesProvider);
         afterTableTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         afterTableTextView.setGravity(Gravity.CENTER);
@@ -909,17 +944,51 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 && from.isAttachedToWindow() && to.isAttachedToWindow()
                 && from.usesGiftScroller() && to.usesGiftScroller()
                 && from.giftViewport > 0 && to.giftViewport > 0) {
+            // Preserve how far the live hero is collapsed, not its raw pixel
+            // scroll (different headings and optional messages have different heights).
+            to.applyGiftScrollState(from.giftCollapseProgress(), from.giftBodyScroll());
+            final boolean shareFooter = from.canDrawGiftFooter() && to.canDrawGiftFooter();
+            from.setSharedGiftFooter(shareFooter);
+            to.setSharedGiftFooter(shareFooter);
             // Both cards start on the same interpolated edge throughout the
-            // horizontal transition. Each retains its own measured content
-            // and its own fixed bottom action.
+            // horizontal transition. Their content may differ, but the footer is shared.
             float fromTop = from.pagingTop(), toTop = to.pagingTop();
             float sharedTop = giftPagerTop(fromTop, toTop, pages[0].getTranslationX(), width);
             from.setGiftPagerOffset(sharedTop - fromTop);
             to.setGiftPagerOffset(sharedTop - toTop);
         } else {
-            if (from != null && from.isAttachedToWindow()) from.setGiftPagerOffset(0f);
-            if (to != null && to.isAttachedToWindow()) to.setGiftPagerOffset(0f);
+            if (from != null && from.isAttachedToWindow()) {
+                from.setGiftPagerOffset(0f);
+                from.setSharedGiftFooter(false);
+            }
+            if (to != null && to.isAttachedToWindow()) {
+                to.setGiftPagerOffset(0f);
+                to.setSharedGiftFooter(false);
+            }
         }
+    }
+
+    private void drawGiftPagerFooter(Canvas canvas, View[] pages) {
+        if (pages == null) return;
+        final ContainerView from = giftPageContainer(pages[0]), to = giftPageContainer(pages[1]);
+        final boolean fromReady = from != null && from.canDrawGiftFooter(), toReady = to != null && to.canDrawGiftFooter();
+        // If a non-shared footer was already drawn, do not draw a second one.
+        // A page may detach in super.dispatchDraw; keep the remaining shared footer.
+        if ((fromReady && !from.sharedGiftFooter) || (toReady && !to.sharedGiftFooter) || (!fromReady && !toReady)) return;
+        // Choose the visible page's actual action; never dispatch to an old gift.
+        final ContainerView active = !toReady || (fromReady && Math.abs(pages[0].getTranslationX()) <= Math.abs(pages[1].getTranslationX())) ? from : to;
+        final FrameLayout footer = active.sheet().buttonContainer;
+        // View.draw bypasses the parent's normal alpha compositing. Preserve it
+        // when drawing the same real view in fixed pager coordinates.
+        final float alpha = footer.getAlpha();
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(footer.getLeft(), footer.getY(), footer.getRight(), footer.getY() + footer.getHeight(), Math.round(alpha * 255f));
+        } else {
+            canvas.save();
+        }
+        canvas.translate(footer.getLeft(), footer.getY());
+        footer.draw(canvas);
+        canvas.restore();
     }
 
     private boolean giftPagerRefreshPending, giftPagerHandoffPending;
@@ -949,6 +1018,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             // neighbour re-resolved by an index that a list update may change.
             StarGiftSheet selectedSheet = selected.sheet();
             final float settledTop = selected.top();
+            if (selectedSheet.savedStarGift != null || selectedSheet.slugStarGift != null) {
+                container.pendingGiftCollapse = selected.giftCollapseProgress();
+                container.pendingGiftBodyScroll = selected.giftBodyScroll();
+            }
             overrideNextIndex = -1;
             if (selectedSheet.savedStarGift != null) {
                 container.beginGiftHandoff(settledTop);
@@ -1915,6 +1988,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         private final View giftScrollSpace;
         private int giftViewport, giftMaxScroll;
         private float giftPagerOffset;
+        private boolean sharedGiftFooter;
+        private int giftFooterAccessibility;
+        private float pendingGiftCollapse = Float.NaN;
+        private int pendingGiftBodyScroll;
         // Hold the actually displayed neighbour's origin through its rebind
         // into this sheet. Metadata (especially an optional message) is not
         // measured until the next layout traversal.
@@ -1975,6 +2052,45 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             giftScroller.scrollTo(0, 0);
             giftGesture = false;
             giftPagerOffset = 0f;
+            pendingGiftCollapse = Float.NaN;
+        }
+
+        private float giftCollapseProgress() {
+            return TopView.giftCollapseFraction(giftScrollY(), topView.measuredGiftCollapseDistance());
+        }
+
+        private int giftBodyScroll() {
+            return Math.max(0, giftScrollY() - (int) Math.ceil(topView.measuredGiftCollapseDistance()));
+        }
+
+        static int giftScrollForState(int maxScroll, float distance, float collapse, int bodyScroll) {
+            int heroScroll = collapse >= 1f ? (int) Math.ceil(distance) : Math.round(distance * collapse);
+            return Math.min(maxScroll, Math.max(0, heroScroll + bodyScroll));
+        }
+
+        private void applyGiftScrollState(float collapse, int bodyScroll) {
+            int target = giftScrollForState(giftMaxScroll, topView.measuredGiftCollapseDistance(), collapse, bodyScroll);
+            if (target != giftScrollY()) {
+                giftScroller.fling(0);
+                giftScroller.scrollTo(0, target);
+            }
+        }
+
+        private boolean canDrawGiftFooter() {
+            return isAttachedToWindow() && buttonContainer.getVisibility() == VISIBLE && buttonContainer.isShown()
+                    && buttonContainer.getAlpha() > 0f && buttonContainer.getWidth() > 0 && buttonContainer.getHeight() > 0;
+        }
+
+        private void setSharedGiftFooter(boolean shared) {
+            if (sharedGiftFooter == shared) return;
+            sharedGiftFooter = shared;
+            if (shared) {
+                giftFooterAccessibility = buttonContainer.getImportantForAccessibility();
+                buttonContainer.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            } else {
+                buttonContainer.setImportantForAccessibility(giftFooterAccessibility);
+            }
+            invalidate();
         }
 
         static int giftScrollRange(int viewport, int expanded, int metadata, int opening, int collapse) {
@@ -1989,6 +2105,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         private int giftOpeningTop() {
             return Math.max(0, giftViewport - topView.getFinalHeight() - getBottomHeight() - giftHeaderExtraTop());
+        }
+
+        static float giftSheetTop(int viewport, int expanded, int metadata, int scroll, float distance) {
+            // When the hero shrinks, the *whole* sheet becomes shorter and moves down.
+            // If content is taller than the viewport, keep its top at zero and allow
+            // the remaining metadata to scroll without moving the fixed footer.
+            return Math.max(0f, viewport - expanded - metadata + Math.min(scroll, Math.max(0f, distance)));
         }
 
         @Override
@@ -2069,6 +2192,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             path.rewind();
             path.addRoundRect(rect, r, r, Path.Direction.CW);
             canvas.drawPath(path, backgroundPaint);
+            if (usesGiftScroller()) {
+                backgroundPaint.setColor(Theme.multAlpha(app.exteraless.settingslist.ExpressiveStyle.ink(
+                        getThemedColor(Theme.key_dialogBackground)), .30f));
+                canvas.drawRoundRect(getWidth() / 2f - dp(16), top + dp(5),
+                        getWidth() / 2f + dp(16), top + dp(9), dp(2), dp(2), backgroundPaint);
+                backgroundPaint.setColor(getThemedColor(Theme.key_dialogBackground));
+            }
 
             super.dispatchDraw(canvas);
             if (getPaddingBottom() > 0 && buttonContainer.getVisibility() == View.VISIBLE && buttonContainer.getAlpha() > 0) {
@@ -2110,7 +2240,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         @Override
         protected boolean drawChild(@NonNull Canvas canvas, View child, long drawingTime) {
-            if (child == actionBar) {
+            if (child == actionBar || (child == buttonContainer && sharedGiftFooter)) {
                 return false;
             }
             if (child != actionView) {
@@ -2119,7 +2249,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 if (child == infoLayout && topView.canCollapseGiftInfo()) {
                     canvas.clipRect(0, topView.getY() + topView.getDisplayedHeight(), getWidth(), getHeight());
                 }
-                if (child == infoLayout && giftPagerOffset + handoffOffset(unpagedTop()) > 0 && buttonContainer.getY() > 0) {
+                if (child == infoLayout && (usesGiftScroller() || giftPagerOffset + handoffOffset(unpagedTop()) > 0) && buttonContainer.getY() > 0) {
                     // A tall outgoing page may slide down temporarily toward
                     // the incoming short page's edge. Do not cover the docked
                     // Done button with its displaced metadata.
@@ -2140,6 +2270,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                     topView.getFinalHeight(),
                     getBottomHeight() + (currentPage.to(PAGE_UPGRADE) && underButtonContainer.getVisibility() == View.VISIBLE ? underButtonContainer.getMeasuredHeight() : 0)
                 );
+            }
+            if (!Float.isNaN(pendingGiftCollapse) && usesGiftScroller()) {
+                applyGiftScrollState(pendingGiftCollapse, pendingGiftBodyScroll);
+                pendingGiftCollapse = Float.NaN;
             }
             onSwitchedPage();
             finishGiftHandoff();
@@ -2175,7 +2309,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 topBulletinContainer.setTranslationY(getTranslationY() - height() - AndroidUtilities.navigationBarHeight);
             }
             AndroidUtilities.updateViewVisibilityAnimated(buttonShadow, usesGiftScroller()
-                    ? giftScrollY() < giftMaxScroll : recyclerListView.canScrollVertically(1));
+                    ? raw + topView.getRealHeight() + infoLayout.getMeasuredHeight() > giftViewport + .5f
+                    : recyclerListView.canScrollVertically(1));
         }
 
         @Override
@@ -2188,7 +2323,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         public float height() {
             float h = giftHeaderExtraTop();
-            h += topView.getRealHeight();
+            h += usesGiftScroller() ? topView.getDisplayedHeight() : topView.getRealHeight();
             h += currentPage.at(PAGE_INFO) * infoLayout.getMeasuredHeight();
             h += currentPage.at(PAGE_UPGRADE) * upgradeLayout.getMeasuredHeight();
             h += currentPage.at(PAGE_WEAR) * wearLayout.getMeasuredHeight();
@@ -2270,7 +2405,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
         @Override
         protected void onDetachedFromWindow() {
-            clearGiftHandoff();
+            // setPosition + rebuild(false) may reparent the primary container
+            // before its new gift has been measured. Preserve that pending handoff.
+            if (Float.isNaN(pendingGiftCollapse)) clearGiftHandoff();
+            else stopGiftHandoffAnimation();
+            setSharedGiftFooter(false);
             super.onDetachedFromWindow();
         }
 
@@ -2284,13 +2423,18 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         }
 
         private float giftVisualTop(float raw) {
-            if (!topView.canCollapseGiftInfo()) return raw;
-            if (topView.giftCollapseDistance <= 0) return Math.max(0, raw);
-            return TopView.giftPinnedTop(raw, giftOpeningTop(), topView.giftCollapseDistance);
+            if (!usesGiftScroller() || !topView.canCollapseGiftInfo() || topView.measuredGiftCollapseDistance() <= 0f) return raw;
+            return giftSheetTop(giftViewport, topView.getFinalHeight() + giftHeaderExtraTop(), getBottomHeight(),
+                    giftScrollY(), topView.measuredGiftCollapseDistance());
         }
 
         private float rawTop() {
-            if (usesGiftScroller()) return giftOpeningTop() - giftScrollY();
+            if (usesGiftScroller()) {
+                // On narrow screens and at large font scales the hero is intentionally
+                // not morphed. Let it scroll away, so all metadata remains reachable.
+                if (!topView.canCollapseGiftInfo() || topView.measuredGiftCollapseDistance() <= 0f) return giftOpeningTop() - giftScrollY();
+                return giftVisualTop(0) - giftScrollY();
+            }
             float top = Math.max(0, getHeight() - height());
             for (int i = recyclerListView.getChildCount() - 1; i >= 0; --i) {
                 final View child = recyclerListView.getChildAt(i);
@@ -2640,12 +2784,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             buttonsLayout.setTranslationY(0);
         }
 
-        static float giftPinnedTop(float raw, float opened, float distance) {
-            // Pin at the opening edge while collapsing, then let the compact
-            // sheet rise with further scroll, never past the viewport top.
-            return Math.max(0, Math.max(raw, Math.min(opened, raw + Math.max(0, distance))));
-        }
-
         static float giftCollapseFraction(float scroll, float distance) {
             return distance <= 0 ? 0f : Math.max(0f, Math.min(1f, scroll / distance));
         }
@@ -2691,8 +2829,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             final float headingScale = giftHeadingScale(getWidth());
             final float headingHeight = infoHeading.getMeasuredHeight();
             final float compactHeading = Math.max(dp(92), headingHeight * headingScale + dp(20));
-            final float compactHeight = giftCompactHeight(expanded, layout[PAGE_INFO].getTop(), headingHeight, compactHeading);
-            giftCollapseDistance = expanded - compactHeight;
+            giftCollapseDistance = measuredGiftCollapseDistance();
+            final float compactHeight = expanded - giftCollapseDistance;
             final float fraction = giftCollapseFraction(scroll, giftCollapseDistance);
             final float headingY = (compactHeading - headingHeight * headingScale) / 2f;
 
@@ -2716,7 +2854,8 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             displayedHeight = lerp(expanded, compactHeight, fraction);
             // Expanded buttons live on the collectible artwork; in the compact
             // state the same buttons form a separate row below the short card.
-            giftHeroBottom = lerp(expanded, Math.min(compactHeight, compactHeading + dp(4)), fraction);
+            final boolean trailing = messageTextView[PAGE_INFO].getVisibility() == VISIBLE || buttonsLayout.getVisibility() == VISIBLE;
+            giftHeroBottom = trailing ? lerp(expanded, Math.min(compactHeight, compactHeading + dp(4)), fraction) : displayedHeight;
             if (giftCollapse != fraction || previous != displayedHeight) {
                 giftCollapse = fraction;
                 invalidate();
@@ -5416,12 +5555,16 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     private View ownerTextView;
 
     private void configureGiftDetails() {
+        giftSenderRow = null;
         final boolean expressive = app.exteraless.features.BuiltInFeatures.expressiveSettings()
                 && walletTransaction == null && walletCollectible == null
                 && !rolling && (roller == null || !roller.isRolling());
         if (!expressive) container.clearGiftHandoff();
-        if (firstSet || topView.materialGiftCard != expressive) container.resetGiftScroll();
+        if (topView.materialGiftCard != expressive || (firstSet && Float.isNaN(container.pendingGiftCollapse))) container.resetGiftScroll();
         tableView.setGiftCards(expressive);
+        // Reserve the entire 72dp dock in the measured metadata. Its last card's
+        // normal bottom margin then remains the sole gap before the fixed button.
+        infoLayout.setPadding(infoLayout.getPaddingLeft(), infoLayout.getPaddingTop(), infoLayout.getPaddingRight(), dp(expressive ? 12 + 48 + 12 : 12 + 48 + 8));
         topView.setMaterialGiftCard(expressive);
         updateGiftDetailSurface();
     }
@@ -5432,10 +5575,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) afterTableTextView.getLayoutParams();
         if (lp != null) {
             lp.width = expressive ? LayoutHelper.MATCH_PARENT : LayoutHelper.WRAP_CONTENT;
+            lp.leftMargin = lp.rightMargin = dp(expressive ? 0 : 4);
+            lp.topMargin = dp(expressive ? 0 : 2);
             afterTableTextView.setLayoutParams(lp);
         }
         afterTableTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, expressive ? 13 : 12);
-        afterTableTextView.setPadding(dp(expressive ? 12 : 5), dp(expressive ? 10 : 0), dp(expressive ? 12 : 5), dp(expressive ? 10 : 0));
+        afterTableTextView.setMinimumHeight(expressive ? dp(44) : 0);
+        afterTableTextView.setPadding(dp(expressive ? 12 : 5), dp(expressive ? 6 : 0), dp(expressive ? 12 : 5), dp(expressive ? 6 : 0));
         afterTableTextView.setBackground(expressive ? Theme.createRoundRectDrawable(dp(20), ColorUtils.blendARGB(
                 Theme.getColor(Theme.key_dialogBackground, resourcesProvider),
                 Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider), .075f)) : null);
@@ -6106,7 +6252,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
 
             if (selfId != fromId || isForChannel) {
                 final TLRPC.User fromUser = MessagesController.getInstance(currentAccount).getUser(fromId);
-                tableView.addRowUser(getString(R.string.Gift2From), currentAccount, fromId, () -> openProfile(fromId), fromId != selfId && fromId != UserObject.ANONYMOUS && !fromBot && !UserObject.isDeleted(fromUser) && !isForChannel ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
+                giftSenderRow = tableView.addRowUser(getString(R.string.Gift2From), currentAccount, fromId, () -> openProfile(fromId), fromId != selfId && fromId != UserObject.ANONYMOUS && !fromBot && !UserObject.isDeleted(fromUser) && !isForChannel ? getString(R.string.Gift2ButtonSendGift) : null, () -> {
                     openGiftSheet(fromId);
                 });
             }
@@ -6458,7 +6604,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 });
             } else {
                 if (fromId != selfId || prepaid_upgrade || isForChannel) {
-                    tableView.addRowUser(getString(R.string.Gift2From), currentAccount, fromId, () -> openProfile(fromId), fromId != selfId && fromId != UserObject.ANONYMOUS && !UserObject.isDeleted(fromUser) && !fromBot && !isForChannel ? getString(R.string.Gift2ButtonSendGift) : null, isForChannel ? null : () -> {
+                    giftSenderRow = tableView.addRowUser(getString(R.string.Gift2From), currentAccount, fromId, () -> openProfile(fromId), fromId != selfId && fromId != UserObject.ANONYMOUS && !UserObject.isDeleted(fromUser) && !fromBot && !isForChannel ? getString(R.string.Gift2ButtonSendGift) : null, isForChannel ? null : () -> {
                         openGiftSheet(fromId);
                     });
                 }

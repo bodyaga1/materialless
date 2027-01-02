@@ -18,6 +18,7 @@ import android.view.animation.DecelerateInterpolator;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.MessageDrawable;
 import org.telegram.ui.ActionBar.Theme;
+import app.exteraless.appearance.AppearanceConfig;
 import app.exteraless.appearance.M3CircularProgress;
 
 public class MediaActionDrawable extends Drawable {
@@ -557,11 +558,13 @@ public class MediaActionDrawable extends Drawable {
                 canvas.scale(progressScale, progressScale, progressScaleX, progressScaleY);
             }
             if ((currentIcon == ICON_CANCEL || currentIcon == ICON_CANCEL_FILL || currentIcon == ICON_NONE && (nextIcon == ICON_CANCEL_FILL || nextIcon == ICON_CANCEL)) && alpha != 0) {
-                float rad = Math.max(4, 360 * animatedDownloadProgress);
+                float rad = M3CircularProgress.transferSweep(animatedDownloadProgress);
                 float diff = M3CircularProgress.transferInset(paint, isMini ? 2 : 4);
                 rect.set(bounds.left + diff, bounds.top + diff, bounds.right - diff, bounds.bottom - diff);
 
-                if (currentIcon == ICON_CANCEL_FILL || currentIcon == ICON_NONE && nextIcon == ICON_CANCEL_FILL) {
+                // The native expressive indicator paints the remaining track with its own gap.
+                if (!AppearanceConfig.newLoadingStyle()
+                        && (currentIcon == ICON_CANCEL_FILL || currentIcon == ICON_NONE && nextIcon == ICON_CANCEL_FILL)) {
                     paint.setAlpha((int) (alpha * 0.15f * overrideAlpha));
                     canvas.drawArc(rect, 0, 360, false, paint);
                     paint.setAlpha((int) (alpha * overrideAlpha));
@@ -584,7 +587,7 @@ public class MediaActionDrawable extends Drawable {
             if (alpha != 0) {
                 applyShaderMatrix(false);
                 paint.setAlpha((int) (alpha * overrideAlpha));
-                float rad = Math.max(4, 360 * animatedDownloadProgress);
+                float rad = M3CircularProgress.transferSweep(animatedDownloadProgress);
                 float diff = M3CircularProgress.transferInset(paint, isMini ? 2 : 4);
                 rect.set(bounds.left + diff, bounds.top + diff, bounds.right - diff, bounds.bottom - diff);
                 M3CircularProgress.drawTransfer(canvas, rect, downloadRadOffset, rad, paint);
@@ -861,8 +864,8 @@ public class MediaActionDrawable extends Drawable {
         lastAnimationTime = newTime;
 
         if (currentIcon == ICON_CANCEL || currentIcon == ICON_CANCEL_FILL || currentIcon == ICON_NONE && nextIcon == ICON_CANCEL_FILL || currentIcon == ICON_EMPTY || currentIcon == ICON_CANCEL_PERCENT) {
-            boolean rotate = M3CircularProgress.rotateTransfer();
-            if (rotate) {
+            boolean animate = M3CircularProgress.animateTransfer();
+            if (M3CircularProgress.rotateTransfer()) {
                 downloadRadOffset = getCircleValue(downloadRadOffset + 360 * dt / 2500.0f);
             }
 
@@ -870,7 +873,7 @@ public class MediaActionDrawable extends Drawable {
                 float progressDiff = downloadProgress - downloadProgressAnimationStart;
                 if (progressDiff > 0) {
                     downloadProgressTime += dt;
-                    if (downloadProgressTime >= 200.0f) {
+                    if (!animate || downloadProgressTime >= 200.0f) {
                         animatedDownloadProgress = downloadProgress;
                         downloadProgressAnimationStart = downloadProgress;
                         downloadProgressTime = 0;
@@ -879,7 +882,9 @@ public class MediaActionDrawable extends Drawable {
                     }
                 }
             }
-            if ((rotate && animatedDownloadProgress < 1f) || nextIcon != ICON_DOWNLOAD && animatedDownloadProgress != downloadProgress) invalidateSelf();
+            // Determinate M3 progress is stationary between byte updates.
+            if ((M3CircularProgress.rotateTransfer() && animatedDownloadProgress < 1f)
+                    || nextIcon != ICON_DOWNLOAD && animatedDownloadProgress != downloadProgress) invalidateSelf();
         }
 
         if (animatingTransition) {

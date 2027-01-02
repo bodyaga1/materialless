@@ -58,6 +58,9 @@ import org.telegram.ui.Components.LoadingSpan;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.LaunchActivity;
 
+import app.exteraless.appearance.AppearanceConfig;
+import app.exteraless.appearance.M3CircularProgress;
+
 import java.io.File;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -723,7 +726,8 @@ public class BotDownloads {
                 final Rect bounds = getBounds();
                 final int cx = bounds.centerX(), cy = bounds.centerY();
 
-                final float done = this.animatedDone.set(this.done);
+                final boolean animate = M3CircularProgress.animateTransfer();
+                final float done = this.animatedDone.set(this.done, !animate);
 
                 if (done < 1) {
                     final float s = .6f + .4f * (1.0f - done);
@@ -739,36 +743,35 @@ public class BotDownloads {
                     doc.draw(canvas);
 
                     final float r = dp(14);
-                    strokePaint.setColor(Theme.multAlpha(0xFFFFFFFF, .20f * (1.0f - done)));
+                    final float hasPercent = this.animatedHasPercent.set(this.hasPercent, !animate);
+                    final boolean expressive = AppearanceConfig.newLoadingStyle();
+                    // An unknown-length transfer keeps its existing spinner track. As a
+                    // percentage arrives, crossfade to the native gapped remaining track.
+                    strokePaint.setColor(Theme.multAlpha(0xFFFFFFFF,
+                            .20f * (1.0f - done) * (expressive ? 1f - hasPercent : 1f)));
                     canvas.drawCircle(cx, cy, r, strokePaint);
-                    strokePaint.setColor(Theme.multAlpha(0xFFFFFFFF, 1.0f * (1.0f - done)));
                     rect.set(cx - r, cy - r, cx + r, cy + r);
 
-                    final float hasPercent = this.animatedHasPercent.set(this.hasPercent);
-
                     strokePaint.setColor(Theme.multAlpha(0xFFFFFFFF, .15f * (1.0f - done) * (1.0f - hasPercent)));
-                    app.exteraless.appearance.M3CircularProgress.drawTransfer(canvas, rect, -90 - ((System.currentTimeMillis() - start) % 600) * .6f, -90f, strokePaint);
+                    final float unknownStart = animate ? -90 - ((System.currentTimeMillis() - start) % 600) * .6f : -90f;
+                    M3CircularProgress.drawIndeterminateTransfer(canvas, rect, unknownStart, -90f, strokePaint);
 
-                    float t = ((System.currentTimeMillis() - start) * .45f) % 5400;
-                    float segment0 = Math.max(0, 1520 * t / 5400f - 20);
-                    float segment1 = 1520 * t / 5400f;
-                    for (int i = 0; i < 4; ++i) {
-                        segment1 += CircularProgressDrawable.interpolator.getInterpolation((t - i * 1350) / 667f) * 250;
-                        segment0 += CircularProgressDrawable.interpolator.getInterpolation((t - (667 + i * 1350)) / 667f) * 250;
+                    float determinateStart = -90f;
+                    if (M3CircularProgress.rotateTransfer()) {
+                        float t = ((System.currentTimeMillis() - start) * .45f) % 5400;
+                        float segment0 = Math.max(0, 1520 * t / 5400f - 20);
+                        for (int i = 0; i < 4; ++i) {
+                            segment0 += CircularProgressDrawable.interpolator.getInterpolation((t - (667 + i * 1350)) / 667f) * 250;
+                        }
+                        determinateStart -= segment0;
                     }
-//
-////                    float offset = 0, length = 0;
-////                    if (hasPercent < 1) {
-////                        offset += (-90 + -((-1.0f + ((System.currentTimeMillis() - start) % 600) / 600.0f) * 360)) * (1.0f - hasPercent);
-////                        length += -90.0f * (1.0f - hasPercent);
-////                    }
-////                    if (hasPercent > 0) {
-////                        offset += -90 * hasPercent;
-////                        length += -animatedProgress.set(progress) * 360 * hasPercent;
-////                    }
                     strokePaint.setColor(Theme.multAlpha(0xFFFFFFFF, 1.0f * (1.0f - done)));
-                    app.exteraless.appearance.M3CircularProgress.drawTransfer(canvas, rect, -90 - segment0, -360 * Math.max(.02f, animatedProgress.set(progress)) * hasPercent, strokePaint);
-                    if (app.exteraless.appearance.M3CircularProgress.animateTransfer()) invalidateSelf();
+                    final float value = animatedProgress.set(progress, !animate);
+                    M3CircularProgress.drawTransfer(canvas, rect, determinateStart,
+                            -360 * (expressive ? value : Math.max(.02f, value)) * hasPercent, strokePaint, .20f * hasPercent);
+                    // AnimatedFloat schedules its own frames during real progress and state
+                    // transitions. Only the unknown spinner and legacy ring rotate continuously.
+                    if (animate && (hasPercent < 1f || M3CircularProgress.rotateTransfer())) invalidateSelf();
                     canvas.restore();
                 }
 

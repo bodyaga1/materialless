@@ -260,6 +260,29 @@ final class SealOrbitGeometry {
         return t * t * (3f - 2f * t);
     }
 
+    private static final float SEAL_ENTRY_DURATION = .46f;
+    private static final float SEAL_ENTRY_STAGGER = .055f;
+
+    /** Only the presentation is staggered. The shared physics always sees
+     * the same full-size, separated bodies, even while a seal is concealed. */
+    static float sealEntryStart(int ordinal) { return -Math.max(0, ordinal) * SEAL_ENTRY_STAGGER; }
+
+    static float advanceSealEntry(float clock, float dt, boolean motion) {
+        return motion ? Math.min(SEAL_ENTRY_DURATION, clock + Math.max(0f, dt)) : SEAL_ENTRY_DURATION;
+    }
+
+    static float sealEntryProgress(float clock) {
+        float t = Math.max(0f, Math.min(1f, clock / SEAL_ENTRY_DURATION));
+        return t * t * (3f - 2f * t);
+    }
+
+    /** At the portrait's edge the seal is behind it. Gently release the mask
+     * only at the end so existing foreground orbits are unchanged at rest. */
+    static float avatarOcclusion(float progress) {
+        float t = Math.max(0f, Math.min(1f, (progress - .78f) / .22f));
+        return 1f - t * t * (3f - 2f * t);
+    }
+
     static float collapseCoordinate(float avatarCenter, float openCenter, float coordinate, float progress) {
         return avatarCenter + (coordinate - openCenter) * progress;
     }

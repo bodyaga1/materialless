@@ -911,6 +911,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         actionBar.addView(avatarContainer, 0, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT, 56, 0, 86, 0));
         if (usesExpressiveTopicsHeader()) {
             avatarContainer.setGlassMode();
+            // The compact forum title has a definite end instead of a clipped gradient.
+            avatarContainer.getTitleTextView().setEllipsizeByGradient(false);
         }
 
         if (!openedForSelect) {
@@ -4195,6 +4197,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public SizeNotifierFrameLayout getContentView() {
         return contentView;
+    }
+
+    void cancelForumRowPress() {
+        if (recyclerListView != null) recyclerListView.cancelClickRunnables(true);
     }
 
     @Override

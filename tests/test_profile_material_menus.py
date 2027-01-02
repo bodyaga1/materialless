@@ -156,5 +156,141 @@ class PhotoTitleProbe {
         self.assertIn('label && !movingTitle ? headerTitlesAlpha * photoTitleAlpha : headerTitlesAlpha', draw)
 
 
+
+    def test_connected_context_menu_routes_are_scoped_and_keep_actions(self):
+        edit = java_block(PROFILE, 'private boolean editRow(View view, int position)')
+        self.assertIn('if (!myProfile) return false;', edit)
+        self.assertIn('ItemOptions.makeOptions(this, cell)', edit)
+        self.assertIn('itemOptions.setScrimViewBackground(listView.getClipBackground(cell))', edit)
+        self.assertIn('itemOptions.setLongPressSelectionEnabled(false)', edit)
+        self.assertIn('itemOptions.setGravity(Gravity.LEFT)', edit)
+        self.assertIn('position == channelRow || position == usernameRow', edit)
+        self.assertIn('position == channelInfoRow || position == userInfoRow || position == bioRow', edit)
+        self.assertEqual(edit.count('itemOptions.useConnectedActionRows(position == channelRow)'), 1)
+        self.assertIn('itemOptions.add(R.drawable.msg_copy, copyButton', edit)
+        self.assertIn('R.string.ProfileCopyUsername', edit)
+        self.assertIn('R.string.ProfileUsernameEdit', edit)
+        self.assertIn('presentFragment(new ChangeUsernameActivity())', edit)
+        self.assertIn('R.string.ProfileEditBio', edit)
+        self.assertIn('R.string.ProfileChannelCopy', edit)
+        self.assertIn('R.string.ProfileChannelChange', edit)
+        self.assertIn('ChatObject.getPublicUsername(channel) != null', edit)
+        self.assertIn('R.string.Remove), true, () ->', edit)
+        self.assertIn('TL_account.updatePersonalChannel req', edit)
+        self.assertIn('builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null)', edit)
+        self.assertIn('itemOptions.show()', edit)
+        options = (ROOT / 'org/telegram/ui/Components/ItemOptions.java').read_text()
+        opt_in = java_block(options, 'public ItemOptions useConnectedActionRows(')
+        self.assertIn('BuiltInFeatures.expressiveSettings()', opt_in)
+        self.assertIn('layout == lastLayout', opt_in)
+        self.assertIn('lastLayout.setConnectedActionRows(destructiveLast)', opt_in)
+        self.assertIn('setMenuGlassLook(null)', opt_in)
+        self.assertIn('subItem.setTextAndIcon(text, iconResId, iconDrawable)', options)
+        popup = (ROOT / 'org/telegram/ui/ActionBar/ActionBarPopupWindow.java').read_text()
+        draw = java_block(popup, 'protected void dispatchDraw(Canvas canvas)', 'linearLayout = new LinearLayout(context)')
+        self.assertLess(draw.index('if (connectedActionRows) {', draw.index('super.dispatchDraw(canvas);', draw.index('canvas.drawPath(menuOutline'))), draw.index('boolean previousRow'))
+        action = (ROOT / 'org/telegram/ui/ActionBar/ActionBarMenuSubItem.java').read_text()
+        update = java_block(action, 'public void updateBackground()')
+        self.assertIn('PressMorph.Surface.grouped(', update)
+        self.assertIn('connectedPopupTop >= 0 ? connectedPopupTop', update)
+        self.assertIn('connectedPopupBottom >= 0 ? connectedPopupBottom', update)
+        self.assertIn('ExpressiveStyle.readableInk(', update)
+        self.assertIn('setStateListAnimator(null)', update)
+
+    def test_connected_context_menu_geometry_and_theme_roles(self):
+        javac, java = shutil.which('javac'), shutil.which('java')
+        if not javac or not java:
+            self.skipTest('JDK required')
+        popup = (ROOT / 'org/telegram/ui/ActionBar/ActionBarPopupWindow.java').read_text()
+        action = (ROOT / 'org/telegram/ui/ActionBar/ActionBarMenuSubItem.java').read_text()
+        layout = java_block(popup, 'public boolean setConnectedActionRows(')
+        row = java_block(action, 'void setConnectedPopupRow(')
+        fill = java_block(action, 'private int expressivePopupFill(').replace('app.exteraless.settingslist.', '')
+        probe = '''
+import java.util.ArrayList;
+class ConnectedContextMenuProbe {
+  static class View {
+    static final int VISIBLE=0,GONE=8;
+    int visibility=VISIBLE;
+    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams();
+    int getVisibility(){return visibility;}
+    LinearLayout.LayoutParams getLayoutParams(){return lp;}
+    void setLayoutParams(LinearLayout.LayoutParams l){lp=l;}
+  }
+  static int VISIBLE=View.VISIBLE;
+  static class LinearLayout {static class LayoutParams {int topMargin;}}
+  static float density=1;
+  static int dp(float v){return (int)Math.ceil(v*density);}
+  static class ActionBarPopupWindow {static int MENU_CORNER_DP=23;}
+  static class TypedValue {static int COMPLEX_UNIT_SP;}
+  static class Label {int unit,size;void setTextSize(int u,int s){unit=u;size=s;}}
+  static class Theme {
+    static int key_actionBarDefaultSubmenuBackground=1,key_text_RedRegular=2,key_featuredStickers_addButton=3;
+  }
+  static class ExpressiveStyle {
+    static int mix(int base,int accent,float p){
+      int out=0xff000000;
+      for(int shift=0;shift<=16;shift+=8) out|=(int)(((base>>shift)&255)*(1-p)+((accent>>shift)&255)*p)<<shift;
+      return out;
+    }
+  }
+  static class ActionBarMenuSubItem extends View {
+    int connectedPopupTop=-1,connectedPopupBottom=-1,height;
+    boolean connectedPopupDestructive,expressivePopupItem;
+    int base=0xff202030,red=0xfff0a0a0,accent=0xffb0b0ee;
+    Label textView=new Label();
+    void setItemHeight(int i){height=i;}
+    void refreshExpressivePopupStyle(){expressivePopupItem=true;}
+    void updateBackground(){}
+    int getThemedColor(int key){return key==1?base:key==2?red:accent;}
+    ROW
+    FILL
+  }
+  ArrayList<View> rows=new ArrayList<>();
+  boolean connectedActionRows;
+  int getItemsCount(){return rows.size();}
+  View getItemAt(int i){return rows.get(i);}
+  LAYOUT
+  static void check(boolean b){if(!b)throw new AssertionError();}
+  static void verify(ActionBarMenuSubItem row,int top,int bottom,boolean danger,int margin){
+    check(row.connectedPopupTop==top&&row.connectedPopupBottom==bottom&&row.connectedPopupDestructive==danger);
+    check(row.lp.topMargin==margin&&row.height==54&&row.textView.size==16&&row.expressivePopupItem);
+    int expected=ExpressiveStyle.mix(row.base,danger?row.red:row.accent,danger?.30f:.10f);
+    check(row.expressivePopupFill()==expected);
+  }
+  public static void main(String[] args) {
+    for(float d:new float[]{.75f,1,1.5f,2.625f,3.5f,4}) {
+      density=d;
+      for(int count=1;count<=3;count++) for(boolean danger:new boolean[]{false,true}){
+        ConnectedContextMenuProbe p=new ConnectedContextMenuProbe();
+        ActionBarMenuSubItem[] visible=new ActionBarMenuSubItem[count];
+        for(int i=0;i<count;i++){
+          ActionBarMenuSubItem hidden=new ActionBarMenuSubItem();hidden.visibility=View.GONE;p.rows.add(hidden);
+          visible[i]=new ActionBarMenuSubItem();p.rows.add(visible[i]);
+        }
+        check(p.setConnectedActionRows(danger)&&p.connectedActionRows);
+        for(int i=0;i<count;i++){
+          boolean lastDanger=danger&&i==count-1;
+          int top=i==0||lastDanger?23:4,bottom=i==(danger?count-2:count-1)||lastDanger?23:4;
+          verify(visible[i],top,bottom,lastDanger,i==0?0:dp(lastDanger?8:2));
+          visible[i].base=0xfffafafa;visible[i].red=0xff980000;visible[i].accent=0xff3f458c;
+          verify(visible[i],top,bottom,lastDanger,i==0?0:dp(lastDanger?8:2));
+        }
+      }
+      ConnectedContextMenuProbe mixed=new ConnectedContextMenuProbe();
+      mixed.rows.add(new ActionBarMenuSubItem());mixed.rows.add(new View());
+      check(!mixed.setConnectedActionRows(true)&&!mixed.connectedActionRows);
+      check(((ActionBarMenuSubItem)mixed.rows.get(0)).connectedPopupTop==-1);
+      check(!new ConnectedContextMenuProbe().setConnectedActionRows(false));
+    }
+  }
+}
+'''.replace('ROW', row).replace('FILL', fill).replace('LAYOUT', layout)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / 'ConnectedContextMenuProbe.java'
+            path.write_text(probe)
+            subprocess.run([javac, str(path)], check=True, timeout=30)
+            subprocess.run([java, '-cp', work, 'ConnectedContextMenuProbe'], check=True, timeout=30)
+
 if __name__ == '__main__':
     unittest.main()

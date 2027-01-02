@@ -23,7 +23,10 @@ def generate(out):
         code = source(path + '.java')
         if path.endswith(('AltSeekbar', 'AvatarCornersSeekBar')):
             code = 'import static ' + PACKAGE + '.AndroidUtilities.dp;\n' + re.sub(r'^import static org.telegram.*$', '', code, flags=re.M)
+        if path.endswith('M3CircularProgress'):
+            code = code.replace('import com.google.android.material.progressindicator.MateriallessCircularIndicator;', '')
         write(path.split('/')[-1], code)
+    write('MateriallessCircularIndicator', (ROOT / 'tests/android/TransferIndicatorBridgeStub.java').read_text(encoding='utf-8'))
 
     strip = source(ui + 'Components/EmojiTabsStrip.java')
     strip = strip.replace('import tw.nekomimi.nekogram.NekoConfig;', 'import android.util.LongSparseArray;')

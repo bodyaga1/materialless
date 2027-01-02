@@ -55,7 +55,7 @@ final class ExteraSealOrbitRenderer {
     private final float[] ringsExtent = new float[2];
     private final float[] stars = new float[ExteraSealSparkles.COUNT * ExteraSealSparkles.STRIDE];
     private final Paint fallback = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path avatarPath = new Path();
+    private final Path avatarPath = new Path(), hiddenAvatarPath = new Path();
     private final Region avatarRegion = new Region(), clipRegion = new Region();
     private final RhythmTap.State rhythm = new RhythmTap.State();
     private final SealRhythmEnvelope musicPulse = new SealRhythmEnvelope();
@@ -219,8 +219,8 @@ final class ExteraSealOrbitRenderer {
      */
     void draw(Canvas canvas, SealOrbitGeometry geometry, List<Item> items,
               float actualX, float actualY, float actualW, float actualH, float cardBottom,
-              float collapse, float alpha, boolean openHeader, boolean sideAvatar,
-              boolean motion, boolean glassSeals, BiConsumer<Canvas, View> drawChild) {
+              float collapse, float[] sealProgress, float alpha, boolean openHeader, boolean sideAvatar,
+              boolean motion, boolean glassSeals, boolean photoTransition, BiConsumer<Canvas, View> drawChild) {
         this.motion = motion;
         ready = openHeader;
         final float density = AndroidUtilities.density;
@@ -282,13 +282,17 @@ final class ExteraSealOrbitRenderer {
             visual.model = visual.item.model();
             if (motion && dt > 0) visual.sparkles.step(dt, s.x - orbit.centerX, s.y - orbit.centerY, s.radius, s.grow);
             float gx = (float) s.x * density, gy = (float) s.y * density, radius = (float) s.radius;
-            gx = SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, gx, collapse);
-            gy = SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, gy, collapse);
-            radius *= collapse; // positions and solid glass shrink in the same proportion
+            // Only verified seals get the sequential portrait release. NFT
+            // gifts remain on their previous common progress and full solver.
+            float progress = visual.item.kind() != null && i < sealProgress.length ? sealProgress[i] : collapse;
+            gx = SealOrbitGeometry.collapseXCoordinate(cx, geometry.centerX, gx, progress);
+            gy = SealOrbitGeometry.collapseCoordinate(cy, geometry.centerY, gy, progress);
+            radius *= progress; // positions and solid glass shrink in the same proportion
             visual.x = gx;
             visual.y = gy;
             visual.radius = radius;
-            visual.alpha = alpha * SealOrbitGeometry.collapseOpacity(collapse);
+            visual.progress = progress;
+            visual.alpha = alpha * SealOrbitGeometry.collapseOpacity(progress);
             // The shell is .89 of the native physics radius. Undo that ratio
             // for the original 3D model, so its diameter matches Materialless.
             float extent = radius * density * 2f / .89f;
@@ -299,7 +303,7 @@ final class ExteraSealOrbitRenderer {
             model.setScaleY(extent / Math.max(1, model.getHeight()));
             model.setRotation(0f);
             model.setAlpha(visual.alpha);
-            model.setVisibility(View.VISIBLE);
+            model.setVisibility(progress > 0f ? View.VISIBLE : View.INVISIBLE);
             sorted.add(visual);
         }
         sorted.sort((a, b) -> Double.compare(a.s.order(), b.s.order()));
@@ -313,6 +317,10 @@ final class ExteraSealOrbitRenderer {
         for (Visual v : sorted) {
             if (v.alpha <= 0f || v.radius < .5f) continue;
             canvas.save();
+            if (v.item.kind() != null && !photoTransition) {
+                ProfileSealOrbitView.clipBehindAvatar(canvas, hiddenAvatarPath, shape,
+                        actualX, actualY, actualW, actualH, v.progress);
+            }
             if (v.item.kind() != null && !glassSeals) {
                 drawClassicShell(canvas, v, density);
                 drawChild.accept(canvas, v.model);
@@ -326,7 +334,7 @@ final class ExteraSealOrbitRenderer {
                 float dim = 0f;
                 float wobble = WOBBLE * (1f - .45f * clamp(grow)) * (float) v.s.liquid;
                 shader.set(v.radius, 1f / density, time, flow, wobble, dim, (float) v.s.glow,
-                        1f + grow, (float) v.s.pullX * collapse, (float) v.s.pullY * collapse, (float) v.s.squashX, (float) v.s.squashY, v.alpha);
+                        1f + grow, (float) v.s.pullX * v.progress, (float) v.s.pullY * v.progress, (float) v.s.squashX, (float) v.s.squashY, v.alpha);
                 ExteraSealDropShader.Backdrop backdrop = frontBackdrop;
                 if (backdrop != null) shader.drawLens(canvas, backdrop.node, v.x, v.y, v.radius, density, 0);
                 drawShader(canvas, v, density, shader.body, shader.bodyReach());
@@ -389,7 +397,7 @@ final class ExteraSealOrbitRenderer {
         final float range = 30f * density;
         for (Visual v : sorted) {
             if (v.item.kind() != null && !glassSeals) continue;
-            float radius = (float) v.s.collisionRadius * density * collapse;
+            float radius = (float) v.s.collisionRadius * density * v.progress;
             float dx = v.x - cx, dy = v.y - cy;
             // Keep only lights whose halo can reach the avatar's bounding rectangle.
             // Unlike the previous global color, the gradient is evaluated against the
@@ -398,7 +406,7 @@ final class ExteraSealOrbitRenderer {
             float ey = Math.max(0, Math.abs(dy) - height * .5f);
             if (Math.hypot(ex, ey) >= radius + range || v.alpha <= 0) continue;
             frameLighting.add(.5f + dx / width, .5f + dy / height, radius / width,
-                    (radius + range) / width, v.item.color(), v.alpha * collapse);
+                    (radius + range) / width, v.item.color(), v.alpha * v.progress);
         }
         return frameLighting.finishUpdate();
     }
@@ -587,7 +595,7 @@ final class ExteraSealOrbitRenderer {
         final RadialGradient gradient;
         ExteraSealOrbitPhysics.Satellite s;
         View model;
-        float x, y, radius, alpha;
+        float x, y, radius, alpha, progress;
         private ExteraSealDropShader shader;
         private boolean triedShader, iconInstalled;
         Visual(Item item) {

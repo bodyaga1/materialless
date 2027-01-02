@@ -150,15 +150,6 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
     }
 
-    private boolean nativeHeaderStyle;
-
-    public void setNativeHeaderStyle(boolean value) {
-        nativeHeaderStyle = value;
-        if (value) backgroundDrawable = null;
-        checkBoundsAndClipping();
-        invalidate();
-    }
-
     private boolean materialChatSpacing;
     public void setMaterialChatSpacing(boolean value) {
         if (materialChatSpacing != value) {
@@ -209,7 +200,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
     @Override
     protected void setChildVisibilityFactor(View view, float factor) {
-        if (materialChatSpacing && !nativeHeaderStyle && view != voicePanel() && !isActiveCallPanel(view)
+        if (materialChatSpacing && view != voicePanel() && !isActiveCallPanel(view)
                 || musicStyle() || pinnedMessagePanel != null && (view == voicePanel() && speechStyle()
                 || view == translationPanel && translationStyle())) {
             view.setScaleX(1f);
@@ -251,7 +242,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
         final float topOverflow = hideBackground ? dp(60) : 0;
         clipRectF.set(getPaddingLeft(), getPaddingTop() - topOverflow, getMeasuredWidth() - getPaddingRight(), getPaddingTop() + bgHeight);
 
-        final float r = nativeHeaderStyle ? 0f : localRadius(Math.min(dp(18), Math.min(clipRectF.width(), bgHeight) / 2f));
+        final float r = localRadius(Math.min(dp(18), Math.min(clipRectF.width(), bgHeight) / 2f));
         clipPath.rewind();
         clipPath.addRoundRect(clipRectF, r, r, Path.Direction.CW);
 
@@ -294,11 +285,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             return;
         }
 
-        if (nativeHeaderStyle) {
-            panelPaint.setColor(Theme.getColor(Theme.key_chat_topPanelBackground, localAppearanceProvider));
-            panelPaint.setAlpha(Math.round(Color.alpha(panelPaint.getColor()) * getMetadata().getTotalVisibility()));
-            canvas.drawRect(clipRectF, panelPaint);
-        } else if (backgroundDrawable != null && !hideBackground) {
+        if (backgroundDrawable != null && !hideBackground) {
             drawSharedBackground(canvas);
         }
 
@@ -342,7 +329,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
 
             if (isJoinedMusicRow(view)) continue;
             IntSupplier panelColor = independentBackgrounds.get(view);
-            if (!nativeHeaderStyle && panelColor != null && entry.getVisibility() > 0) {
+            if (panelColor != null && entry.getVisibility() > 0) {
                 panelPaint.setColor(panelColor.getAsInt());
                 panelPaint.setAlpha(Math.round(255 * entry.getVisibility()));
                 if (materialChatSpacing) {
@@ -647,7 +634,7 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
             canvas.restoreToCount(save);
             return drawn;
         }
-        if (materialChatSpacing && !nativeHeaderStyle && !isActiveCallPanel(child)
+        if (materialChatSpacing && !isActiveCallPanel(child)
                 && (independentBackgrounds.get(child) != null || !hideBackground && !hasIndependentPlate(child))) {
             setMaterialRowBounds(child.getY(), child.getY() + child.getHeight());
             final float radius = materialRowRadius();

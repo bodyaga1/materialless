@@ -4256,6 +4256,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private GradientDrawable archiveFadeGradientDrawable;
     private int archiveFadeGradientDrawableColor;
 
+    private static float forumRowContentAlpha(float progress) {
+        return Math.max(0f, 1f - progress * 2.5f);
+    }
+
     private float getCompactRowWidth() {
         int rightMargin = getLayoutParams() instanceof ViewGroup.MarginLayoutParams
                 ? ((ViewGroup.MarginLayoutParams) getLayoutParams()).rightMargin : 0;
@@ -4522,7 +4526,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), 0.13f);
             cardRenderedColor = ColorUtils.blendARGB(cardColor, selectedColor, selected);
             if (forumRailSelected && inForumRail) {
-                selected = Math.max(selected, rightFragmentOpenedProgress);
+                // Forum navigation highlights the existing card; only explicit
+                // multi-selection morphs the card into a rounded capsule.
                 cardRenderedColor = ColorUtils.blendARGB(cardRenderedColor,
                         ChatCardStyle.pinnedSelectionColor(ChatCardStyle.pinnedCardColor(resourcesProvider, backdrop), resourcesProvider), rightFragmentOpenedProgress);
             }
@@ -4565,18 +4570,16 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             gty += collapseOffset;
         }
 
-        if (rightFragmentOpenedProgress != 1) {
+        // Keep the text anchored to its expanded position. Sliding it left while
+        // clipping against the rail cut off the first letters on the return trip.
+        final float rowContentAlpha = forumRowContentAlpha(rightFragmentOpenedProgress);
+        if (rowContentAlpha > 0f) {
             int restoreToCount = -1;
             if (rightFragmentOpenedProgress != 0) {
-                float startAnimationProgress = Utilities.clamp(rightFragmentOpenedProgress / 0.4f, 1f, 0);
-                if (SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH) {
-                    restoreToCount = canvas.saveLayerAlpha(dp(RightSlidingDialogContainer.getRightPaddingSize() + 1) - dp(8) * (1f - startAnimationProgress), 0, getMeasuredWidth(), getMeasuredHeight(), (int) (255 * (1f - rightFragmentOpenedProgress)), Canvas.ALL_SAVE_FLAG);
-                } else {
-                    restoreToCount = canvas.save();
-                    canvas.clipRect(dp(RightSlidingDialogContainer.getRightPaddingSize() + 1) - dp(8) * (1f - startAnimationProgress), 0, getMeasuredWidth(), getMeasuredHeight());
-                }
-                canvas.translate(-(getMeasuredWidth() - dp(74)) * 0.7f * rightFragmentOpenedProgress, 0);
-                gtx += -(getMeasuredWidth() - dp(74)) * 0.7f * rightFragmentOpenedProgress;
+                restoreToCount = canvas.save();
+                canvas.clipRect(0, -translateY, rowWidth, getMeasuredHeight());
+                canvas.saveLayerAlpha(0, -translateY, rowWidth, getMeasuredHeight(),
+                        Math.round(255f * rowContentAlpha), Canvas.ALL_SAVE_FLAG);
             }
 
             if (translationX != 0 || cornerProgress != 0.0f) {
@@ -5359,9 +5362,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             float avatarRight = avatarRect.centerX() + avatarOffsetX + avatarRect.width() * avatarScale / 2f;
             float avatarBottom = avatarRect.centerY() + avatarRect.height() * avatarScale / 2f;
             int countRight = Math.round(avatarRight) + dp(4) - dp(BADGE_TEXT_PADDING * 2);
-            int countTop = Math.round(avatarBottom) - dp(22);
+            int countTop = Math.round(avatarBottom) - dp(15);
             drawCounter(canvas, drawCounterMuted, countTop, countRight - countWidth, countRight - countWidthOld,
-                    rightFragmentOpenedProgress, compactWidth);
+                    rightFragmentOpenedProgress * .8f, compactWidth);
         }
 
         if (collapseOffset != 0) {

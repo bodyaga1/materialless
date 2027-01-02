@@ -6,7 +6,10 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.SystemClock;
 
+import com.google.android.material.progressindicator.MateriallessCircularIndicator;
+
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
 
@@ -59,8 +62,7 @@ public class M3CircularProgress {
         return style == STYLE_CIRCULAR || style == STYLE_WAVY;
     }
 
-    private static final ThreadLocal<M3CircularProgress> transfer = new ThreadLocal<>();
-    private boolean waveInsideEdge;
+    private static final ThreadLocal<MateriallessCircularIndicator> transfer = new ThreadLocal<>();
 
     public static boolean animateTransfer() {
         return !AppearanceConfig.newLoadingStyle() || MaterialMotion.enabled();
@@ -70,27 +72,56 @@ public class M3CircularProgress {
         return !AppearanceConfig.newLoadingStyle();
     }
 
+    public static float transferSweep(float progress) {
+        float sweep = 360f * progress;
+        return AppearanceConfig.newLoadingStyle() ? sweep : Math.max(4f, sweep);
+    }
+
     public static float transferInset(Paint paint, int legacyDp) {
         return AppearanceConfig.newLoadingStyle() ? paint.getStrokeWidth() / 2f : AndroidUtilities.dp(legacyDp);
     }
 
     public static void drawTransfer(Canvas canvas, RectF oval, float start, float sweep, Paint paint) {
+        drawTransfer(canvas, oval, start, sweep, paint, true, .15f);
+    }
+
+    /** Preserve an existing surface's track opacity during its state transition. */
+    public static void drawTransfer(Canvas canvas, RectF oval, float start, float sweep, Paint paint, float trackOpacity) {
+        drawTransfer(canvas, oval, start, sweep, paint, true, trackOpacity);
+    }
+
+    /** No percentage is known: animate the native active segment without a determinate track. */
+    public static void drawIndeterminateTransfer(Canvas canvas, RectF oval, float start, float sweep, Paint paint) {
+        drawTransfer(canvas, oval, start, sweep, paint, false, 0f);
+    }
+
+    private static void drawTransfer(Canvas canvas, RectF oval, float start, float sweep, Paint paint,
+                                     boolean determinate, float trackOpacity) {
         if (!AppearanceConfig.newLoadingStyle()) {
             canvas.drawArc(oval, start, sweep, false, paint);
             return;
         }
-        if (oval.isEmpty() || sweep == 0 || !Float.isFinite(sweep)) return;
-        M3CircularProgress wave = transfer.get();
-        if (wave == null) {
-            wave = new M3CircularProgress();
-            wave.waveInsideEdge = true;
-            transfer.set(wave);
+        if (oval.isEmpty() || (!determinate && sweep == 0f) || !Float.isFinite(sweep) || !Float.isFinite(start)
+                || paint.getAlpha() == 0) return;
+        final float radius = Math.min(oval.width(), oval.height()) / 2f;
+        if (!Float.isFinite(radius) || radius <= 0f) return;
+        sweep = Math.max(-360f, Math.min(360f, sweep));
+        start = determinate && sweep >= 0f ? -90f : start;
+        if (ApplicationLoader.applicationContext == null) {
+            canvas.drawArc(oval, start, sweep, false, paint);
+            return;
+        }
+        MateriallessCircularIndicator indicator = transfer.get();
+        if (indicator == null) {
+            indicator = new MateriallessCircularIndicator(ApplicationLoader.applicationContext);
+            transfer.set(indicator);
         }
         final float density = AndroidUtilities.density;
-        final float diameter = Math.min(oval.width(), oval.height());
-        wave.setWavyValues(Math.min(15 * density, diameter * .5f),
-                Math.min(1.55f * density, diameter * .041f), 5 * density);
-        wave.draw(canvas, oval, sweep < 0 ? start : -90f, sweep, paint);
+        // Material circular track gap, adapted for very small transfer buttons.
+        final float gap = (radius < 16f * density ? 2f : 4f) * density;
+        final int trackColor = determinate && Math.abs(sweep) < 360f
+                ? (paint.getColor() & 0x00ffffff) | (Math.round(paint.getAlpha() * Math.max(0f, Math.min(1f, trackOpacity))) << 24) : 0;
+        indicator.drawArc(canvas, oval, start, sweep, paint, trackColor, gap);
     }
 
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -187,13 +218,12 @@ public class M3CircularProgress {
         final double phase = waveSpeed <= 0 || !MaterialMotion.enabled()
                 ? 0 : (SystemClock.elapsedRealtime() * .001 * waveSpeed / waveLength) % 1;
         final float amplitude = Math.min(radius * .22f, waveAmplitude);
-        final float baseRadius = waveInsideEdge ? radius - amplitude : radius;
         for (int i = 0; i <= steps; i++) {
             final float t = i / (float) steps;
             final float angle = startAngle + sweepAngle * t;
             final float offset = (float) (amplitude * Math.sin(2 * Math.PI * (turns * t + phase)));
             final double rad = Math.toRadians(angle);
-            final float r = baseRadius + offset;
+            final float r = radius + offset;
             final float x = cx + (float) (r * Math.cos(rad));
             final float y = cy + (float) (r * Math.sin(rad));
             if (i == 0) {

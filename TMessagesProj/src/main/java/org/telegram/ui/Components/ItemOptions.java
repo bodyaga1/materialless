@@ -409,6 +409,16 @@ public class ItemOptions {
         return this;
     }
 
+    /** A single anchored action group uses opaque, themed rows rather than a glass divider plate. */
+    public ItemOptions useConnectedActionRows(boolean destructiveLast) {
+        if (app.exteraless.features.BuiltInFeatures.expressiveSettings()
+                && lastLayout != null && layout == lastLayout
+                && lastLayout.setConnectedActionRows(destructiveLast)) {
+            setMenuGlassLook(null);
+        }
+        return this;
+    }
+
     private boolean headerMenuAnimation;
 
     public ItemOptions useHeaderMenuAnimation() {

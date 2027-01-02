@@ -120,3 +120,12 @@ class DialogCardSelectorProbe {
     java.write_text(source)
     subprocess.run(["javac", str(java)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "DialogCardSelectorProbe"], check=True)
+
+
+def test_forum_rail_highlight_changes_color_not_card_outline():
+    draw = java_block(CELL, "protected void onDraw(Canvas canvas)", after="public void drawCardSelector(")
+    highlight = java_block(draw, "if (forumRailSelected && inForumRail)")
+    assert "cardRenderedColor = ColorUtils.blendARGB" in highlight
+    assert "selected =" not in highlight
+    assert "float selected = cardSelection.set(cardChecked)" in draw
+    assert "cardRenderedColor, selected, cardSelectorOutline, cardRadiusPreset()" in draw
