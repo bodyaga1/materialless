@@ -222,6 +222,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private float dragStartY;
     private boolean dragTracking;
     private boolean dragActive;
+    private MessageObject coverDragMessage;
     private boolean coverAnimating;
     private boolean morphUnderlay;
     private boolean morphAnchorBottom = true;
@@ -410,6 +411,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         titles.addView(artistView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
         titleRow.addView(titles, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
         likeButton = new MorphButton(context, heartIcon);
+        likeButton.setPressStateLayerEnabled(true);
         likeButton.setRadius(dp(24), false);
         likeButton.setOnClickListener(v -> toggleProfile());
         titleRow.addView(likeButton, LayoutHelper.createLinear(48, 48, Gravity.CENTER_VERTICAL, 12, 0, 0, 0));
@@ -523,6 +525,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         layout.addView(timeRow);
 
         controls = new ControlsRow(context);
+        // Mode actions do not morph on DOWN like the three transport buttons.
+        controls.shuffle.setPressStateLayerEnabled(true);
+        controls.repeat.setPressStateLayerEnabled(true);
         controls.shuffle.setOnClickListener(v -> {
             MediaController.getInstance().setPlaybackOrderType(SharedConfig.shuffleMusic || SharedConfig.playOrderReversed ? 0 : 2);
             updateModes(true);
@@ -540,8 +545,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             showPlaybackOptions(v);
             return true;
         });
-        controls.prev.setOnClickListener(v -> MediaController.getInstance().playPreviousMessage());
-        controls.next.setOnClickListener(v -> MediaController.getInstance().playNextMessage());
+        controls.prev.setOnClickListener(v -> { if (hasCurrentMusic()) MediaController.getInstance().playPreviousMessage(); });
+        controls.next.setOnClickListener(v -> { if (hasCurrentMusic()) MediaController.getInstance().playNextMessage(); });
         controls.play.setOnClickListener(v -> togglePlay());
         controls.shuffle.setContentDescription(getString(R.string.ShuffleList));
         controls.prev.setContentDescription(getString(R.string.AccDescrPrevious));
@@ -551,15 +556,18 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         group = new LinearLayout(context);
         group.setOrientation(LinearLayout.HORIZONTAL);
         speedButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.SPEED, 20));
+        speedButton.setPressStateLayerEnabled(true);
         speedButton.setRadius(dp(26), dp(8), false);
         speedButton.setOnClickListener(v -> cycleSpeed());
         group.addView(speedButton, LayoutHelper.createLinear(0, 52, 1f));
         lyricsButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.LYRICS, 20));
+        lyricsButton.setPressStateLayerEnabled(true);
         lyricsButton.setText(getString(R.string.OEPlayerLyrics));
         lyricsButton.setRadius(dp(8), false);
         lyricsButton.setOnClickListener(v -> setLyricsMode(!lyricsMode, true));
         group.addView(lyricsButton, LayoutHelper.createLinear(0, 52, 1f, 4, 0, 4, 0));
         queueButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.QUEUE, 20));
+        queueButton.setPressStateLayerEnabled(true);
         queueButton.setText(getString(R.string.OEPlayerQueue));
         queueButton.setRadius(dp(8), dp(26), false);
         queueButton.setOnClickListener(v -> openQueue());
@@ -1452,7 +1460,14 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         updateSpeed();
     }
 
+    private boolean hasCurrentMusic() {
+        MessageObject actual = MediaController.getInstance().getPlayingMessageObject();
+        return !previewMode && !detached && !isDismissed() && actual != null
+                && actual == current && actual.isMusic();
+    }
+
     private void togglePlay() {
+        if (!hasCurrentMusic()) return;
         MediaController mc = MediaController.getInstance();
         if (mc.isDownloadingCurrentMessage()) {
             return;
@@ -1852,6 +1867,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (!hasCurrentMusic()) return false;
+                coverDragMessage = current;
                 dragStartX = e.getRawX();
                 dragStartY = e.getRawY();
                 dragTracking = true;
@@ -1873,6 +1890,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                         }
                     } else if (Math.abs(dy) > touchSlop) {
                         dragTracking = false;
+                        coverDragMessage = null;
                         return false;
                     }
                 }
@@ -1887,8 +1905,11 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 boolean wasActive = dragActive;
                 dragTracking = false;
                 dragActive = false;
+                MessageObject expected = coverDragMessage;
+                coverDragMessage = null;
                 if (wasActive) {
-                    finishCoverDrag(e.getActionMasked() == MotionEvent.ACTION_UP ? dx : 0);
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    finishCoverDrag(e.getActionMasked() == MotionEvent.ACTION_UP ? dx : 0, expected);
                 }
                 return true;
             }
@@ -1904,13 +1925,14 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         cover.setAlpha(1f - Math.min(Math.abs(dx) / dp(420), 0.4f));
     }
 
-    private void finishCoverDrag(float dx) {
+    private void finishCoverDrag(float dx, MessageObject expected) {
+        if (expected != current || !hasCurrentMusic()) dx = 0;
         boolean disc = coverStyle == PlayerStyle.COVER_DISC;
         if (!app.exteraless.appearance.MaterialMotion.enabled()) {
             cover.animate().cancel();
             setCoverDrag(0);
             coverAnimating = false;
-            if (Math.abs(dx) >= dp(70)) changeTrack(dx < 0);
+            if (Math.abs(dx) >= dp(70)) changeTrack(dx < 0, expected);
             return;
         }
         if (Math.abs(dx) < dp(70)) {
@@ -1921,7 +1943,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         float out = (next ? -1 : 1) * layout.getWidth();
         coverAnimating = true;
         cover.animate().translationX(out).rotation(disc ? cover.getRotation() : out / dp(40) / 4f).alpha(0f).setDuration(180).setInterpolator(CubicBezierInterpolator.EASE_IN).withEndAction(() -> {
-            changeTrack(next);
+            changeTrack(next, expected);
             cover.setTranslationX(-out * 0.35f);
             if (!disc) {
                 cover.setRotation(0);
@@ -1930,8 +1952,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }).start();
     }
 
-    private void changeTrack(boolean next) {
-        if (detached) return;
+    private void changeTrack(boolean next, MessageObject expected) {
+        // The cover can finish its 180 ms exit after the queue advanced on its own.
+        if (expected != current || !hasCurrentMusic()) return;
         if (next) {
             MediaController.getInstance().playNextMessage();
         } else {

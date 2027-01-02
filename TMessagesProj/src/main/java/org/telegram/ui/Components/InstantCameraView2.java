@@ -469,43 +469,54 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     @Override
     public void startAnimation(boolean open, boolean fromPaused) {
         dispatchAnimationState(open, fromPaused);
+        final boolean ios = usesIosRecorderStyle();
+        final boolean reversing = ios && visibilityAnimator != null && visibilityAnimator.isRunning();
         if (visibilityAnimator != null) {
             visibilityAnimator.removeAllListeners();
             visibilityAnimator.cancel();
         }
         MediaController.getInstance().setRoundPipHidden(open);
-        if (open && !opened) {
-            cameraContainer.setTranslationX(0f);
-            animationTranslationY = fromPaused ? 0f : getMeasuredHeight() * 0.5f;
+        final boolean firstOpen = open && !opened && !reversing;
+        if (firstOpen) {
+            cameraContainer.setTranslationX(usesIosRecorderStyle() && !fromPaused ? zentibaOriginTranslationX() : 0f);
+            animationTranslationY = fromPaused ? 0f : usesIosRecorderStyle() ? zentibaOriginTranslationY() : getMeasuredHeight() * 0.5f;
             updateTranslationY();
         }
         opened = open;
         if (parentView != null) parentView.invalidate();
-        float targetTranslationX = !open
+        float targetTranslationX = !open && usesIosRecorderStyle() ? zentibaOriginTranslationX() : !open
                 && Math.max(getCurrentDurationMs(), lastVisibleDurationMs) > 300L
                 ? dp(24) - getMeasuredWidth() * 0.5f
                 : 0f;
-        ValueAnimator translationYAnimator = ValueAnimator.ofFloat(
-                open ? 1f : 0f,
-                open ? 0f : 1f
-        );
+        final float originY = usesIosRecorderStyle() ? zentibaOriginTranslationY() : getMeasuredHeight()/2f;
+        final boolean fresh = ios && firstOpen && !fromPaused;
+        final float currentY = animationTranslationY;
+        final float currentX = cameraContainer.getTranslationX();
+        ValueAnimator translationYAnimator = ValueAnimator.ofFloat(ios ? 0f : open ? 1f : 0f, ios ? 1f : open ? 0f : 1f);
         translationYAnimator.addUpdateListener(animation -> {
-            animationTranslationY = fromPaused
-                    ? 0f
-                    : getMeasuredHeight() * 0.5f * (float) animation.getAnimatedValue();
+            float t = (float)animation.getAnimatedValue();
+            if (ios) {
+                float startY = fresh ? zentibaOriginTranslationY() : currentY;
+                float endY = open ? 0 : zentibaOriginTranslationY();
+                animationTranslationY = fromPaused ? 0 : startY + (endY-startY)*t;
+                float startX = fresh ? zentibaOriginTranslationX() : currentX;
+                float endX = open ? 0f : zentibaOriginTranslationX();
+                cameraContainer.setTranslationX(startX + (endX-startX)*t);
+            } else animationTranslationY = fromPaused ? 0f : originY*t;
             updateTranslationY();
         });
         visibilityAnimator = new AnimatorSet();
-        visibilityAnimator.playTogether(
+        ArrayList<Animator> transitions = new ArrayList<>(java.util.Arrays.asList(
                 ObjectAnimator.ofFloat(buttonsLayout, View.ALPHA, open ? 1f : 0f),
                 ObjectAnimator.ofFloat(cameraContainer, View.ALPHA, open ? 1f : 0f),
                 ObjectAnimator.ofFloat(cameraContainer, View.SCALE_X, open ? 1f : 0.1f),
                 ObjectAnimator.ofFloat(cameraContainer, View.SCALE_Y, open ? 1f : 0.1f),
-                ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, targetTranslationX),
                 ObjectAnimator.ofFloat(muteImageView, View.ALPHA, muted && open ? 1f : 0f),
                 translationYAnimator
-        );
-        visibilityAnimator.setDuration(usesIosRecorderStyle() && hasZentibaPour() && !open ? 300L : 180L);
+        ));
+        if (!ios) transitions.add(ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, targetTranslationX));
+        visibilityAnimator.playTogether(transitions);
+        visibilityAnimator.setDuration(usesIosRecorderStyle() && app.exteraless.appearance.MaterialMotion.enabled() ? 220L : 180L);
         visibilityAnimator.setInterpolator(new DecelerateInterpolator());
         if (!open) {
             visibilityAnimator.addListener(new AnimatorListenerAdapter() {
@@ -526,7 +537,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        if (!usesIosRecorderStyle() || hasZentibaPour() || cameraContainer.getAlpha() <= 0f
+        if (!usesIosRecorderStyle() || cameraContainer.getAlpha() <= 0f
                 || textureView.getWidth() <= 0) return;
         RectF bounds = getCameraRect();
         getLocationOnScreen(screenPosition);
@@ -632,7 +643,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (session == null) return;
         final RoundVideoSession.State state = session.getStateInfo().getState();
         if (state == RoundVideoSession.State.RELEASED || state == RoundVideoSession.State.COMPLETED) return;
-        prepareZentibaPour(true);
         if (!session.cancel()) return;
         pendingSend = null;
         postRecordStopped(byGesture ? 0 : 6);
@@ -800,7 +810,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             lastVisibleDurationMs = Math.max(lastVisibleDurationMs, info.getRecordedDurationMs());
             if (info.getState() == RoundVideoSession.State.RECORDING) {
                 stopHeavyOperations();
-                prepareZentibaPour(false);
                 hideInitialPlaceholder();
                 setRecordingUiFrameClockActive(true);
                 updateRecordingUiFrame();

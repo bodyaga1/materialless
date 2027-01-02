@@ -20,7 +20,7 @@ def test_shared_sheet_is_full_width_and_buttons_match_native_consent_order():
     assert "backgroundPaddingLeft = backgroundPaddingTop = 0" in SHEET
     pair = java_block(SHEET, "public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action)")
     assert pair.count("new LinearLayout.LayoutParams(0, -1, 1f)") == 2
-    assert "confirmationButton(cancel, 0, cancelAction)" in pair
+    assert "confirmationButton(cancel, 0, cancelAction," in pair
     assert "return addConfirmationButtons(cancel, confirm, destructive, null, action);" in SHEET
     button = java_block(SHEET, "private TextView confirmationButton(")
     assert "isDismissed() || confirmationHandled" in button

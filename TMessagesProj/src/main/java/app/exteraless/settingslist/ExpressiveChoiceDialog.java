@@ -49,7 +49,12 @@ public final class ExpressiveChoiceDialog {
             button.setFocusable(true);
             button.setPadding(dp(12), dp(12), dp(12), dp(12));
             button.setSelected(active);
-            button.setBackground(PressMorph.Surface.flat(button, fill, ink, 13, 28));
+            boolean first = i == 0 || i - 1 == selected;
+            boolean last = i == names.length - 1 || i + 1 == selected;
+            int top = first ? 28 : 4;
+            int bottom = last ? 28 : 4;
+            button.setBackground(active ? PressMorph.Surface.flat(button, fill, ink, 13, 28)
+                    : PressMorph.Surface.grouped(button, fill, ink, 13, top, top, bottom, bottom));
             if (active) {
                 Drawable check = context.getResources().getDrawable(R.drawable.baseline_check_24).mutate();
                 check.setTint(ink);
@@ -62,7 +67,7 @@ public final class ExpressiveChoiceDialog {
                 dialog.dismiss();
                 onChoice.accept(choice);
             });
-            content.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+            content.addView(button, LayoutHelper.createLinear(-1, -2, 0, 0, 0, active || last ? 8 : 2));
         }
         TextView cancel = ExpressiveStyle.label(context, LocaleController.getString(R.string.Cancel), 16, colors.primary, true);
         cancel.setGravity(Gravity.CENTER);

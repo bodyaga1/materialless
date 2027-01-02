@@ -17,6 +17,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -86,8 +87,20 @@ public final class ExpressiveProfile {
         this.group = group;
         this.channel = channel;
         this.topic = topic;
-        primary = new LinearLayout(context);
+        primary = new LinearLayout(context) {
+            @Override
+            public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+                // The visible portion follows the collapsing card's clip, not its
+                // full measured height. Do not start a hidden action behind the header.
+                if (event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                    Rect clip = getClipBounds();
+                    if (getAlpha() <= 0f || clip != null && !clip.contains((int) event.getX(), (int) event.getY())) return false;
+                }
+                return super.dispatchTouchEvent(event);
+            }
+        };
         primary.setGravity(Gravity.CENTER_VERTICAL);
+        primary.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         primary.setPadding(dp(30), dp(8), dp(30), dp(14));
         cover = new CoverArt(context);
         theme(provider);
@@ -672,25 +685,10 @@ public final class ExpressiveProfile {
 
     public boolean bind(int mask, boolean notifications, boolean inCall, boolean animateActions) {
         if (mask == actions && notifications == sound && inCall == ongoing) return false;
-        if (animateActions && mask != actions && primary.getChildCount() > 0 && primary.isLaidOut()) {
-            // Only the buttons' horizontal bounds change; the profile owns the
-            // separately measured height and the vertical position of this row.
-            TransitionManager.endTransitions(primary);
-            TransitionSet transition = new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
-                    .addTransition(new ChangeBounds()).addTransition(new Fade(Fade.IN));
-            transition.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
-            transition.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
-            for (int key : new int[]{KEY_JOIN, KEY_MESSAGE, KEY_EDIT_INFO, KEY_DISCUSS, KEY_NOTIFICATION,
-                    KEY_SHARE, KEY_SET_PHOTO, KEY_SETTINGS, KEY_CALL, KEY_VOICE_CHAT, KEY_STREAM}) {
-                transition.addTarget(actionTransitionName(key));
-            }
-            transition.addTarget("profile_action_leading");
-            TransitionManager.beginDelayedTransition(primary, transition);
-        }
+        if (animateActions && actions != -1 && mask != actions) beginActionReflow();
         actions = mask;
         sound = notifications;
         ongoing = inCall;
-        primary.removeAllViews();
         tiles.clear();
         int main = -1;
         for (int key : new int[]{KEY_JOIN, KEY_MESSAGE, KEY_EDIT_INFO, KEY_DISCUSS, KEY_NOTIFICATION, KEY_SHARE, KEY_SET_PHOTO, KEY_SETTINGS}) {
@@ -716,9 +714,9 @@ public final class ExpressiveProfile {
                     text = topic ? tr("Открыть тему", "Open topic") : group ? tr("Чат", "Chat") : tr("Написать", "Message");
             }
             final int key = main;
-            LinearLayout button = pill(icon, text, false, v -> action.click(key, v));
-            button.setTransitionName(actionTransitionName(key));
-            primary.addView(button, row(0, MATCH_PARENT, 1, 0));
+            mainButton = bindActionButton(key, icon, text, false);
+        } else {
+            mainButton = null;
         }
         if (split) {
             String text = shortcut == KEY_SET_PHOTO ? tr("Сменить фото", "Change photo")
@@ -726,12 +724,11 @@ public final class ExpressiveProfile {
                     ? tr("Видеочат", "Voice chat") : tr("Позвонить", "Call");
             int icon = shortcut == KEY_SET_PHOTO ? R.drawable.filled_premium_camera
                     : shortcut == KEY_CALL ? R.drawable.filled_profile_call_24 : R.drawable.msg_voicechat;
-            LinearLayout button = pill(icon, text, true, v -> action.click(shortcut, v));
-            button.setTransitionName(actionTransitionName(shortcut));
-            LinearLayout.LayoutParams lp = row(dp(52), MATCH_PARENT, 0, 0);
-            lp.setMarginStart(dp(8));
-            primary.addView(button, lp);
+            trailingShortcut = bindActionButton(shortcut, icon, text, true);
+        } else {
+            trailingShortcut = null;
         }
+        syncPrimaryActions();
         final boolean botActionTiles = has(KEY_STOP) && has(KEY_EDIT_INFO);
         for (int key : new int[]{KEY_NOTIFICATION, KEY_VIDEO, KEY_CALL, KEY_DISCUSS, KEY_VOICE_CHAT, KEY_STREAM,
                 KEY_STORY, KEY_GIFT, KEY_SHARE, KEY_SET_PHOTO, KEY_EDIT_USERNAME, KEY_SETTINGS, KEY_STOP}) {
@@ -749,46 +746,143 @@ public final class ExpressiveProfile {
         return "profile_action_" + key;
     }
 
-    private View leadingShortcut;
-    private int leadingShortcutIcon;
+    private LinearLayout mainButton, leadingShortcut, trailingShortcut;
 
-    public void setLeadingShortcut(int icon, CharSequence title, View.OnClickListener click, View.OnLongClickListener longClick) {
-        if (leadingShortcut != null && leadingShortcut.getParent() == primary) {
-            if (icon == leadingShortcutIcon && TextUtils.equals(title, leadingShortcut.getContentDescription())) return;
-            primary.removeView(leadingShortcut);
+    private void beginActionReflow() {
+        if (!MaterialMotion.enabled() || primary.getChildCount() == 0 || !primary.isLaidOut()
+                || !primary.isAttachedToWindow() || !primary.isShown()) return;
+        // ChangeBounds captures the current, possibly mid-animation bounds. Do not
+        // endTransitions(): that would jump the existing buttons to their old target.
+        TransitionSet transition = new TransitionSet().setOrdering(TransitionSet.ORDERING_TOGETHER)
+                .addTransition(new ChangeBounds()).addTransition(new Fade(Fade.IN));
+        transition.setDuration(MaterialMotion.duration(MaterialMotion.ENTER));
+        transition.setInterpolator(MaterialMotion.easing(MaterialMotion.ROUTE_EASING));
+        for (int key : new int[]{KEY_JOIN, KEY_MESSAGE, KEY_EDIT_INFO, KEY_DISCUSS, KEY_NOTIFICATION,
+                KEY_SHARE, KEY_SET_PHOTO, KEY_SETTINGS, KEY_CALL, KEY_VOICE_CHAT, KEY_STREAM}) {
+            transition.addTarget(actionTransitionName(key));
         }
-        if (icon == 0 || primary.getChildCount() == 0) return;
-        leadingShortcutIcon = icon;
-        leadingShortcut = pill(icon, title, true, click);
-        leadingShortcut.setTransitionName("profile_action_leading");
-        leadingShortcut.setOnLongClickListener(longClick);
-        LinearLayout.LayoutParams params = row(dp(52), MATCH_PARENT, 0, 0);
-        params.setMarginEnd(dp(8));
-        primary.addView(leadingShortcut, 0, params);
+        transition.addTarget("profile_action_leading");
+        TransitionManager.beginDelayedTransition(primary, transition);
+    }
+
+    /** Keep persistent action views (and their in-flight pressed state) by logical key. */
+    private LinearLayout bindActionButton(int key, int icon, CharSequence title, boolean iconOnly) {
+        final String name = actionTransitionName(key);
+        LinearLayout button = null;
+        for (int i = 0; i < primary.getChildCount(); i++) {
+            if (name.equals(primary.getChildAt(i).getTransitionName())) {
+                button = (LinearLayout) primary.getChildAt(i);
+                break;
+            }
+        }
+        View.OnClickListener click = v -> action.click(key, v);
+        if (button == null) {
+            button = pill(icon, title, iconOnly, click);
+            button.setTransitionName(name);
+        } else {
+            bindPill(button, icon, title, iconOnly, click);
+        }
+        return button;
+    }
+
+    public void setLeadingShortcut(int icon, CharSequence title, View.OnClickListener click,
+                                   View.OnLongClickListener longClick, boolean animateActions) {
+        if (icon == 0 || mainButton == null) {
+            if (leadingShortcut == null) return;
+            if (animateActions) beginActionReflow();
+            leadingShortcut = null;
+        } else {
+            if (leadingShortcut == null) {
+                if (animateActions) beginActionReflow();
+                leadingShortcut = pill(icon, title, true, click);
+                leadingShortcut.setTransitionName("profile_action_leading");
+            } else {
+                bindPill(leadingShortcut, icon, title, true, click);
+                leadingShortcut.setOnLongClickListener(longClick);
+                return; // the existing slot and its neighbors do not need a reflow
+            }
+            leadingShortcut.setOnLongClickListener(longClick);
+        }
+        syncPrimaryActions();
+    }
+
+    /** One weighted primary, square side targets, a shared seam and RTL edge roles. */
+    private void syncPrimaryActions() {
+        ArrayList<LinearLayout> wanted = new ArrayList<>(3);
+        if (mainButton != null) {
+            if (leadingShortcut != null) wanted.add(leadingShortcut);
+            wanted.add(mainButton);
+            if (trailingShortcut != null) wanted.add(trailingShortcut);
+        }
+        for (int i = primary.getChildCount() - 1; i >= 0; i--) {
+            if (!wanted.contains(primary.getChildAt(i))) primary.removeViewAt(i);
+        }
+        for (int i = 0; i < wanted.size(); i++) {
+            LinearLayout button = wanted.get(i);
+            boolean isMain = button == mainButton;
+            int width = isMain ? 0 : dp(52);
+            float weight = isMain ? 1f : 0f;
+            int margin = i == 0 ? 0 : dp(ProfileActionGroup.GAP_DP);
+            LinearLayout.LayoutParams lp = button.getLayoutParams() instanceof LinearLayout.LayoutParams current
+                    ? current : row(width, MATCH_PARENT, weight, 0);
+            boolean changed = lp.width != width || lp.height != MATCH_PARENT || lp.weight != weight
+                    || lp.getMarginStart() != margin || lp.getMarginEnd() != 0;
+            lp.width = width;
+            lp.height = MATCH_PARENT;
+            lp.weight = weight;
+            lp.setMarginStart(margin);
+            lp.setMarginEnd(0);
+            if (primary.indexOfChild(button) != i) {
+                if (button.getParent() == primary) primary.removeView(button);
+                primary.addView(button, i, lp);
+            } else if (changed) {
+                button.setLayoutParams(lp);
+            }
+            int bg = isMain ? colors.primary : colors.surface;
+            int ink = isMain ? ExpressiveStyle.ink(bg) : colors.text;
+            Drawable surface = ProfileActionGroup.surface(button, bg, ink, i == 0, i == wanted.size() - 1, 26f);
+            if (button.getBackground() != surface) button.setBackground(surface);
+        }
     }
 
     private LinearLayout pill(int icon, CharSequence title, boolean iconOnly, View.OnClickListener click) {
         Context c = primary.getContext();
         LinearLayout button = new LinearLayout(c);
         button.setGravity(Gravity.CENTER);
-        int bg = iconOnly ? colors.surface : colors.primary;
-        int ink = iconOnly ? colors.text : ExpressiveStyle.ink(bg);
-        button.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(button, bg, ink, 13, 26));
         ImageView picture = new ImageView(c);
-        picture.setImageResource(icon);
-        picture.setColorFilter(ink);
         picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         button.addView(picture, row(dp(23), dp(23), 0, 0));
-        if (!iconOnly) {
-            TextView text = label(c, title, 16, ink, true);
-            text.setPaddingRelative(dp(10), 0, 0, 0);
-            text.setSingleLine();
-            if (android.os.Build.VERSION.SDK_INT >= 26) text.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-            button.addView(text);
-        }
-        button.setContentDescription(title);
-        button.setOnClickListener(click);
+        bindPill(button, icon, title, iconOnly, click);
         return button;
+    }
+
+    private void bindPill(LinearLayout button, int icon, CharSequence title, boolean iconOnly, View.OnClickListener click) {
+        int ink = iconOnly ? colors.text : ExpressiveStyle.ink(colors.primary);
+        ImageView picture = (ImageView) button.getChildAt(0);
+        if (!Integer.valueOf(icon).equals(picture.getTag())) {
+            picture.setTag(icon);
+            picture.setImageResource(icon);
+        }
+        picture.setColorFilter(ink);
+        if (iconOnly) {
+            if (button.getChildCount() > 1) button.removeViewAt(1);
+        } else {
+            TextView text;
+            if (button.getChildCount() > 1) {
+                text = (TextView) button.getChildAt(1);
+                if (!TextUtils.equals(text.getText(), title)) text.setText(title);
+                text.setTextColor(ink);
+            } else {
+                text = label(button.getContext(), title, 16, ink, true);
+                text.setPaddingRelative(dp(8), 0, dp(4), 0);
+                text.setSingleLine();
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                if (android.os.Build.VERSION.SDK_INT >= 26) text.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+                button.addView(text);
+            }
+        }
+        if (!TextUtils.equals(button.getContentDescription(), title)) button.setContentDescription(title);
+        button.setOnClickListener(click);
     }
 
     private static void pressFeedback(View button) {

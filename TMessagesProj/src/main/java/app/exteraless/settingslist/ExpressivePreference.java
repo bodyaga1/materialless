@@ -4,7 +4,9 @@ import static org.telegram.messenger.AndroidUtilities.dp;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -16,13 +18,16 @@ import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.Switch;
 import app.exteraless.appearance.MotionPreset;
+import app.exteraless.appearance.AppearanceConfig;
 
 import app.exteraless.appearance.MaterialMotion;
 
 /** One accessible row. The list owns clicks, highlighting and the long-press link menu. */
 public final class ExpressivePreference extends FrameLayout implements Theme.Colorable {
     private final Theme.ResourcesProvider provider;
-    private final LinearLayout body;
+    private final LinearLayout body, copy;
+    private final boolean large;
+    private boolean emphasized;
     private final ImageView badge, arrow;
     private final TextView title, detail;
     private final Switch toggle;
@@ -37,6 +42,7 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
     public ExpressivePreference(Context context, Theme.ResourcesProvider provider, boolean check, boolean large) {
         super(context);
         this.provider = provider;
+        this.large = large;
         setLayoutDirection(LocaleController.isRTL ? LAYOUT_DIRECTION_RTL : LAYOUT_DIRECTION_LTR);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         body = new LinearLayout(context);
@@ -45,25 +51,15 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         body.setDuplicateParentStateEnabled(true);
         refreshPressMotion();
         body.setBaselineAligned(false);
-        body.setMinimumHeight(dp(large ? 76 : 60));
-        int pad = dp(large ? 14 : 10);
-        body.setPadding(dp(14), pad, dp(14), pad);
         LayoutParams params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(2);
         addView(body, params);
 
         badge = new ImageView(context);
         badge.setDuplicateParentStateEnabled(true);
         badge.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        boolean narrow = getResources().getConfiguration().screenWidthDp <= 360
-                && getResources().getConfiguration().fontScale >= 1.4f;
-        int size = dp(narrow ? 34 : large ? 46 : 38), inset = dp(narrow ? 6 : large ? 10 : 8);
-        badge.setPadding(inset, inset, inset, inset);
-        body.addView(badge, size, size);
-        if (narrow && check) badge.setVisibility(GONE);
-        LinearLayout copy = new LinearLayout(context);
+        body.addView(badge, dp(38), dp(38));
+        copy = new LinearLayout(context);
         copy.setOrientation(LinearLayout.VERTICAL);
-        copy.setPaddingRelative(dp(narrow ? check ? 0 : 8 : large ? 14 : 12), 0, dp(8), 0);
         title = ExpressiveStyle.label(context, null, large ? 17 : 16, 0, true);
         detail = ExpressiveStyle.label(context, null, large ? 14 : 13, 0, false);
         copy.addView(title, -1, -2);
@@ -87,6 +83,37 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
             arrow.setScaleX(LocaleController.isRTL ? -1 : 1);
             body.addView(arrow, dp(20), dp(20));
         }
+        applyGeometry(false, true);
+    }
+
+    public void setEmphasis(boolean emphasized) {
+        this.emphasized = emphasized;
+    }
+
+    private void applyGeometry(boolean hasDescription, boolean first) {
+        boolean narrow = getResources().getConfiguration().screenWidthDp <= 360
+                && getResources().getConfiguration().fontScale >= 1.4f;
+        boolean check = toggle != null;
+        body.setMinimumHeight(dp(SettingsCardLayout.minimumHeight(large, emphasized, hasDescription)));
+        int pad = dp(emphasized ? large ? 16 : 12 : large ? 12 : 8);
+        body.setPadding(dp(SettingsCardLayout.SIDE_INSET), pad, dp(SettingsCardLayout.SIDE_INSET), pad);
+        LayoutParams bodyParams = (LayoutParams) body.getLayoutParams();
+        int gap = first ? 0 : dp(SettingsCardLayout.CONNECTED_GAP);
+        if (bodyParams.topMargin != gap) {
+            bodyParams.topMargin = gap;
+            body.setLayoutParams(bodyParams);
+        }
+        int size = dp(SettingsCardLayout.iconSize(large, emphasized, narrow));
+        ViewGroup.LayoutParams badgeParams = badge.getLayoutParams();
+        if (badgeParams.width != size || badgeParams.height != size) {
+            badgeParams.width = badgeParams.height = size;
+            badge.setLayoutParams(badgeParams);
+        }
+        int inset = dp(narrow ? 6 : emphasized ? 10 : 8);
+        badge.setPadding(inset, inset, inset, inset);
+        badge.setVisibility(narrow && check ? GONE : VISIBLE);
+        copy.setPaddingRelative(dp(narrow ? check ? 0 : 8 : emphasized ? 14 : 12), 0, dp(8), 0);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, SettingsCardLayout.titleSize(large, emphasized));
     }
 
     public void bind(int icon, String label, String description, boolean first, boolean last, boolean checked) {
@@ -98,10 +125,13 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         if (!TextUtils.equals(lastBoundSettingKey, settingKey)) setPressed(false);
         title.setText(label);
         detail.setText(description);
-        detail.setVisibility(TextUtils.isEmpty(description) ? GONE : VISIBLE);
+        boolean hasDescription = !TextUtils.isEmpty(description);
+        detail.setVisibility(hasDescription ? VISIBLE : GONE);
+        applyGeometry(hasDescription, first);
         badge.setImageResource(icon);
-        top = first ? 26 : 6;
-        bottom = last ? 26 : 6;
+        int radius = AppearanceConfig.sectionRadius();
+        top = SettingsCardLayout.radius(radius, first);
+        bottom = SettingsCardLayout.radius(radius, last);
         this.style = style;
         setContentDescription(TextUtils.isEmpty(description) ? label : label + ", " + description);
         // Animate a change to this setting, never an old switch state from a recycled row.
@@ -167,10 +197,10 @@ public final class ExpressivePreference extends FrameLayout implements Theme.Col
         int fill = colors.settingsCardSurface(accent);
         int secondary = colors.secondaryOn(fill);
         body.setBackground(ExpressiveStyle.shape(fill, top, bottom));
-        title.setTextColor(colors.text);
+        title.setTextColor(ExpressiveStyle.readableInk(colors.text, fill));
         detail.setTextColor(secondary);
         body.setForeground(ExpressiveStyle.settingsPress(top, bottom, colors.dark));
-        badge.setBackground(ExpressiveStyle.settingsBadge(style, accent));
+        badge.setBackground(ExpressiveStyle.settingsPreferenceBadge(accent, emphasized));
         badge.setColorFilter(ExpressiveStyle.ink(accent));
         if (arrow != null) arrow.setColorFilter(secondary);
     }

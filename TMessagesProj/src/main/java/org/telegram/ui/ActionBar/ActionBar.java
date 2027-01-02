@@ -136,6 +136,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private boolean alignChatMenuToEdge;
     private final ArrayList<BlurredBackgroundDrawable> glassButtonDrawables = new ArrayList<>();
     private final app.exteraless.appearance.HeaderButtonPills headerButtonPills = new app.exteraless.appearance.HeaderButtonPills();
+    private final app.exteraless.appearance.HeaderButtonPills selectionButtonPills = new app.exteraless.appearance.HeaderButtonPills();
+    private final float[] separatePress = new float[16];
+    private final boolean[] separateReserved = new boolean[16];
+    private final View[] separateGlyphs = new View[16];
     private final float[] separateCx = new float[16];
     private final float[] separateAlpha = new float[16];
     private final int[] separateRadius = new int[16];
@@ -298,6 +302,10 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         value &= !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
         if (separateGlassButtons == value) return;
         separateGlassButtons = value;
+        if (!value) {
+            headerButtonPills.clear();
+            selectionButtonPills.clear();
+        }
         if (backButtonImageView != null) {
             // иконка стрелки уезжает вместе с кругом: круг теперь начинается с getEdgeMargin(), а не с 6dp
             backButtonImageView.setTranslationX(value
@@ -517,6 +525,34 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         this.chatAvatarContainer = chatAvatarContainer;
     }
 
+    /** Native Telegram toolbar, also safe when the fragment's bar is reused after a style change. */
+    public void setupNativeHeader() {
+        setSeparateGlassButtons(false);
+        glassMode = false;
+        glassDrawable = glassDrawableBack = glassDrawableMenu = null;
+        glassButtonDrawables.clear();
+        glassFactory = menuGlassFactory = null;
+        glassColorProvider = cornerMenuColors = null;
+        menuGlassSource = null;
+        transparentHeaderSurface = false;
+        blurredBackground = false;
+        if (menu != null) {
+            menu.setGlassMode(false);
+            menu.setTranslationX(0);
+        }
+        if (actionMode != null) {
+            actionMode.setGlassMode(false);
+            actionMode.setTranslationX(0);
+            ThemeBind.backgroundColor(actionMode, Theme.key_actionBarActionModeDefault, resourcesProvider);
+        }
+        if (backButtonImageView != null) backButtonImageView.setTranslationX(0);
+        ThemeBind.backgroundColor(this, Theme.key_actionBarDefault, resourcesProvider);
+        setItemsColor(getThemedColor(Theme.key_actionBarDefaultIcon), false);
+        setItemsColor(getThemedColor(Theme.key_actionBarActionModeDefaultIcon), true);
+        requestLayout();
+        invalidate();
+    }
+
     public void setupGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundColorProvider colorProvider) {
         setupGlass(factory, colorProvider, false);
     }
@@ -720,7 +756,16 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final float cx = (itemMenu != null ? itemMenu.getX() : 0) + item.getX() + item.getWidth() / 2f;
         final float cy = selection ? itemMenu.getY() + itemMenu.getPaddingTop() + (itemMenu.getHeight() - itemMenu.getPaddingTop()) / 2f
                 : getHeight() - extraHeight - (getCurrentActionBarHeight() + s) / 2f + half;
-        out.set(cx - half, cy - half, cx + half, cy + half);
+        if (separateGlassButtons && app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) {
+            if (selection && selectionButtonPills.getBounds(cx - itemMenu.getX(), out)) {
+                out.offset(itemMenu.getX(), itemMenu.getY());
+                return false;
+            }
+            if (!selection && headerButtonPills.getBounds(cx, out)) return false;
+        }
+        final float halfHeight = selection && separateGlassButtons
+                && app.exteraless.features.BuiltInFeatures.groupHeaderButtons() ? s / 2f : half;
+        out.set(cx - half, cy - halfHeight, cx + half, cy + halfHeight);
         return false;
     }
 
@@ -1401,19 +1446,24 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     final int size = dp(46);
                     final int center = getPaddingTop() + (getHeight() - getPaddingTop()) / 2;
                     boolean group = app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
-                    if (group) headerButtonPills.reset();
+                    if (group) selectionButtonPills.reset();
                     for (int i = 0; i < getChildCount(); i++) {
                         View child = getChildAt(i);
                         if (!(child instanceof ActionBarMenuItem item) || item.getIconView() == null
-                                || child.getVisibility() != VISIBLE || child.getAlpha() <= 0) continue;
-                        if (item == openMenuItem && openMenuOverlay != null && openMenuOverlay.takesAnchorSurface()) continue;
+                                || child.getVisibility() != VISIBLE) continue;
+                        final boolean reserved = item == openMenuItem && openMenuOverlay != null && openMenuOverlay.takesAnchorSurface();
+                        if (!reserved && child.getAlpha() <= 0f || reserved && !group) continue;
                         int radius = Math.min(size, child.getWidth()) / 2;
                         if (radius <= 0) continue;
                         int cx = Math.round(child.getX() + child.getWidth() / 2f);
-                        if (group) headerButtonPills.add(cx, radius, child.getAlpha());
+                        if (group) selectionButtonPills.add(cx, radius, dp(23), child.getAlpha(),
+                                item.getHeaderPressProgress(), item.getIconView(), reserved);
                         else drawSolidShape(canvas, cx - radius, center - radius, cx + radius, center + radius, 0, child.getAlpha());
                     }
-                    if (group) headerButtonPills.draw(canvas, center, 1f, resourcesProvider);
+                    if (group) selectionButtonPills.draw(canvas, center, 1f, resourcesProvider);
+                    else selectionButtonPills.clear();
+                } else {
+                    selectionButtonPills.clear();
                 }
                 super.dispatchDraw(canvas);
             }
@@ -1421,6 +1471,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             @Override
             public void setAlpha(float alpha) {
                 super.setAlpha(alpha);
+                if (alpha <= 0f) selectionButtonPills.clear();
                 ActionBar.this.invalidate();
                 if (doOnActionModeFactorChanged != null) {
                     doOnActionModeFactorChanged.run();
@@ -3038,6 +3089,8 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        headerButtonPills.clear();
+        selectionButtonPills.clear();
         attached = false;
         updateAttachState();
         if (actionModeVisible) {
@@ -3357,18 +3410,21 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         final boolean separate = separateStyle && menu != null && searchFactor == 0
                 && !(useCommentSearchTransition() && isSearchActive());
         int separateCount = 0;
+        java.util.Arrays.fill(separateGlyphs, null);
         int separateMinLeft = Integer.MAX_VALUE;
         final boolean dialogsTitlePill = usesDialogsTitlePill();
         if (separate) {
             for (int i = 0, n = menu.getChildCount(); i < n && separateCount < separateCx.length; i++) {
                 final View item = menu.getChildAt(i);
-                if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE
+                if (!(item instanceof ActionBarMenuItem menuItem) || item.getVisibility() != VISIBLE
                         || item.getWidth() <= 0 || item.getAlpha() <= 0f && !ActionBarPopupWindow.isReplacedAnchor(item)) continue;
                 final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
                 final int radius = menuPillRadius(item.getWidth());
+                separatePress[separateCount] = menuItem.getHeaderPressProgress();
+                separateGlyphs[separateCount] = menuItem.getIconView();
                 separateCx[separateCount] = cx;
-                separateAlpha[separateCount] = item == openMenuItem && openMenuOverlay != null
-                        && openMenuOverlay.takesAnchorSurface() ? 0f : item.getAlpha();
+                separateReserved[separateCount] = item == openMenuItem && openMenuOverlay != null && openMenuOverlay.takesAnchorSurface();
+                separateAlpha[separateCount] = separateReserved[separateCount] ? 0f : item.getAlpha();
                 separateRadius[separateCount] = radius;
                 separateMinLeft = Math.min(separateMinLeft, Math.round(cx) - radius - p);
                 separateCount++;
@@ -3512,7 +3568,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 // Each measured action owns its surface. The shared menu-width
                 // animator can be zero after a popup temporarily hides its only anchor.
                 float alpha = separateAlpha[i] * previewChromeFactor();
-                if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
+                if (groupHeaderButtons) headerButtonPills.add(cx, radius, dp(23), alpha, separatePress[i], separateGlyphs[i], separateReserved[i]);
                 else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius, cx + radius, (t + b) / 2 + radius, 0, alpha);
             }
         }
@@ -3527,7 +3583,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                     final int cx = Math.round(separateCx[i]) + getWidth() - commentSearchRestingWidth;
                     final int radius = separateRadius[i];
                     final float alpha = separateAlpha[i] * fadeT;
-                    if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
+                    if (groupHeaderButtons) headerButtonPills.add(cx, radius, dp(23), alpha, 0f, null);
                     else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius,
                             cx + radius, (t + b) / 2 + radius, 0, alpha);
                 }
@@ -3538,11 +3594,12 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int cx = Math.round(menu.getX() + item.getX() + item.getWidth() / 2f);
                 final int radius = menuPillRadius(item.getWidth());
                 float alpha = item.getAlpha() * fadeT;
-                if (groupHeaderButtons) headerButtonPills.add(cx, radius, alpha);
+                if (groupHeaderButtons) headerButtonPills.add(cx, radius, dp(23), alpha, 0f, null);
                 else drawSolidShape(canvas, cx - radius, (t + b) / 2 - radius, cx + radius, (t + b) / 2 + radius, 0, alpha);
             }
         }
         if (groupHeaderButtons) headerButtonPills.draw(canvas, (t + b) / 2f, 1f, resourcesProvider);
+        else headerButtonPills.clear();
         // в стиле отдельных кнопок стандартную стеклянную плашку меню не рисуем никогда (в том числе при закрытии поиска)
         if (!suppressIdlePills && !selecting && !separateStyle && glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !hideGlassPills && !isMenuPillInOverlay()) {
             int menuLeft = getWidth() - Math.max(s, menuWidth) - p * 2;

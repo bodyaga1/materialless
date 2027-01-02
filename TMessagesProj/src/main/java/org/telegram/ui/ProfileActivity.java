@@ -524,8 +524,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (hasOptionalProfileShortcut() || selectedId == gift_premium) mask &= ~(1 << ProfileActionsView.KEY_GIFT);
         if (hasChatEditTile() || hasBotEditTile()) mask |= 1 << ProfileActionsView.KEY_EDIT_INFO;
         if (hasAliasTile()) mask |= 1 << ExpressiveProfile.KEY_LOCAL_NAME;
+        final boolean animateActions = canAnimateLateProfileHeader();
         if (expressiveProfile.bind(mask, actionsView.notificationsEnabled(), ongoing,
-                canAnimateLateProfileHeader()) && listView != null) {
+                animateActions) && listView != null) {
             lastMeasuredContentWidth = 0;
             RecyclerView.ViewHolder holder = listView.findViewHolderForAdapterPosition(Math.max(emptyRow, emptyRow2));
             if (holder != null && holder.getItemViewType() == ListAdapter.VIEW_TYPE_EXPRESSIVE_ACTIONS) {
@@ -547,7 +548,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 selectedShortcut == null ? null : selectedShortcut.getTextView().getText(), v -> {
                     ActionBarMenuSubItem item = getProfileShortcutItem();
                     if (item != null) item.performClick();
-                }, this::showProfileShortcutOptions);
+                }, this::showProfileShortcutOptions, animateActions);
         if (otherItem != null && otherItem.getSubItem(pin_profile_gift_shortcut) != null) {
             otherItem.setSubItemShown(pin_profile_gift_shortcut, canPinProfileGiftShortcut()
                     && selectedId != gift_premium);
@@ -3495,6 +3496,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         readProfileStudioAvatarOverrides();
         profileAvatarPosition = previousProfileAvatarPosition = studioAvatarPosition();
         laidOutHeaderExtraHeight = 0;
+        profileHeaderScrollPending = false;
         cancelMaterialPillHeightAnimation();
         clearProfileAvatarPalette();
         avatarPhotoCrop = readStudioCrop();
@@ -5155,7 +5157,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                final boolean refreshHeader = expressiveProfile != null
+                        && (profileHeaderScrollPending || hasPendingAdapterUpdates());
                 super.onLayout(changed, l, t, r, b);
+                // A resumed adapter may rebind the same row range, without an onScrolled callback.
+                if (expressiveProfile != null && (refreshHeader || profileHeaderScrollPending)
+                        && fragmentOpened && topView != null && avatarContainer2 != null) {
+                    checkListViewScroll();
+                }
                 updateBottomButtonY();
             }
         };
@@ -10432,6 +10441,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         presentFragment(fragment);
     }
 
+    private boolean profileHeaderScrollPending;
+
     private void checkListViewScroll() {
         if (listView.getVisibility() != View.VISIBLE) {
             return;
@@ -10440,18 +10451,34 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             sharedMediaLayout.setVisibleHeight(listView.getMeasuredHeight() - sharedMediaLayout.getTop());
         }
 
-        if (listView.getChildCount() <= 0 || openAnimationInProgress) {
+        // notifyDataSetChanged() (including on resume) invalidates every child's
+        // adapter position before RecyclerView lays them out again. A missing row
+        // zero in that interval is not a collapsed profile: retain its last geometry.
+        if (openAnimationInProgress) return;
+        final boolean materialProfile = expressiveProfile != null;
+        if (listView.getChildCount() <= 0 || materialProfile && listView.hasPendingAdapterUpdates()) {
+            profileHeaderScrollPending = materialProfile;
             return;
         }
 
         int newOffset = 0;
         View child = null;
+        boolean hasBoundRow = false;
         for (int i = 0; i < listView.getChildCount(); i++) {
-            if (listView.getChildAdapterPosition(listView.getChildAt(i)) == 0) {
-                child = listView.getChildAt(i);
+            View row = listView.getChildAt(i);
+            int position = listView.getChildAdapterPosition(row);
+            if (position == RecyclerView.NO_POSITION) continue;
+            hasBoundRow = true;
+            if (position == 0) {
+                child = row;
                 break;
             }
         }
+        if (materialProfile && !hasBoundRow) {
+            profileHeaderScrollPending = true;
+            return;
+        }
+        profileHeaderScrollPending = false;
         RecyclerListView.Holder holder = child == null ? null : (RecyclerListView.Holder) listView.findContainingViewHolder(child);
         int top = child == null ? 0 : child.getTop();
         int adapterPosition = holder != null ? holder.getAdapterPosition() : RecyclerView.NO_POSITION;

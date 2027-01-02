@@ -134,9 +134,9 @@ def test_settings_header_actions_follow_avatar_even_with_native_cover_or_studio_
     assert "final int buttonBg = actionColors.surface" in actions
     assert "final int onButton = actionColors.text" in actions
     profile = (STUDIO / "ExpressiveProfile.java").read_text()
-    assert "int bg = iconOnly ? colors.surface : colors.primary" in profile
-    assert "accountsButton.setBackground" in actions and "editButton.setBackground" in actions
-    assert "cameraButton.setBackground" in actions
+    assert "int bg = isMain ? colors.primary : colors.surface" in profile
+    assert "applyProfileActionSurface(accountsButton" in actions and "applyProfileActionSurface(editButton" in actions
+    assert "applyProfileActionSurface(cameraButton" in actions
     # The original cover and separate Studio preference remain unchanged.
     cover_gate = java_block(settings, "private boolean useAvatarPalette()")
     assert "avatarPaletteEnabled() && profileColor == null && avatarPaletteSeed != 0" in cover_gate

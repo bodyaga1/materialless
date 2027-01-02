@@ -1863,7 +1863,8 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
 
     private boolean computeMd3Music() {
         MessageObject messageObject = MediaController.getInstance().getPlayingMessageObject();
-        return currentStyle == STYLE_AUDIO_PLAYER && app.exteraless.player.Md3Player.miniEnabled() && messageObject != null && messageObject.isMusic();
+        return currentStyle == STYLE_AUDIO_PLAYER && usesRedesignedTopPlayer()
+                && app.exteraless.player.Md3Player.miniEnabled() && messageObject != null && messageObject.isMusic();
     }
 
     private void checkMd3Bar() {
@@ -2938,11 +2939,16 @@ public class FragmentContextView extends FrameLayout implements NotificationCent
     private final Path voicePlateClip = new Path();
     private final RectF voicePlateRect = new RectF();
 
+    /** The native header owns all of its mini-player rows, independent of the full player setting. */
+    private boolean usesRedesignedTopPlayer() {
+        return !(fragment instanceof ChatActivity || fragment instanceof DialogsActivity)
+                || !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
+    }
+
     public boolean hasMaterialVoiceBar() {
         return currentStyle == STYLE_AUDIO_PLAYER && !md3Music
                 && app.exteraless.features.BuiltInFeatures.expressiveSettings()
-                && (!(fragment instanceof ChatActivity || fragment instanceof DialogsActivity)
-                    || !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders());
+                && usesRedesignedTopPlayer();
     }
 
     public boolean hasDialogSpeechBar() {

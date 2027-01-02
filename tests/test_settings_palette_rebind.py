@@ -38,7 +38,8 @@ class PreferencePaletteProbe {
         int secondaryOn(int fill){return fill^text;}
         static int shape(int fill,int t,int b){return fill;}
         static int settingsPress(int t,int b,boolean dark){return dark?1:2;}
-        static int settingsBadge(int style,int accent){return accent^style;}
+        static int settingsPreferenceBadge(int accent,boolean emphasized){return accent^(emphasized?1:0);}
+        static int readableInk(int preferred,int fill){return preferred;}
         static int ink(int accent){return accent^0x00ffffff;}
     }
     static class View {
@@ -51,6 +52,7 @@ class PreferencePaletteProbe {
     final Theme.ResourcesProvider provider=new Theme.ResourcesProvider();
     final View body=new View(),title=new View(),detail=new View(),badge=new View(),arrow=new View();
     int top=26,bottom=6,style;
+    boolean emphasized;
     FIELDS
     METHODS
     void verify() {
@@ -58,13 +60,13 @@ class PreferencePaletteProbe {
         int fill=accent^provider.background;
         int text=provider.background^0x00ffffff;
         if(body.background!=fill || title.text!=text || detail.text!=(fill^text) ||
-                badge.background!=(accent^style) || badge.color!=(accent^0x00ffffff) || arrow.color!=detail.text)
+                badge.background!=(accent^(emphasized?1:0)) || badge.color!=(accent^0x00ffffff) || arrow.color!=detail.text)
             throw new AssertionError("stale setting palette");
     }
     public static void main(String[] args) {
         PreferencePaletteProbe p=new PreferencePaletteProbe();
         for(int i=0;i<2000;i++){
-            p.style=i%12;p.top=i%2==0?6:26;p.bottom=i%3==0?6:26;
+            p.style=i%12;p.emphasized=i%4==0;p.top=i%2==0?6:26;p.bottom=i%3==0?6:26;
             p.updateColors();p.verify();
         }
         System.out.println("2000 repeated holder binds: "+ExpressiveStyle.builds+" palette constructions");

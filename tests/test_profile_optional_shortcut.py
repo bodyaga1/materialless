@@ -115,8 +115,10 @@ def test_quick_action_menu_and_primary_width_wiring():
     assert "setProfileShortcut(id);" in menu_longpress
     # Actual row: expanding message pill has weight=1 while icon buttons take fixed widths.
     profile_bind = java_block(EXPRESSIVE, "public boolean bind(int mask, boolean notifications, boolean inCall, boolean animateActions)")
-    assert "primary.addView(button, row(0, MATCH_PARENT, 1, 0));" in profile_bind
-    assert "row(dp(52), MATCH_PARENT, 0, 0)" in profile_bind
+    assert "mainButton = bindActionButton(key, icon, text, false)" in profile_bind
+    assert "trailingShortcut = bindActionButton(shortcut, icon, text, true)" in profile_bind
+    reflow = java_block(EXPRESSIVE, "private void syncPrimaryActions()")
+    assert "width = isMain ? 0 : dp(52)" in reflow and "weight = isMain ? 1f : 0f" in reflow
+    assert reflow.index("wanted.add(leadingShortcut)") < reflow.index("wanted.add(mainButton)")
     leading = java_block(EXPRESSIVE, "public void setLeadingShortcut(")
-    assert leading.index("primary.removeView(leadingShortcut)") < leading.index("if (icon == 0")
-    assert "primary.addView(leadingShortcut, 0, params)" in leading
+    assert "leadingShortcut = null" in leading and "syncPrimaryActions();" in leading

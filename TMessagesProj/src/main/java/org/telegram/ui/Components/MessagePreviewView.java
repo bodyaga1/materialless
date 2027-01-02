@@ -133,7 +133,7 @@ public class MessagePreviewView extends FrameLayout {
         LinearLayout forwardSheet, forwardBody, forwardFooter;
         FrameLayout forwardFrame, forwardHandle;
         TextView forwardTitle, forwardSubtitle;
-        ForwardOptionRow forwardSender, forwardCaption;
+        ForwardOptionRow forwardSender, forwardCaption, forwardRecipient;
         private boolean forwardSelectedHasSenders, forwardSelectedWillSeeSenders;
 
         ActionBarPopupWindow.ActionBarPopupWindowLayout menu;
@@ -1284,7 +1284,25 @@ public class MessagePreviewView extends FrameLayout {
             forwardSheet.addView(forwardHandle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 32));
             installForwardHandle();
 
-            NestedScrollView scroll = new NestedScrollView(context);
+            NestedScrollView scroll = new NestedScrollView(context) {
+                private boolean previewGesture;
+
+                @Override
+                public boolean onInterceptTouchEvent(MotionEvent event) {
+                    if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        // Coordinates in the scrolling body, not the screen or the sheet.
+                        float x = event.getX() + getScrollX() - forwardBody.getLeft();
+                        float y = event.getY() + getScrollY() - forwardBody.getTop();
+                        previewGesture = x >= forwardFrame.getLeft() && x < forwardFrame.getRight()
+                                && y >= forwardFrame.getTop() && y < forwardFrame.getBottom();
+                        if (previewGesture) fling(0);
+                    }
+                    // A preview drag stays in the message list, even at either end.
+                    // On short screens the title/options can still scroll the outer body.
+                    if (previewGesture) return false;
+                    return super.onInterceptTouchEvent(event);
+                }
+            };
             scroll.setVerticalScrollBarEnabled(false);
             scroll.setFillViewport(false);
             forwardSheet.addView(scroll, new LinearLayout.LayoutParams(LayoutHelper.MATCH_PARENT, 0, 1f));
@@ -1306,7 +1324,7 @@ public class MessagePreviewView extends FrameLayout {
             forwardFrame.setPadding(dp(7), dp(7), dp(7), dp(7));
             forwardFrame.addView(chatPreviewContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
             // Wallpaper and message cells remain exactly the existing live preview.
-            chatListView.setNestedScrollingEnabled(true);
+            chatListView.setNestedScrollingEnabled(false);
             forwardBody.addView(forwardFrame, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, dp(348), 0, 22));
 
             forwardSender = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.HideSendersName), R.drawable.msg_user_remove, true);
@@ -1336,9 +1354,9 @@ public class MessagePreviewView extends FrameLayout {
                 updateMessages();
                 updateSubtitle(true);
             });
-            ForwardOptionRow recipient = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.ChangeRecipient), R.drawable.msg_forward_replace, false);
-            forwardBody.addView(recipient, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 7));
-            recipient.setOnClickListener(v -> { if (showing) selectAnotherChat(true); });
+            forwardRecipient = new ForwardOptionRow(context, colors, LocaleController.getString(R.string.ChangeRecipient), R.drawable.msg_forward_replace, false);
+            forwardBody.addView(forwardRecipient, ExpressiveStyle.row(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 8));
+            forwardRecipient.setOnClickListener(v -> { if (showing) selectAnotherChat(true); });
 
             forwardFooter = new LinearLayout(context);
             forwardFooter.setOrientation(LinearLayout.HORIZONTAL);
@@ -1348,10 +1366,10 @@ public class MessagePreviewView extends FrameLayout {
             forwardBody.addView(forwardFooter, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
             int red = Theme.getColor(Theme.key_text_RedRegular, resourcesProvider);
             int danger = ExpressiveStyle.mix(colors.surface, red, .43f) | 0xff000000;
-            TextView remove = forwardAction(context, LocaleController.getString(R.string.DoNotForward), danger, ExpressiveStyle.readableInk(red, danger), () -> removeForward());
-            TextView apply = forwardAction(context, LocaleController.getString(R.string.Apply), colors.primary, ExpressiveStyle.ink(colors.primary), () -> dismiss(true));
+            TextView remove = forwardAction(context, LocaleController.getString(R.string.DoNotForward), danger, ExpressiveStyle.readableInk(red, danger), true, () -> removeForward());
+            TextView apply = forwardAction(context, LocaleController.getString(R.string.Apply), colors.primary, ExpressiveStyle.ink(colors.primary), false, () -> dismiss(true));
             LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f);
-            removeParams.setMarginEnd(dp(7));
+            removeParams.setMarginEnd(dp(4));
             forwardFooter.addView(remove, removeParams);
             forwardFooter.addView(apply, new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f));
         }
@@ -1374,12 +1392,13 @@ public class MessagePreviewView extends FrameLayout {
             return true;
         }
 
-        private TextView forwardAction(Context context, String label, int fill, int ink, Runnable run) {
+        private TextView forwardAction(Context context, String label, int fill, int ink, boolean leading, Runnable run) {
             TextView action = ExpressiveStyle.label(context, label, 16, ink, true);
             action.setGravity(Gravity.CENTER);
             action.setMinHeight(dp(54));
             action.setPadding(dp(12), dp(10), dp(12), dp(10));
-            action.setBackground(PressMorph.Surface.flat(action, fill, ink, 13, 40));
+            action.setBackground(PressMorph.Surface.grouped(action, fill, ink, 13,
+                    ExpressiveStyle.connectedActionCorners(leading, LocaleController.isRTL)));
             action.setFocusable(true);
             action.setAccessibilityDelegate(new View.AccessibilityDelegate() {
                 @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
@@ -1451,6 +1470,11 @@ public class MessagePreviewView extends FrameLayout {
             forwardSender.setChecked(messagePreviewParams.hideForwardSendersName, animated);
             forwardCaption.setVisibility(caption ? VISIBLE : GONE);
             forwardCaption.setChecked(messagePreviewParams.hideCaption, animated);
+            // Only available options participate in the connected toggle group.
+            // The navigation row remains separate, and hidden options leave no seam.
+            forwardSender.updateGroup(true, !caption, 14);
+            forwardCaption.updateGroup(!forwardSelectedHasSenders, true, forwardSelectedHasSenders ? 2 : 14);
+            forwardRecipient.updateGroup(true, true, forwardSelectedHasSenders || caption ? 8 : 14);
         }
 
         private boolean updateScroll = false;
@@ -1670,8 +1694,7 @@ public class MessagePreviewView extends FrameLayout {
             final int height = MeasureSpec.getSize(heightMeasureSpec);
             // In a short landscape/foldable viewport the body scrolls instead of
             // truncating a message, the recipient label or either action.
-            int previewHeight = Math.min(dp(348), Math.max(dp(132), Math.round(height * .43f)));
-            forwardFrame.getLayoutParams().height = previewHeight;
+            final int preferredPreviewHeight = Math.min(dp(348), Math.max(dp(132), Math.round(height * .43f)));
             int previewWidth = Math.max(1, width - dp(38));
             if (messages != null && lastSize != previewWidth) {
                 for (MessageObject preview : messages.previewMessages) {
@@ -1687,9 +1710,23 @@ public class MessagePreviewView extends FrameLayout {
             int w = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
             int unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
             forwardBody.measure(w, unspecified);
-            final int desired = dp(32) + forwardBody.getMeasuredHeight();
+            final int available = Math.max(0, height - dp(8));
+            int desired = dp(32) + forwardBody.getMeasuredHeight();
+            // Fit a normal portrait sheet by shortening only the preview. Keep the
+            // outer scrollbar available for very short viewports or large text.
+            // Measure the remaining rows against the current frame height so a
+            // stable viewport never toggles the frame between two sizes on layout.
+            final int nonPreviewHeight = desired - forwardFrame.getMeasuredHeight();
+            final int previewHeight = Math.max(dp(132), Math.min(preferredPreviewHeight, available - nonPreviewHeight));
+            if (forwardFrame.getLayoutParams().height != previewHeight) {
+                forwardFrame.getLayoutParams().height = previewHeight;
+                forwardFrame.forceLayout();
+                forwardBody.forceLayout();
+                forwardBody.measure(w, unspecified);
+                desired = dp(32) + forwardBody.getMeasuredHeight();
+            }
             forwardSheet.getLayoutParams().width = width;
-            forwardSheet.getLayoutParams().height = Math.max(0, Math.min(desired, height - dp(8)));
+            forwardSheet.getLayoutParams().height = Math.min(desired, available);
         }
 
         @Override
@@ -2724,19 +2761,21 @@ public class MessagePreviewView extends FrameLayout {
         return false;
     }
 
-    /** One accessible pill with a pack-aware icon and native theme-aware switch or chevron. */
+    /** Connected option with a pack-aware icon and native theme-aware switch or chevron. */
     private final class ForwardOptionRow extends LinearLayout {
+        private final ExpressiveStyle colors;
         private final TextView label;
         private final Switch toggle;
 
         ForwardOptionRow(Context context, ExpressiveStyle colors, String text, int iconRes, boolean checkable) {
             super(context);
+            this.colors = colors;
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(dp(54));
             setPaddingRelative(dp(18), dp(8), dp(16), dp(8));
             setClipChildren(false); // Some installed switch styles draw past the nominal bounds.
-            setBackground(PressMorph.Surface.flat(this, colors.hero, colors.text, 13, 36));
+            setBackground(PressMorph.Surface.grouped(this, colors.hero, colors.text, 13, 28, 28, 28, 28));
             setFocusable(true);
             ImageView icon = new ImageView(context);
             icon.setImageResource(iconRes); // IconsResources applies the selected pack.
@@ -2766,6 +2805,16 @@ public class MessagePreviewView extends FrameLayout {
                 addView(arrow, dp(20), dp(20));
             }
             setLabel(text);
+        }
+
+        void updateGroup(boolean first, boolean last, int marginTop) {
+            int top = first ? 28 : 4, bottom = last ? 28 : 4;
+            setBackground(PressMorph.Surface.grouped(this, colors.hero, colors.text, 13, top, top, bottom, bottom));
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) getLayoutParams();
+            if (params.topMargin != dp(marginTop)) {
+                params.topMargin = dp(marginTop);
+                setLayoutParams(params);
+            }
         }
 
         void setLabel(String text) {

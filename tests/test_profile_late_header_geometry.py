@@ -23,12 +23,15 @@ def test_late_music_and_call_bind_to_real_profile_and_keep_anchor():
     assert 'materialPillHeight = height;' in PROFILE
     assert 'if (fragmentView != null) fragmentView.requestLayout();' in java_block(PROFILE, 'private void animateMaterialPillHeight(')
     bind = java_block(PROFILE, 'private void bindExpressiveActions()')
-    assert 'canAnimateLateProfileHeader())' in bind
+    assert 'final boolean animateActions = canAnimateLateProfileHeader();' in bind
     expressive = java_block(EXPRESSIVE, 'public boolean bind(int mask, boolean notifications, boolean inCall, boolean animateActions)')
-    assert expressive.index('TransitionManager.beginDelayedTransition(primary, transition)') < expressive.index('primary.removeAllViews()')
-    assert 'button.setTransitionName(actionTransitionName(key))' in expressive
-    assert 'button.setTransitionName(actionTransitionName(shortcut))' in expressive
-    assert 'new ChangeBounds()).addTransition(new Fade(Fade.IN))' in expressive
+    assert expressive.index('if (animateActions && actions != -1 && mask != actions) beginActionReflow();') < expressive.index('syncPrimaryActions();')
+    assert 'primary.removeAllViews()' not in EXPRESSIVE
+    transition = java_block(EXPRESSIVE, 'private void beginActionReflow()')
+    assert 'TransitionManager.endTransitions(primary)' not in transition
+    action = java_block(EXPRESSIVE, 'private LinearLayout bindActionButton(')
+    assert 'button.setTransitionName(name)' in action and 'name = actionTransitionName(key)' in action
+    assert 'new ChangeBounds()).addTransition(new Fade(Fade.IN))' in transition
     assert 'userInfo != null && userInfo.phone_calls_available' in PROFILE # never predict availability
     assert 'hasSavedMusic && !hasMusic' in rows # don't hide real music to stabilize geometry
     assert 'updateListAnimated(false);' in PROFILE[PROFILE.index('} else if (id == NotificationCenter.profileMusicUpdated)'):PROFILE.index('} else if (id == NotificationCenter.updatedChatRanks)')]

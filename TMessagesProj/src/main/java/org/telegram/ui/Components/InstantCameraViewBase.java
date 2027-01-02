@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Paint;
 import android.graphics.Canvas;
-import android.graphics.Bitmap;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.TextureView;
@@ -87,91 +86,40 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     protected final app.exteraless.camera.ZentibaRoundVisual zentibaVisual = new app.exteraless.camera.ZentibaRoundVisual();
     private boolean zentibaPresentedBefore;
     private int zentibaChosenShape;
-    private Bitmap zentibaPourFrame;
-    private long zentibaPourAt;
-    private boolean zentibaReverse, zentibaOpeningRequested;
-    private final RectF zentibaPourRect = new RectF();
     private final int[] zentibaLocation = new int[2], zentibaOrigin = new int[2];
-    private float zentibaOriginX, zentibaOriginY;
 
-    private final Runnable refreshZentibaPour = new Runnable() {
-        @Override public void run() {
-            if (zentibaPourFrame == null || zentibaReverse
-                    || android.os.SystemClock.uptimeMillis() - zentibaPourAt >= 620L) return;
-            TextureView texture = getTextureView();
-            if (texture != null && texture.isAvailable()) {
-                try {
-                    // Bounded live readback during the short opening only; cancellation freezes its final frame.
-                    Bitmap frame = texture.getBitmap(256,256);
-                    if (frame != null) zentibaPourFrame = frame;
-                } catch (RuntimeException ignored) { /* retain the preceding real camera frame */ }
-            }
-            postInvalidateOnAnimation();
-            postDelayed(this, 67L);
+    /** Animate the real camera immediately; do not restart the entry when its
+     * first frame arrives or synchronously read back the GPU texture. */
+    protected final float zentibaOriginTranslationX() {
+        // On the first use the camera is added immediately before showCamera;
+        // the already-laid-out parent is the fallback until its first measure.
+        View bounds = getMeasuredWidth() > 0 || !(getParent() instanceof View)
+                ? this : (View)getParent();
+        float width = Math.max(bounds.getMeasuredWidth(), bounds.getWidth());
+        if (recorderHost != null && recorderHost.roundRecorderOriginOnScreen(zentibaOrigin)) {
+            bounds.getLocationOnScreen(zentibaLocation);
+            return zentibaOrigin[0] - zentibaLocation[0] - width/2f;
         }
-    };
-
-    private void clearZentibaPour() {
-        removeCallbacks(refreshZentibaPour);
-        zentibaPourFrame = null; zentibaPourAt = 0;
+        float fallback = Math.max(0, width/2f - org.telegram.messenger.AndroidUtilities.dp(28));
+        return getLayoutDirection() == LAYOUT_DIRECTION_RTL ? -fallback : fallback;
     }
 
-    protected final void prepareZentibaPour(boolean reverse) {
-        if (!recorderIosStyle || !app.exteraless.appearance.MaterialMotion.enabled()) return;
-        if (!reverse && !zentibaOpeningRequested) return;
-        TextureView texture = getTextureView();
-        if (texture == null || !texture.isAvailable() || texture.getWidth() == 0) return;
-        try {
-            Bitmap frame = texture.getBitmap(256,256);
-            if (frame == null) return;
-            RectF rect = getCameraRect();
-            if (rect.width() <= 0 || rect.height() <= 0) return;
-            zentibaOpeningRequested = false;
-            getLocationOnScreen(zentibaLocation);
-            zentibaPourRect.set(rect);zentibaPourRect.offset(-zentibaLocation[0], -zentibaLocation[1]);
-            if (recorderHost != null && recorderHost.roundRecorderOriginOnScreen(zentibaOrigin)) {
-                zentibaOriginX = zentibaOrigin[0] - zentibaLocation[0];
-                zentibaOriginY = zentibaOrigin[1] - zentibaLocation[1];
-            } else {
-                zentibaOriginX = getWidth() - org.telegram.messenger.AndroidUtilities.dp(28);
-                zentibaOriginY = getHeight() - recorderBottomInset - org.telegram.messenger.AndroidUtilities.dp(32);
-            }
-            removeCallbacks(refreshZentibaPour);
-            zentibaPourFrame = frame;zentibaReverse = reverse;
-            zentibaPourAt = android.os.SystemClock.uptimeMillis();
-            if (!reverse) postDelayed(refreshZentibaPour, 67L);
-            invalidate();
-        } catch (RuntimeException ignored) {
-            zentibaOpeningRequested = false;
-            clearZentibaPour(); // no frame available: keep ordinary native transition
+    protected final float zentibaOriginTranslationY() {
+        View bounds = getMeasuredHeight() > 0 || !(getParent() instanceof View)
+                ? this : (View)getParent();
+        float height = Math.max(bounds.getMeasuredHeight(), bounds.getHeight());
+        if (recorderHost != null && recorderHost.roundRecorderOriginOnScreen(zentibaOrigin)) {
+            bounds.getLocationOnScreen(zentibaLocation);
+            float center = (height - bounds.getPaddingBottom())/2f;
+            float previewOffset = recorderPanelPreviewOffset(getCameraContainer().getMeasuredHeight());
+            return zentibaOrigin[1] - zentibaLocation[1] - center - previewOffset;
         }
+        return height/2f;
     }
 
-    protected boolean isZentibaPreviewChild(View child) {return child == getCameraContainer();}
-
-    @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-        if (zentibaPourFrame != null && isZentibaPreviewChild(child)) {
-            double elapsed = (android.os.SystemClock.uptimeMillis()-zentibaPourAt)/1000.0;
-            if (elapsed < (zentibaReverse ? .30 : .62)) {
-                if (child == getCameraContainer()) {
-                    zentibaVisual.pour(canvas, zentibaPourFrame, zentibaPourRect.centerX(), zentibaPourRect.centerY(),
-                            Math.min(zentibaPourRect.width(), zentibaPourRect.height())/2,
-                            zentibaOriginX, zentibaOriginY, zentibaReverse ? elapsed : elapsed-.058, zentibaReverse);
-                    postInvalidateOnAnimation();
-                }
-                return true;
-            }
-            boolean reverse = zentibaReverse;
-            clearZentibaPour();
-            if (reverse) return true;
-        }
-        return super.drawChild(canvas, child, drawingTime);
-    }
-
-    protected final boolean hasZentibaPour(){return zentibaPourFrame != null;}
     private ZentibaZoomDial zentibaZoomDial;
     protected final void updateZentibaZoom(float min,float max,float ratio,java.util.function.DoubleConsumer action) {
-        if (!recorderIosStyle || !recorderPanelActive || max <= min || hasZentibaPour()) {
+        if (!recorderIosStyle || !recorderPanelActive || max <= min || recorderPanel == null || recorderPanel.getHeight() == 0) {
             hideZentibaZoom();return;
         }
         if (zentibaZoomDial == null) {
@@ -185,18 +133,24 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         float radius=Math.min(r.width(),r.height())/2;
         float y=r.centerY()+(float)(radius*app.exteraless.camera.ZentibaRoundGeometry.fit(shape)
                 *app.exteraless.camera.ZentibaRoundGeometry.edge(shape,0))
-                - org.telegram.messenger.AndroidUtilities.dp(60);
-        zentibaZoomDial.setTranslationY(y);
+                + org.telegram.messenger.AndroidUtilities.dp(9);
+        float limit = recorderPanel.getY() + recorderPanel.zentibaZoomBottomLimit()
+                - zentibaZoomDial.getLayoutParams().height;
+        if (limit < 0f || r.top < 0f || r.height() <= 0f) {hideZentibaZoom();return;}
+        zentibaZoomDial.setTranslationY(Math.min(y, limit));
+        if (indexOfChild(zentibaZoomDial) != getChildCount() - 1) zentibaZoomDial.bringToFront();
+        zentibaZoomDial.setAlpha(recorderCameraButtons.getAlpha());
         zentibaZoomDial.update(min,max,ratio,shape,radius, action);
     }
 
-    private void hideZentibaZoom(){if (zentibaZoomDial != null) zentibaZoomDial.setVisibility(GONE);}
+    private void hideZentibaZoom(){cancelZentibaZoomTouch();if (zentibaZoomDial != null) zentibaZoomDial.setVisibility(GONE);}
 
-    private boolean recorderIosPanelPresented;
+    private boolean recorderIosPanelPresented, zentibaZoomTouchActive;
     private long recorderLastFlipTime;
     private boolean recorderCameraClosing, recorderPanelTouchActive;
     private long recorderPanelWaitingSince;
     private android.animation.ValueAnimator recorderPanelExit;
+    private boolean recorderNativeChromeSuppressed;
     private final android.view.ViewTreeObserver.OnPreDrawListener recorderPanelPreDraw = this::syncRecorderPanel;
 
     /** One opt-in snapshot per recording: never change the gesture target halfway through. */
@@ -206,9 +160,8 @@ public abstract class InstantCameraViewBase extends FrameLayout {
                 == app.exteraless.camera.RoundRecorderStyle.IOS;
         recorderLastFlipTime = 0;
         recorderIosPanelPresented = false;
+        if (recorderCameraButtons != null) updateNativeIosRecorderChrome(false);
         zentibaPresentedBefore = false;
-        clearZentibaPour();
-        zentibaOpeningRequested = recorderIosStyle;
         zentibaVisual.reset(zentibaChosenShape);
         if (recorderHost != null) recorderHost.setRoundRecorderIosSession(recorderIosStyle);
         if (recorderPanel != null && !recorderPanel.isBound() && recorderPanel.isIosStyle() != recorderIosStyle) {
@@ -275,8 +228,6 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     /** Morph the outgoing preview to the actual recipient bubble's local display shape.
      * Never write to the global local-shape setting or change the outgoing Telegram file. */
     public final void beginZentibaSendTransition() {
-        clearZentibaPour();
-        zentibaOpeningRequested = false;
         hideZentibaZoom();
         zentibaVisual.choose(app.exteraless.camera.LocalRoundVideoShape.selected());
         onRecorderShapeChanged();
@@ -378,12 +329,39 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         return recorderPanelActive;
     }
 
+    private boolean recorderPanelFits() {
+        return getWidth() >= org.telegram.messenger.AndroidUtilities.dp(320)
+                && getHeight() - recorderBottomInset >= org.telegram.messenger.AndroidUtilities.dp(510);
+    }
+
+    private void updateNativeIosRecorderChrome(boolean suppress) {
+        // The real controls are children of the custom panel while bound.
+        // On unbind, their old parent must remain hidden throughout a pause.
+        if (hasRecorderPanelControls()) return;
+        if (suppress) {
+            recorderCameraButtons.setVisibility(INVISIBLE);
+            if (recorderZoom != null) recorderZoom.setEnabled(false);
+            recorderNativeChromeSuppressed = true;
+        } else if (recorderNativeChromeSuppressed) {
+            recorderCameraButtons.setVisibility(VISIBLE);
+            if (recorderZoom != null) recorderZoom.setEnabled(true);
+            recorderNativeChromeSuppressed = false;
+        }
+    }
+
+    @Override protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+        // Zoom's own backend-ready animation can set it VISIBLE asynchronously.
+        // Never paint that older dial during an established iOS pause/resume.
+        if (recorderNativeChromeSuppressed && (child == recorderCameraButtons || child == recorderZoom)) return true;
+        return super.drawChild(canvas, child, drawingTime);
+    }
+
     /** Visual ownership outlives recording eligibility until the real camera/preview transition ends. */
     private boolean syncRecorderPanel() {
         if (recorderHost == null || recorderCameraButtons == null) return true;
         boolean visible = getVisibility() == VISIBLE;
-        boolean fits = getWidth() >= org.telegram.messenger.AndroidUtilities.dp(320)
-                && getHeight() - recorderBottomInset >= org.telegram.messenger.AndroidUtilities.dp(510);
+        boolean fits = recorderPanelFits();
+        updateNativeIosRecorderChrome(fits && visible && recorderIosStyle && recorderIosPanelPresented);
         boolean use = recorderPanelSession && visible && fits && !recorderCameraClosing
                 && recorderHost.canDisplayRoundRecorderPanel();
         if (use) {
@@ -414,12 +392,12 @@ public abstract class InstantCameraViewBase extends FrameLayout {
                 return false;
             }
             recorderPanel.updateInsets(recorderBottomInset, getPaddingBottom());
+            recorderPanel.resumeZentibaIfFrozen();
             recorderPanel.update(recorderCameraButtons.getAlpha());
             updateRecorderPanelZoom(recorderPanel);
             return true;
         }
         hideZentibaZoom();
-        if (!visible) clearZentibaPour();
         if (!recorderPanelActive) return true;
         cancelRecorderPanelTouch();
         recorderPanel.freezeInteractions();
@@ -440,29 +418,39 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         // laid out and animated in; then crossfade instead of flashing old controls.
         long now = android.os.SystemClock.uptimeMillis();
         if (recorderPanelWaitingSince == 0) recorderPanelWaitingSince = now;
-        if (!recorderHost.isRoundRecorderPreviewReady() && now - recorderPanelWaitingSince < 1800) {
+        if (!recorderIosStyle && !recorderHost.isRoundRecorderPreviewReady() && now - recorderPanelWaitingSince < 1800) {
             postInvalidateOnAnimation();
             return true;
         }
         if (!app.exteraless.appearance.MaterialMotion.enabled()) {
+            if (recorderIosStyle && !recorderHost.isRoundRecorderPreviewReady()) {
+                recorderPanel.setAlpha(0f);
+                return true;
+            }
             finishRecorderPanelPresentation();
             return false;
+        }
+        if (recorderIosStyle && recorderPanelExit == null && recorderPanel.getAlpha() == 0f) {
+            // The outgoing row has already collapsed. Keep ownership until the
+            // real native editor is ready; never briefly reveal the old live bar.
+            if (recorderHost.isRoundRecorderPreviewReady()) startIosPreviewReveal();
+            return true;
         }
         if (recorderPanelExit == null) {
             final float startAlpha = recorderPanel.getAlpha();
             final android.animation.ValueAnimator exit = android.animation.ValueAnimator.ofFloat(startAlpha, 0f);
             recorderPanelExit = exit;
-            exit.setDuration(app.exteraless.appearance.MaterialMotion.duration(160));
+            exit.setDuration(app.exteraless.appearance.MaterialMotion.duration(recorderIosStyle ? 180 : 160));
             exit.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT));
             exit.addUpdateListener(a -> {
                 recorderPanel.setAlpha((float)a.getAnimatedValue());
-                if (recorderIosStyle) recorderHost.setIosRoundPreviewReveal(a.getAnimatedFraction());
             });
             exit.addListener(new android.animation.AnimatorListenerAdapter() {
                 @Override public void onAnimationEnd(android.animation.Animator animation) {
                     if (recorderPanelExit != exit || recorderCameraClosing) return;
                     recorderPanelExit = null;
-                    finishRecorderPanelPresentation();
+                    if (!recorderIosStyle) finishRecorderPanelPresentation();
+                    else if (recorderHost.isRoundRecorderPreviewReady()) startIosPreviewReveal();
                 }
             });
             exit.start();
@@ -470,10 +458,31 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         return true;
     }
 
+    /** The native editor is revealed only after the live controls are fully
+     * transparent. Its real timeline and send controls never cross the live row. */
+    private void startIosPreviewReveal() {
+        if (recorderPanelExit != null) return;
+        recorderPanel.setAlpha(0f);
+        final android.animation.ValueAnimator reveal = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        recorderPanelExit = reveal;
+        reveal.setDuration(app.exteraless.appearance.MaterialMotion.duration(140));
+        reveal.setInterpolator(app.exteraless.appearance.MaterialMotion.easing(CubicBezierInterpolator.EASE_OUT_QUINT));
+        reveal.addUpdateListener(a -> recorderHost.setIosRoundPreviewReveal((float)a.getAnimatedValue()));
+        reveal.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                if (recorderPanelExit != reveal || recorderCameraClosing) return;
+                recorderPanelExit = null;
+                finishRecorderPanelPresentation();
+            }
+        });
+        reveal.start();
+    }
+
     /** Root content draws the recorder above native siblings, so route fresh
      * gestures to that same visual layer. Never retarget the original hold gesture. */
     public final boolean dispatchRecorderPanelTouch(MotionEvent parentEvent, boolean newGesture) {
         if (recorderPanel == null) return false;
+        if (recorderIosStyle && dispatchZentibaZoomTouch(parentEvent, newGesture)) return true;
         MotionEvent local = MotionEvent.obtain(parentEvent);
         local.offsetLocation(-getX() - recorderPanel.getX(), -getY() - recorderPanel.getY());
         try {
@@ -500,6 +509,44 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         }
     }
 
+    private boolean dispatchZentibaZoomTouch(MotionEvent parentEvent, boolean newGesture) {
+        if (zentibaZoomDial == null) return false;
+        MotionEvent local = MotionEvent.obtain(parentEvent);
+        local.offsetLocation(-getX() - zentibaZoomDial.getX(), -getY() - zentibaZoomDial.getY());
+        try {
+            if (newGesture) {
+                cancelZentibaZoomTouch();
+                if (zentibaZoomDial.getVisibility() != VISIBLE || !recorderPanelAcceptsTouch()
+                        || zentibaZoomDial.getAlpha() < .15f || !zentibaZoomDial.containsTouch(local.getX(), local.getY())) return false;
+                zentibaZoomTouchActive = zentibaZoomDial.dispatchTouchEvent(local);
+                return zentibaZoomTouchActive;
+            }
+            if (!zentibaZoomTouchActive) return false;
+            if (!recorderPanelAcceptsTouch() || zentibaZoomDial.getVisibility() != VISIBLE) {
+                cancelZentibaZoomTouch();
+            } else {
+                if (local.getActionMasked() == MotionEvent.ACTION_UP || local.getActionMasked() == MotionEvent.ACTION_CANCEL)
+                    zentibaZoomTouchActive = false;
+                zentibaZoomDial.dispatchTouchEvent(local);
+            }
+            return true;
+        } finally {
+            local.recycle();
+        }
+    }
+
+    private void cancelZentibaZoomTouch() {
+        if (!zentibaZoomTouchActive || zentibaZoomDial == null) return;
+        zentibaZoomTouchActive = false;
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            zentibaZoomDial.dispatchTouchEvent(cancel);
+        } finally {
+            cancel.recycle();
+        }
+    }
+
     private boolean recorderPanelAcceptsTouch() {
         return recorderPanelActive && getVisibility() == VISIBLE && !recorderCameraClosing
                 && recorderPanelExit == null && recorderHost != null && recorderHost.canDisplayRoundRecorderPanel();
@@ -519,6 +566,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
 
     private void finishRecorderPanelPresentation() {
         cancelRecorderPanelTouch();
+        cancelZentibaZoomTouch();
         cancelRecorderPanelExit();
         recorderPanelWaitingSince = 0;
         if (recorderPanelActive) {
@@ -526,6 +574,9 @@ public abstract class InstantCameraViewBase extends FrameLayout {
             if (recorderHost != null) recorderHost.setRoundRecorderPanelActive(false);
         }
         restoreRecorderPanelControls();
+        if (recorderCameraButtons != null)
+            updateNativeIosRecorderChrome(recorderIosStyle && recorderIosPanelPresented
+                    && getVisibility() == VISIBLE && recorderPanelFits());
     }
 
     private void cancelRecorderPanelExit() {
@@ -550,6 +601,11 @@ public abstract class InstantCameraViewBase extends FrameLayout {
     protected void onRecorderPanelChanged(boolean active) {}
     protected void updateRecorderPanelZoom(RoundRecorderPanel panel) {}
 
+    private static int zentibaBottomReserve(int width) {
+        float unit = Math.min(width/440f, org.telegram.messenger.AndroidUtilities.dpf2(1));
+        return org.telegram.messenger.AndroidUtilities.dp(76) + Math.round(207*unit);
+    }
+
     /** Keep preview/ring above the panel and out of its hit area on short phones. */
     protected final int recorderPanelPreviewSize(int nativeSize, int width, int height) {
         // Preserve the iOS preview bounds when the panel gives way to the native trim
@@ -557,8 +613,9 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         if (!hasRecorderPanelControls() && !recorderIosPanelPresented) return nativeSize;
         if (recorderIosStyle) {
             return Math.max(org.telegram.messenger.AndroidUtilities.dp(96), Math.min(nativeSize,
-                    Math.min(Math.round(width * 405.2f / 440f),
-                        height - recorderBottomInset - org.telegram.messenger.AndroidUtilities.dp(230))));
+                    Math.min(width - org.telegram.messenger.AndroidUtilities.dp(28),
+                        Math.min(Math.round(width * 405.2f / 440f),
+                        height - recorderBottomInset - zentibaBottomReserve(width) - org.telegram.messenger.AndroidUtilities.dp(28)))));
         }
         return Math.max(org.telegram.messenger.AndroidUtilities.dp(160), Math.min(nativeSize,
                 Math.min(width - org.telegram.messenger.AndroidUtilities.dp(28),
@@ -569,7 +626,7 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         if (!hasRecorderPanelControls() && !recorderIosPanelPresented) return 0f;
         float center = (getMeasuredHeight() - getPaddingBottom()) / 2f;
         float safeCenter = getMeasuredHeight() - recorderBottomInset
-                - org.telegram.messenger.AndroidUtilities.dp(RoundRecorderPanel.HEIGHT + 14) - previewSize / 2f;
+                - (recorderIosStyle ? zentibaBottomReserve(getMeasuredWidth()) : org.telegram.messenger.AndroidUtilities.dp(RoundRecorderPanel.HEIGHT + 14)) - previewSize / 2f;
         return Math.min(0f, safeCenter - center);
     }
 
@@ -584,8 +641,6 @@ public abstract class InstantCameraViewBase extends FrameLayout {
         getViewTreeObserver().removeOnPreDrawListener(recorderPanelPreDraw);
         finishRecorderPanelPresentation();
         finishRecorderShapeMorph();
-        clearZentibaPour();
-        zentibaOpeningRequested = false;
         super.onDetachedFromWindow();
     }
 

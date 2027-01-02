@@ -22,7 +22,7 @@ def run(tmp_path, name, source):
 
 
 def test_indicator_stable_frames_do_not_write_alpha_or_allocate_geometry(tmp_path):
-    method = java_block(DOCK, 'private void syncIndicator(')
+    method = "\n".join(java_block(DOCK, sig) for sig in ('private void syncIndicator(', 'private void syncIndicatorShape(', 'static float indicatorCorner('))
     run(tmp_path, 'IndicatorFrames', '''import java.util.*;
 class IndicatorFrames {
  static final int LAYOUT_DIRECTION_RTL=1;
@@ -33,7 +33,8 @@ class IndicatorFrames {
   void invalidate(){invalidates++;}
  }
  static class Slot {View slot,col;Slot(View slot,View col){this.slot=slot;this.col=col;}}
- static class Shape {int alpha,alphaWrites,boundsWrites;int[] box;
+ static class Shape {int alpha,alphaWrites,boundsWrites,cornerWrites;int[] box;float corner;
+  void setCornerRadius(float r){cornerWrites++;corner=r;}
   void setAlpha(int a){alphaWrites++;alpha=a;}int getAlpha(){return alpha;}
   void setBounds(int l,int t,int r,int b){boundsWrites++;box=new int[]{l,t,r,b};}}
  static class Layer {int writes;int[] insets;void setLayerInset(int n,int l,int t,int r,int b){writes++;insets=new int[]{l,t,r,b};}}
@@ -44,6 +45,11 @@ class IndicatorFrames {
  List<Slot> slots=new ArrayList<>(List.of(new Slot(new View(0,0,64,64),new View(2,8,60,48)),
    new Slot(new View(70,0,80,64),new View(2,4,76,56)),new Slot(new View(156,0,110,64),new View(2,6,106,52))));
  Shape indicator=new Shape();Layer indicatorLayer=new Layer();float[] prog={1,0,0};
+ static class MaterialSpring {float value;float value(){return value;}}
+ MaterialSpring indicatorPress;
+ int dp(int d){return d;}
+ float appliedIndicatorCorner=Float.NaN;
+ int indicatorRadius;
  int indicatorStyle=0,indicatorOpacity=84,indicatorLength=22,indicatorWeight=3,layoutDirection;
  int getLayoutDirection(){return layoutDirection;}
  ACTUAL
@@ -71,9 +77,20 @@ class IndicatorFrames {
  }
  public static void main(String[] args){
   IndicatorFrames x=new IndicatorFrames();x.syncIndicator();
+  int initialInvalidations=x.barHost.invalidates;
   for(int i=0;i<10000;i++)x.syncIndicator();
   check(x.indicator.alphaWrites==1,"steady pre-draw repeatedly wrote alpha: "+x.indicator.alphaWrites);
-  check(x.indicatorLayer.writes==1&&x.indicator.boundsWrites==1&&x.barHost.invalidates==1,"steady pre-draw changed geometry");
+  check(x.indicatorLayer.writes==1&&x.indicator.boundsWrites==1&&x.barHost.invalidates==initialInvalidations&&x.indicator.cornerWrites==1,"steady pre-draw changed geometry");
+  check(x.indicator.corner==24,"resting default indicator no longer full rounded");
+  x.indicatorPress=new MaterialSpring();x.indicatorPress.value=.5f;x.syncIndicator();
+  check(x.indicator.corner==19,"half-pressed indicator should interpolate");
+  x.indicatorPress.value=1f;x.syncIndicator();check(x.indicator.corner==14,"press did not morph corner");
+  x.indicatorPress.value=0f;x.prog=new float[]{.5f,.5f,0f};x.syncIndicator();
+  check(x.indicator.corner==14,"in-flight selection should morph continuously");
+  x.prog=new float[]{0f,1f,0f};x.syncIndicator();check(x.indicator.corner==28,"new selection did not restore full rounding");
+  int writes=x.indicator.cornerWrites;x.indicatorRadius=7;x.indicatorPress.value=1f;x.syncIndicator();
+  check(x.indicator.cornerWrites==writes,"custom radius was overwritten");
+  x.indicatorRadius=0;x.indicatorPress.value=0f;
   Random rng=new Random(271);
   for(int style=0;style<6;style++)for(int dir=0;dir<2;dir++)for(int frame=0;frame<1000;frame++){
    x.indicatorStyle=style;x.layoutDirection=dir;x.indicatorOpacity=20+rng.nextInt(81);

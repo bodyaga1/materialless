@@ -261,13 +261,22 @@ def test_reduced_motion_during_press_restores_resting_scale(tmp_path):
  static class MotionEvent{static final int ACTION_DOWN=0,ACTION_UP=1,ACTION_CANCEL=3,ACTION_POINTER_DOWN=5,ACTION_POINTER_UP=6;
   int action;MotionEvent(int a){action=a;}int getActionMasked(){return action;}}
  static class DockMenuGesture {View anchor;boolean handle(MotionEvent e){return false;}}
+ static class Slot{View slot;Slot(View v){slot=v;}}
+ static class MaterialSpring{
+  enum Speed{FAST} float target;
+  MaterialSpring(Object owner,Speed speed,boolean effects,float initial,java.util.function.Consumer<Float> onFrame){}
+  void animateTo(float x){target=x;}void snapTo(float x){target=x;}
+ }
+ MaterialSpring indicatorPress;java.util.List<Slot> slots=new java.util.ArrayList<>();int sel=-1,indicatorRadius,indicatorStyle;
+ void syncIndicator(){}
  DockMenuGesture menuGesture;View pressedDockButton,search;float searchProgress=1f;
  '''+actual+'''
  static void check(boolean r,String m){if(!r)throw new AssertionError(m);}
  public static void main(String[] args){DockPress p=new DockPress();View v=new View();
-  p.onDockTouch(v,new MotionEvent(0));check(v.x<1&&v.y<1,"press animation did not start");
+  p.slots.add(new Slot(v));p.sel=0;
+  p.onDockTouch(v,new MotionEvent(0));check(v.x<1&&v.y<1&&p.indicatorPress.target==1f,"press animation did not start");
   MaterialMotion.on=false;p.onDockTouch(v,new MotionEvent(1));
-  check(v.x==1&&v.y==1&&v.cancels>0&&p.pressedDockButton==null,"button stuck shrunk after disabling motion mid-press");
+  check(v.x==1&&v.y==1&&v.cancels>0&&p.pressedDockButton==null&&p.indicatorPress.target==0f,"button stuck shrunk after disabling motion mid-press");
   MaterialMotion.on=true;FloatingDockConfig.dockMotion=false;
   p.onDockTouch(v,new MotionEvent(0));check(v.x==1&&v.y==1,"dock animations disabled but button still animates");
   p.onDockTouch(v,new MotionEvent(1));

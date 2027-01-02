@@ -79,9 +79,10 @@ class ChoiceSheetProbe {
         GradientDrawable(int color,int top,int bottom){this.color=color;this.top=top;this.bottom=bottom;}
     }
     static class PressMorph { static class Surface extends Drawable {
-        final int fill,ink; final float pressed,normal;
-        Surface(int fill,int ink,float pressed,float normal){this.fill=fill;this.ink=ink;this.pressed=pressed;this.normal=normal;}
-        static Surface flat(TextView v,int fill,int ink,float pressed,float normal){return new Surface(fill,ink,pressed,normal);}
+        final int fill,ink; final float pressed,normal, bottom;
+        Surface(int fill,int ink,float pressed,float normal,float bottom){this.fill=fill;this.ink=ink;this.pressed=pressed;this.normal=normal;this.bottom=bottom;}
+        static Surface flat(TextView v,int fill,int ink,float pressed,float normal){return new Surface(fill,ink,pressed,normal,normal);}
+        static Surface grouped(TextView v,int fill,int ink,float pressed,float... radius){return new Surface(fill,ink,pressed,radius[0],radius[2]);}
     }}
     static class R {static class drawable {static final int baseline_check_24=1;} static class string {static final int Cancel=2;}}
     static class LocaleController {static String getString(int n){return "Cancel";}}
@@ -144,6 +145,7 @@ class ChoiceSheetProbe {
         int startedTrackingY=0,touchSlop=8;float y;
         ExpressiveActionSheet(Context c,Theme.ResourcesProvider p,CharSequence title){}
         void addContentView(TextView row){rows.add(row);}
+        void addContentView(TextView row,int bottomMargin){rows.add(row);}
         void addCenteredChoice(String label, boolean primary, boolean textOnly, Runnable action){cancel=()->{dismiss();if(action!=null)action.run();};}
         boolean isDismissed(){return dismissed;}void dismiss(){dismissed=true;}
         boolean canDismissWithSwipe(){return canDismissWithSwipe;}boolean canSwipeToBack(MotionEvent ev){return false;}
@@ -257,6 +259,8 @@ class ChoiceSheetProbe {
                     TextView row=result.rows.get(n);
                     if(!row.focusable)throw new AssertionError("Appearance choice cannot receive keyboard focus on Android 7");
                     check(row.selected==(n==selected) && !row.checked&&row.minHeight>=48);
+                    check(row.background.normal==(n==selected||n==0||n-1==selected?28:4));
+                    check(row.background.bottom==(n==selected||n==count-1||n+1==selected?28:4));
                     check(row.startPadding==20 && row.endPadding==20 && row.compoundPadding==0);
                     if(n==selected)check(row.fill==theme);
                     else check(row.fill!=theme);
@@ -306,9 +310,10 @@ class ChoiceDialogProbe {
         GradientDrawable(int color,int top,int bottom){this.color=color;this.top=top;this.bottom=bottom;}
     }
     static class PressMorph { static class Surface extends Drawable {
-        final int fill,ink; final float pressed,normal;
-        Surface(int fill,int ink,float pressed,float normal){this.fill=fill;this.ink=ink;this.pressed=pressed;this.normal=normal;}
-        static Surface flat(TextView v,int fill,int ink,float pressed,float normal){return new Surface(fill,ink,pressed,normal);}
+        final int fill,ink; final float pressed,normal, bottom;
+        Surface(int fill,int ink,float pressed,float normal,float bottom){this.fill=fill;this.ink=ink;this.pressed=pressed;this.normal=normal;this.bottom=bottom;}
+        static Surface flat(TextView v,int fill,int ink,float pressed,float normal){return new Surface(fill,ink,pressed,normal,normal);}
+        static Surface grouped(TextView v,int fill,int ink,float pressed,float... radius){return new Surface(fill,ink,pressed,radius[0],radius[2]);}
     }}
     static class R {static class drawable {static final int baseline_check_24=1;} static class string {static final int Cancel=2;}}
     static class LocaleController {static String getString(int n){return "Cancel";}}
@@ -371,6 +376,8 @@ class ChoiceDialogProbe {
                 TextView row=dialog.content.rows.get(i+1);
                 check(row.focusable,"duration choice inaccessible to keyboard on Android 7");
                 check(row.selected==(i==selected)&&row.checked==(i==selected)&&row.minHeight>=48,"selection semantics lost");
+                check(row.background.normal==(i==selected||i==0||i-1==selected?28:4),"wrong top connected corner");
+                check(row.background.bottom==(i==selected||i==options.length-1||i+1==selected?28:4),"wrong bottom connected corner");
             }
             TextView cancel=dialog.content.rows.get(options.length+1);
             check(cancel.focusable&&cancel.minHeight>=48,"duration cancel inaccessible to keyboard");

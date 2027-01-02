@@ -30,12 +30,23 @@ public final class PressMorph {
         private final View host;
         private final Runnable invalidate;
         private ValueAnimator animator;
+        private final MaterialSpring spring;
         private float value;
         private boolean pressed;
 
         public Progress(View host, Runnable invalidate) {
+            this(host, invalidate, false);
+        }
+
+        private Progress(View host, Runnable invalidate, boolean grouped) {
             this.host = host;
             this.invalidate = invalidate;
+            // Legacy/flat and music-card Progress retain their existing timing.
+            spring = grouped ? new MaterialSpring(host, MaterialSpring.Speed.FAST, false, 0f, frame -> {
+                value = frame;
+                invalidate.run();
+            }) : null;
+            if (spring != null) spring.setDetachedAction(this::reset);
         }
 
         public float value() {
@@ -53,8 +64,22 @@ public final class PressMorph {
             }
             if (pressed == next) return;
             pressed = next;
-            if (animator != null) animator.cancel();
+            boolean fromTween = animator != null;
+            if (fromTween) {
+                animator.cancel();
+                animator = null;
+            }
             boolean pulse = !next && pulseShortRelease && value < .35f;
+            if (spring != null) {
+                if (fromTween) spring.snapTo(value);
+                if (!pulse) {
+                    spring.animateTo(next ? 1f : 0f);
+                    return;
+                }
+                // A tap shorter than a frame needs a visible brief pulse, not
+                // a spring that retargets to zero before it has moved at all.
+                spring.cancel();
+            }
             animator = next ? ValueAnimator.ofFloat(value, 1f)
                     : pulse ? ValueAnimator.ofFloat(value, .35f, 0f)
                     : ValueAnimator.ofFloat(value, 0f);
@@ -77,6 +102,7 @@ public final class PressMorph {
                 animator = null;
             }
             pressed = false;
+            if (spring != null) spring.snapTo(0f);
             if (value != 0f) {
                 value = 0f;
                 invalidate.run();
@@ -118,7 +144,7 @@ public final class PressMorph {
             uniform = normalDp.length == 1;
             normal = new float[8];
             for (int i = 0; i < 8; i++) normal[i] = AndroidUtilities.dpf2(normalDp[uniform ? 0 : i / 2]);
-            progress = new Progress(host, this::updateShape);
+            progress = new Progress(host, this::updateShape, allCorners);
             updateShape();
         }
 
@@ -146,6 +172,13 @@ public final class PressMorph {
             GradientDrawable body = new GradientDrawable();
             body.setColor(fill);
             return new Surface(host, body, stateColor, pressedDp, allCorners, normalDp);
+        }
+
+        /** Theme-owned selectors can preserve their exact ink and opacity. */
+        public void setStateLayerColor(int color) {
+            if (stateColor == color) return;
+            stateColor = color;
+            updateShape();
         }
 
         public void setFollower(Runnable follower) {

@@ -127,7 +127,9 @@ public final class ChatHeaderUiHelper {
 
     /** (a + dp(m3 ? -1 : -5)) - b * c. */
     public static float getTopPanelTranslationY(float base, float value, float factor) {
-        return (base + AndroidUtilities.dp(isMaterial3ChatHeaderStyle() ? -1 : -5)) - value * factor;
+        final int offset = app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()
+                ? 0 : AndroidUtilities.dp(isMaterial3ChatHeaderStyle() ? -1 : -5);
+        return (base + offset) - value * factor;
     }
 
     public static boolean isLightChatStatusBar(ActionBar actionBar, int color) {
@@ -316,6 +318,8 @@ public final class ChatHeaderUiHelper {
     }
 
     public static void setupGlassAvatarContainer(ChatAvatarContainer avatarContainer) {
-        avatarContainer.setGlassMode();
+        if (!app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            avatarContainer.setGlassMode();
+        }
     }
 }

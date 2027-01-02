@@ -3435,7 +3435,7 @@ public class ChatActivity extends BaseFragment implements
      * of the simple headers, on frosted glass crossfaded from the glass of the buttons.
      */
     private void setupHeaderMenuOverlay(ViewGroup parentView) {
-        if (headerItem == null || (inPreviewMode && chatMode != MODE_PINNED) || isInsideContainer || parentChatActivity != null || !(fragmentView instanceof FrameLayout)) {
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() || headerItem == null || (inPreviewMode && chatMode != MODE_PINNED) || isInsideContainer || parentChatActivity != null || !(fragmentView instanceof FrameLayout)) {
             return;
         }
         if (glassBackgroundSourceFrostedRenderNode != null) {
@@ -5865,16 +5865,24 @@ public class ChatActivity extends BaseFragment implements
         navbarContentDrawableFactory.setSourceRootView(viewPositionWatcher, parentView);
         scrimBlur3Factory.setSourceRootView(viewPositionWatcher, parentView);
 
-        if (headerItem != null) {
+        if (headerItem != null && !app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
             headerItem.setBlurredBackgroundFactory(scrimBlur3Factory, BlurredBackgroundProviderImpl.messageMenuBackground(resourceProvider));
         }
 
         contentView.setOccupyStatusBar(!inBubbleMode && !isInsideContainer && !inPreviewMode);
 
-        actionBar.setupGlass(
-            glassBackgroundDrawableFactory,
-            BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate),
-            ChatObject.isForum(currentChat));
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            actionBar.setupNativeHeader();
+            if (isReport()) {
+                ThemeBind.backgroundColor(actionBar, Theme.key_actionBarActionModeDefault, getResourceProvider());
+                ThemeBind.actionBarItemsColor(actionBar, Theme.key_actionBarActionModeDefaultIcon, getResourceProvider(), false);
+            }
+        } else {
+            actionBar.setupGlass(
+                glassBackgroundDrawableFactory,
+                BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate),
+                ChatObject.isForum(currentChat));
+        }
         app.exteraless.appearance.ChatHeaderUiHelper.applyChatHeaderGlassStyle(actionBar);
         actionBar.setCommentSearchTransition(isComments);
         animatorSearchFieldVisibility.setInterpolator(actionBar.useCommentSearchTransition()
@@ -8602,7 +8610,8 @@ public class ChatActivity extends BaseFragment implements
         if (currentChat != null && chatMode != MODE_WELCOME_MESSAGES) {
             // todo: only for default mode ??
             pendingRequestsDelegate = new ChatActivityMemberRequestsDelegate(this, currentChat);
-            topPanelLayout.addView(pendingRequestsDelegate.getView(), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 40));
+            topPanelLayout.addView(pendingRequestsDelegate.getView(), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
+                    pinnedPlateStyle() ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 40));
             topPanelLayout.setPriority(pendingRequestsDelegate.getView(), 3);
             topPanelLayout.setDebugName(pendingRequestsDelegate.getView(), "pendingRequestsDelegate");
             pendingRequestsDelegate.setDelegate((v, a) -> topPanelLayout.setViewVisible(pendingRequestsDelegate.getView(), v, a));
@@ -9292,9 +9301,13 @@ public class ChatActivity extends BaseFragment implements
             hashtagSearchTabs.setVisibility(View.GONE);
             hashtagSearchTabs.setTabs(searchViewPager.createTabsView(true, ViewPagerFixed.SELECTOR_TYPE_BUBBLE_STYLE));
             hashtagSearchTabs.setPadding(0, dp(7.66f), 0, dp(7.66f));
-            hashtagSearchTabs.setBackground(glassBackgroundDrawableFactory.create(hashtagSearchTabs)
-                .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(resourceProvider))
-                .setRadius(dp(18)).setPadding(dp(7f)));
+            if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+                ThemeBind.backgroundColor(hashtagSearchTabs, Theme.key_chat_topPanelBackground, themeDelegate);
+            } else {
+                hashtagSearchTabs.setBackground(glassBackgroundDrawableFactory.create(hashtagSearchTabs)
+                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(resourceProvider))
+                    .setRadius(dp(18)).setPadding(dp(7f)));
+            }
 
             contentView.addView(hashtagSearchTabs, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 50, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(5), 0, 0));
         }
@@ -10583,29 +10596,36 @@ public class ChatActivity extends BaseFragment implements
                 }
             };
             actionBarSearchTags.setVisibility(View.GONE);
-            actionBarSearchTags.setBlurredFactory(
-                glassBackgroundDrawableFactory,
-                BlurredBackgroundProviderImpl.topPanelChatActivityTags(resourceProvider)
-            );
+            if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+                ThemeBind.backgroundColor(actionBarSearchTags, Theme.key_chat_topPanelBackground, themeDelegate);
+            } else {
+                actionBarSearchTags.setBlurredFactory(
+                    glassBackgroundDrawableFactory,
+                    BlurredBackgroundProviderImpl.topPanelChatActivityTags(resourceProvider)
+                );
+            }
             contentView.addView(actionBarSearchTags, LayoutHelper.createFrameMarginPx(LayoutHelper.MATCH_PARENT, 38, Gravity.FILL_HORIZONTAL | Gravity.TOP, 0, -dp(3), 0, 0));
         }
 
         checkUi_topPanelLayoutWidth();
-        // A shared native row (including a pin in non-separated mode) must use
-        // the chosen surface material, not the global Liquid Glass capability.
-        final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled()
-                || app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
-        final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
-                : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
-        final var topPanelBackground = topPanelFactory.create(topPanelLayout)
-                .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
-                .setRadius(dp(18))
-                .setPadding(dp(7));
-        if (!nativeTopPanel) {
-            topPanelBackground.setLiquidGlassEffectAllowed(
-                    app.exteraless.features.BuiltInFeatures.plateStyle() == app.exteraless.appearance.PlateStyle.LIQUID);
+        // Original Telegram is a flat, theme-colored stack; it does not use either
+        // the selected Materialless panel surface or the independent composer's glass.
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            topPanelLayout.setNativeHeaderStyle(true);
+        } else {
+            final boolean nativeTopPanel = !app.exteraless.features.BuiltInFeatures.redesignsEnabled();
+            final var topPanelFactory = nativeTopPanel ? glassBackgroundDrawableFactory
+                    : app.exteraless.appearance.PlateStyle.factory(glassBackgroundDrawableFactoryFrosted, glassBackgroundDrawableFactory);
+            final var topPanelBackground = topPanelFactory.create(topPanelLayout)
+                    .setColorProvider(BlurredBackgroundProviderImpl.topPanelChatActivity(themeDelegate))
+                    .setRadius(dp(18))
+                    .setPadding(dp(7));
+            if (!nativeTopPanel) {
+                topPanelBackground.setLiquidGlassEffectAllowed(
+                        app.exteraless.features.BuiltInFeatures.plateStyle() == app.exteraless.appearance.PlateStyle.LIQUID);
+            }
+            topPanelLayout.setBlurredBackground(topPanelBackground);
         }
-        topPanelLayout.setBlurredBackground(topPanelBackground);
 
         if (chatMode == MODE_SEARCH && !isFeedSearch()) {
             animatorSearchResultAsListVisibility.setValue(true, false);
@@ -11535,7 +11555,8 @@ public class ChatActivity extends BaseFragment implements
         ThemeBind.linkTextColor(emojiStatusSpamHint, Theme.key_telegram_color_text, getResourceProvider());
         emojiStatusSpamHint.setGravity(Gravity.CENTER);
         emojiStatusSpamHint.setPadding(0, dp(9), 0, dp(9));
-        topPanelLayout.addView(emojiStatusSpamHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 25, 0, 25, 0));
+        final int hintMargin = solidPanels ? 0 : 25;
+        topPanelLayout.addView(emojiStatusSpamHint, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, hintMargin, 0, hintMargin, 0));
         topPanelLayout.setPriority(emojiStatusSpamHint, 8);
         topPanelLayout.setDebugName(emojiStatusSpamHint, "emoji status spam hint");
         if (solidPanels) {
@@ -11737,11 +11758,12 @@ public class ChatActivity extends BaseFragment implements
         addProfilePictureButton.setText(sb);
         final boolean separate = pinnedPlateStyle();
         if (separate) {
-            final int inset = app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelPillInset();
-            final Drawable pill = Theme.createSimpleSelectorRoundRectDrawable(dp(23),
-                    getThemedColor(Theme.key_chat_messagePanelBackground), getThemedColor(Theme.key_listSelector));
-            ThemeBind.selectorBackground(addProfilePictureButton, new InsetDrawable(pill, 0, inset, 0, inset),
-                    null, ThemeBind.of(Theme.key_chat_messagePanelBackground), getResourceProvider());
+            // The common top-panel layout paints this pill (including its
+            // preset and local chat colors); only the press ripple is local.
+            final float radius = app.exteraless.appearance.ChatHeaderUiHelper.localCornerRadius(getResourceProvider(), dp(23));
+            final int radiusDp = Math.round(radius / AndroidUtilities.density);
+            ThemeBind.selectorBackground(addProfilePictureButton, Theme.createRadSelectorDrawable(getThemedColor(Theme.key_listSelector), radiusDp, radiusDp),
+                    null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
             ThemeBind.textColor(addProfilePictureButton, Theme.key_chat_searchPanelText, getResourceProvider());
         } else {
             ThemeBind.selectorBackground(addProfilePictureButton, Theme.createInsetRoundRectDrawable(Theme.multAlpha(getThemedColor(Theme.key_featuredStickers_addButton), .10f), dp(15), dp(3)), null, ThemeBind.multAlpha(Theme.key_featuredStickers_addButton, .10f), getResourceProvider());
@@ -11764,7 +11786,8 @@ public class ChatActivity extends BaseFragment implements
         ScaleStateListAnimator.apply(addProfilePictureButton, 0.04f, 1.5f);
         topPanelLayout.addView(addProfilePictureButton, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT,
                 separate ? app.exteraless.appearance.ChatHeaderUiHelper.getTopPanelRowHeightDp() : 36, Gravity.LEFT | Gravity.BOTTOM));
-        if (separate) topPanelLayout.setSelfDrawnBackground(addProfilePictureButton);
+        if (separate) topPanelLayout.setIndependentBackground(addProfilePictureButton,
+                () -> app.exteraless.appearance.ChatHeaderUiHelper.getHeaderButtonFillColor(getResourceProvider()));
         topPanelLayout.setPriority(addProfilePictureButton, 12);
         topPanelLayout.setDebugName(addProfilePictureButton, "add profile picture button");
     }
@@ -14287,8 +14310,7 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
-    private int replyCloseFillApplied;
-    private int replyCloseSizeApplied;
+    private int replyCloseFillApplied, replyCloseIconApplied, replyCloseSelectorApplied;
 
     /** Ширина панели ввода для расчёта размеров: реальная, а до первой раскладки — экран минус отступы 7dp. */
     private int replyPlateWidth() {
@@ -14342,8 +14364,8 @@ public class ChatActivity extends BaseFragment implements
         final int size = Math.round(app.exteraless.appearance.InputPlate.circleDiameterPx(w));
         final int top = Math.round(32f * s);
         boolean metricsChanged = false;
-        if (size != replyCloseSizeApplied) {
-            replyCloseSizeApplied = size;
+        final FrameLayout.LayoutParams existing = (FrameLayout.LayoutParams) replyCloseImageView.getLayoutParams();
+        if (existing == null || existing.width != size || existing.height != size || existing.topMargin != top) {
             metricsChanged = true;
             final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.RIGHT | Gravity.TOP);
             lp.topMargin = top;
@@ -14351,14 +14373,24 @@ public class ChatActivity extends BaseFragment implements
         }
         if (replyLayout != null) {
             // тексты начинаются на левой грани «таблетки» ввода (210 из 1080 от левого края) и по вертикали по центру круга
-            replyLayout.setGlassMetrics(size, top, Math.round(210f * s), Math.round(top + size / 2f - dp(18)));
+            metricsChanged |= replyLayout.setGlassMetrics(size, top, Math.round(210f * s), Math.round(top + size / 2f - dp(18)));
+            final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) replyLayout.getLayoutParams();
+            final int reserve = dp(replyRightMarginDp());
+            if (lp != null && lp.rightMargin != reserve) {
+                lp.rightMargin = reserve;
+                replyLayout.setLayoutParams(lp);
+            }
         }
         final int fill = app.exteraless.appearance.InputPlate.circleColor();
         final int iconColor = app.exteraless.appearance.InputPlate.circleIconColor();
-        if (!metricsChanged && fill == replyCloseFillApplied && replyCloseImageView.getBackground() instanceof LayerDrawable) {
+        final int selector = getThemedColor(Theme.key_listSelector);
+        if (!metricsChanged && fill == replyCloseFillApplied && iconColor == replyCloseIconApplied
+                && selector == replyCloseSelectorApplied && replyCloseImageView.getBackground() instanceof LayerDrawable) {
             return;
         }
         replyCloseFillApplied = fill;
+        replyCloseIconApplied = iconColor;
+        replyCloseSelectorApplied = selector;
         replyCloseImageView.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
         if (replyLayout != null) {
             replyLayout.setGlassIcon(true, fill, iconColor);
@@ -14366,7 +14398,7 @@ public class ChatActivity extends BaseFragment implements
         final GradientDrawable circle = new GradientDrawable();
         circle.setShape(GradientDrawable.OVAL);
         circle.setColor(fill);
-        final Drawable ripple = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, size / 2);
+        final Drawable ripple = Theme.createSelectorDrawable(selector, 1, size / 2);
         replyCloseImageView.setBackground(new LayerDrawable(new Drawable[]{circle, ripple}));
     }
 
@@ -33451,7 +33483,8 @@ public class ChatActivity extends BaseFragment implements
         alertNameTextView.setSingleLine(true);
         alertNameTextView.setEllipsize(TextUtils.TruncateAt.END);
         alertNameTextView.setMaxLines(1);
-        alertView.addView(alertNameTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 5, 8, 0));
+        final int inset = pinnedPlateStyle() ? 16 : 8;
+        alertView.addView(alertNameTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, inset, 5, inset, 0));
 
         alertTextView = new TextView(getContext());
         alertTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
@@ -33460,7 +33493,7 @@ public class ChatActivity extends BaseFragment implements
         alertTextView.setSingleLine(true);
         alertTextView.setEllipsize(TextUtils.TruncateAt.END);
         alertTextView.setMaxLines(1);
-        alertView.addView(alertTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 8, 23, 8, 0));
+        alertView.addView(alertTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, inset, 23, inset, 0));
     }
 
     public void showAlert(String name, String message) {
@@ -34950,8 +34983,8 @@ public class ChatActivity extends BaseFragment implements
                 span[0].setTranslateX(+dp(1));
             }
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) emojiStatusSpamHint.getLayoutParams();
-            lp.leftMargin = dp(25 + (isSideMenued() ? 32 : 0));
-            lp.rightMargin = dp(25 + (isSideMenued() ? 32 : 0));
+            lp.leftMargin = dp((pinnedPlateStyle() ? 0 : 25) + (isSideMenued() ? 32 : 0));
+            lp.rightMargin = lp.leftMargin;
             emojiStatusSpamHint.setText(totalText);
         } else if (showBotVerificationReport != null) {
             createTopPanel();
@@ -34975,8 +35008,8 @@ public class ChatActivity extends BaseFragment implements
             text.append(" ");
             text.append(MessageObject.formatTextWithEntities(showBotVerificationReport.description));
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) emojiStatusSpamHint.getLayoutParams();
-            lp.leftMargin = dp(25 + (isSideMenued() ? 32 : 0));
-            lp.rightMargin = dp(25 + (isSideMenued() ? 32 : 0));
+            lp.leftMargin = dp((pinnedPlateStyle() ? 0 : 25) + (isSideMenued() ? 32 : 0));
+            lp.rightMargin = lp.leftMargin;
             emojiStatusSpamHint.setText(text);
         } else {
             topPanelLayout.setViewVisible(emojiStatusSpamHint, false, animated);
@@ -55532,6 +55565,9 @@ public class ChatActivity extends BaseFragment implements
 
         app.exteraless.appearance.ChatHeaderUiHelper.setupChatTopFade(chatActivityFadeView, actionBar,
             getThemedColor(app.exteraless.appearance.ChatHeaderUiHelper.getChatFadeColorKey()), (int) fadeHeight);
+        if (app.exteraless.features.BuiltInFeatures.originalTelegramHeaders()) {
+            chatActivityFadeView.setFadeTopAlpha(0);
+        }
         checkUi_headerPlate();
     }
 
@@ -55596,7 +55632,8 @@ public class ChatActivity extends BaseFragment implements
     private float getTopPanelHeightWithPadding(float padding) {
         ChatActivity chatActivity = parentChatActivity != null ? parentChatActivity : this;
         if (chatActivity.topPanelLayout == null) return 0;
-        return chatActivity.topPanelLayout.getAnimatedHeightWithPadding(padding);
+        return chatActivity.topPanelLayout.getAnimatedHeightWithPadding(
+                app.exteraless.features.BuiltInFeatures.originalTelegramHeaders() ? 0 : padding);
     }
 
     private void checkUi_topPanelLayoutVisibility() {
@@ -55612,9 +55649,11 @@ public class ChatActivity extends BaseFragment implements
                 * (1f - getHashtagTabsShownT());
 
             final boolean separate = pinnedPlateStyle();
-            final int edge = separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
+            final boolean nativeHeader = app.exteraless.features.BuiltInFeatures.originalTelegramHeaders();
+            final int edge = nativeHeader ? 0 : separate ? app.exteraless.appearance.ChatHeaderUiHelper.getEdgeMargin() : dp(7);
+            final int vertical = nativeHeader ? 0 : dp(7);
             topPanelLayout.setMaterialChatSpacing(separate);
-            topPanelLayout.setPadding(edge + (int) sideMenu, dp(7), edge, dp(7));
+            topPanelLayout.setPadding(edge + (int) sideMenu, vertical, edge, vertical);
         }
     }
 

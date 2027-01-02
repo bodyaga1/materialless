@@ -21,12 +21,15 @@ class MaterialSettingsRows(unittest.TestCase):
             "public static int settingsRowHeight(",
             "public boolean hasMaterialSettings(",
         ))
-        methods = methods.replace("app.exteraless.features.", "").replace("app.exteraless.appearance.", "")
+        methods = methods.replace("app.exteraless.features.", "").replace("app.exteraless.appearance.", "").replace("app.exteraless.settingslist.", "")
         methods += "\n" + java_block(style, "static int labelHeight(")
+        card_layout = (UI.parent.parent.parent / "app/exteraless/settingslist/SettingsCardLayout.java").read_text()
+        methods += "\nstatic class SettingsCardLayout {\n" + java_block(card_layout, "public static int minimumHeight(") + "\n}"
         harness = """
 class RecyclerListView {
     static boolean expressive, m3, large;
-    boolean materialSettings;
+    boolean materialSettings, grouped;
+    boolean hasSettingsGroupStyles() {return materialSettings && grouped;}
     static int dp(int size) { return size * 2; }
     static class BuiltInFeatures {
         static boolean expressiveSettings() { return expressive; }
@@ -73,6 +76,11 @@ class RecyclerListView {
             detail.visibility = 8;
             assert labelHeight(row, title, detail, 50, 64, 0) == dp(large ? 76 : 60);
             assert title.offset == 0 && detail.offset == 0;
+            list.grouped = true;
+            assert settingsRowHeight(row, 50) == (large ? 76 : 56);
+            assert settingsRowHeight(row, 64) == (large ? 84 : 64);
+            assert settingsRowHeight(new View(), 50) == 50;
+            list.grouped = false;
         }
     }
 }

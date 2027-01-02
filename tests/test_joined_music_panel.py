@@ -39,7 +39,10 @@ def test_real_music_player_joins_chat_panel_and_keeps_playback_handlers():
     assert 'setClipToOutline(!joined)' in player
     assert 'playPreviousMessage()' in player and 'playNextMessage()' in player
     assert 'mc.pauseMessage(mo)' in player and 'mc.playMessage(mo)' in player
-    assert 'closeButton.setOnClickListener(v -> onClose.run())' in player
+    assert 'closeButton.setOnClickListener(v -> { if (hasCurrentMusic()) onClose.run(); })' in player
+    guard = java_block(player, 'private boolean hasCurrentMusic(')
+    assert 'getVisibility() == VISIBLE' in guard
+    assert 'actual == current' in guard and 'actual.isMusic()' in guard
 
 
 @pytest.mark.skipif(not shutil.which('javac') or not shutil.which('java'), reason='JDK required')

@@ -27,6 +27,10 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.spoilers.SpoilerEffect;
 import java.util.HashSet;
 
+import app.exteraless.appearance.MaterialMotion;
+import app.exteraless.appearance.MaterialSpring;
+import app.exteraless.features.BuiltInFeatures;
+
 public class ChatReplyContainer extends FrameLayout {
 
     private final Theme.ResourcesProvider resourcesProvider;
@@ -43,6 +47,8 @@ public class ChatReplyContainer extends FrameLayout {
         }
         layouts[0].setVisibility(View.VISIBLE);
         layouts[1].setVisibility(View.GONE);
+        layouts[0].active = true;
+        layouts[1].setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
     }
 
     public Layout current() {
@@ -54,15 +60,16 @@ public class ChatReplyContainer extends FrameLayout {
     private int glassVersion;
 
     /** Размер круга иконки ответа, его отступ сверху и левый/верхний отступ текстов (всё в px). */
-    public void setGlassMetrics(int sizePx, int topPx, int textLeftPx, int textTopPx) {
+    public boolean setGlassMetrics(int sizePx, int topPx, int textLeftPx, int textTopPx) {
         if (glassSizePx == sizePx && glassTopPx == topPx && glassTextLeftPx == textLeftPx && glassTextTopPx == textTopPx) {
-            return;
+            return false;
         }
         glassSizePx = sizePx;
         glassTopPx = topPx;
         glassTextLeftPx = textLeftPx;
         glassTextTopPx = textTopPx;
         glassVersion++;
+        return true;
     }
 
     private static FrameLayout.LayoutParams px(int w, int h, int left, int top) {
@@ -86,6 +93,21 @@ public class ChatReplyContainer extends FrameLayout {
         final Layout tmp = layouts[0];
         layouts[0] = layouts[1];
         layouts[1] = tmp;
+
+        if (BuiltInFeatures.redesignsEnabled()) {
+            final boolean motion = animated && MaterialMotion.enabled();
+            layouts[0].setMaterialActive(true, motion);
+            layouts[1].setMaterialActive(false, motion);
+            return;
+        }
+
+        for (Layout layout : layouts) {
+            layout.animate().withEndAction(null).cancel();
+            if (layout.materialTransition != null) layout.materialTransition.cancel();
+            layout.materialTransition = null;
+        }
+        layouts[0].setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        layouts[1].setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
         if (animated) {
             layouts[0].active = true;
@@ -114,7 +136,7 @@ public class ChatReplyContainer extends FrameLayout {
                 .setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT)
                 .setDuration(320)
                 .withEndAction(() -> {
-                    outgoing.setVisibility(View.GONE);
+                    if (!outgoing.active) outgoing.setVisibility(View.GONE);
                 })
                 .start();
         } else {
@@ -144,8 +166,42 @@ public class ChatReplyContainer extends FrameLayout {
         public boolean active;
 
         private boolean glassIcon;
-        private int glassIconColor;
+        private int glassIconColor, glassIconFill;
         private int glassAppliedVersion = -1;
+
+        // 0=departed above, .5=visible, 1=waiting below. Retarget an
+        // interrupted switch from its current position instead of hiding the
+        // newly active view with an earlier animation's completion callback.
+        private MaterialSpring materialTransition;
+
+        private void applyMaterialReply(float position) {
+            setScaleX(1f);
+            setScaleY(1f);
+            setAlpha(1f - 2f * Math.abs(position - .5f));
+            setTranslationY(dp(18) * (position - .5f));
+            if (!active && position <= 0f) setVisibility(GONE);
+        }
+
+        private void setMaterialActive(boolean next, boolean animated) {
+            animate().withEndAction(null).cancel();
+            final boolean hidden = getVisibility() != VISIBLE;
+            active = next;
+            setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            if (materialTransition == null) {
+                materialTransition = new MaterialSpring(ChatReplyContainer.this, MaterialSpring.Speed.DEFAULT,
+                        true, hidden ? 1f : .5f, this::applyMaterialReply);
+            }
+            if (active && hidden) materialTransition.snapTo(1f);
+            if (active) setVisibility(VISIBLE);
+            final float target = active ? .5f : 0f;
+            if (animated && getVisibility() == VISIBLE) {
+                applyMaterialReply(materialTransition.value());
+                materialTransition.animateTo(target);
+            } else {
+                materialTransition.snapTo(target);
+                applyMaterialReply(target);
+            }
+        }
 
         // у ответа на сообщение с медиа слева от текстов стоит превью-картинка
         private boolean imageShown;
@@ -172,6 +228,7 @@ public class ChatReplyContainer extends FrameLayout {
 
         public void setGlassIcon(boolean on, int fill, int iconColor) {
             if (on) {
+                final boolean newlyEnabled = !glassIcon;
                 if (!glassIcon || glassAppliedVersion != glassVersion) {
                     glassIcon = true;
                     glassAppliedVersion = glassVersion;
@@ -181,12 +238,17 @@ public class ChatReplyContainer extends FrameLayout {
                     icon.setLayoutParams(px(size, size, 0, top));
                     relayoutGlassTexts();
                 }
-                final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
-                circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-                circle.setColor(fill);
-                icon.setBackground(circle);
-                glassIconColor = iconColor;
-                icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+                if (newlyEnabled || glassIconFill != fill) {
+                    final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+                    circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                    circle.setColor(fill);
+                    icon.setBackground(circle);
+                    glassIconFill = fill;
+                }
+                if (newlyEnabled || glassIconColor != iconColor) {
+                    glassIconColor = iconColor;
+                    icon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.MULTIPLY));
+                }
             } else if (glassIcon) {
                 glassIcon = false;
                 icon.setBackground(null);

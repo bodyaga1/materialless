@@ -129,5 +129,5 @@ public class AvatarPreferenceHarness {
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         paths.append(str(path))
-    subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "app/exteraless/features/BuiltInFeatures.java"), str(JAVA / "app/exteraless/features/AvatarShapeIds.java"), *paths], check=True)
+    subprocess.run([javac, "-d", str(tmp_path), str(JAVA / "app/exteraless/features/BuiltInFeatures.java"), str(JAVA / "app/exteraless/features/AvatarShapeIds.java"), str(JAVA / "app/exteraless/camera/RoundRecorderStyle.java"), *paths], check=True)
     subprocess.run([java, "-cp", str(tmp_path), "AvatarPreferenceHarness"], check=True)

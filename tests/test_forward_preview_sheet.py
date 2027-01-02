@@ -21,7 +21,11 @@ def test_forward_page_preserves_native_preview_and_modal_routes():
     assert 'chatPreviewContainer.setClipToOutline(true)' in page
     assert 'chatPreviewContainer.addView(chatListView' in page
     assert 'forwardFrame.addView(chatPreviewContainer' in sheet
-    assert 'chatListView.setNestedScrollingEnabled(true)' in sheet
+    assert 'chatListView.setNestedScrollingEnabled(false)' in sheet
+    assert 'if (previewGesture) return false;' in sheet
+    assert 'if (previewGesture) fling(0);' in sheet
+    assert 'MotionEvent.ACTION_DOWN' in sheet
+    assert 'getScrollY() - forwardBody.getTop()' in sheet
     assert 'messages.togglePreviewSelection(preview)' in page
     assert 'else if (tab == TAB_FORWARD' in page and 'ToggleButton sendersNameButton' in page
     assert 'else if (tab == TAB_LINK' in page and 'if (tab == TAB_REPLY' in page
@@ -29,7 +33,11 @@ def test_forward_page_preserves_native_preview_and_modal_routes():
     assert 'NestedScrollView' in sheet and 'forwardBody.addView(forwardFooter' in sheet
     assert 'forwardFrame.getLayoutParams().height = previewHeight;' in measure
     assert 'forwardBody.measure(w, unspecified)' in measure
-    assert 'Math.min(desired, height - dp(8))' in measure
+    assert 'Math.min(desired, available)' in measure
+    assert 'Math.max(dp(132), Math.min(preferredPreviewHeight, available - nonPreviewHeight))' in measure
+    assert 'nonPreviewHeight = desired - forwardFrame.getMeasuredHeight()' in measure
+    assert 'if (forwardFrame.getLayoutParams().height != previewHeight)' in measure
+    assert 'int available = Math.max(0, height - dp(8))' in measure
     assert 'preview.parentWidth = previewWidth' in measure
     assert 'new LinearLayout.LayoutParams(0, LayoutHelper.MATCH_PARENT, 1f)' in sheet
     assert 'R.string.DoNotForward' in sheet and '() -> removeForward()' in sheet
@@ -37,8 +45,9 @@ def test_forward_page_preserves_native_preview_and_modal_routes():
     assert 'selectAnotherChat(true)' in sheet
     for dangerous in ('didSendPressed(', 'sendMessage(', 'sendRequest(', 'callOnClick('):
         assert dangerous not in sheet
-    assert 'PressMorph.Surface.flat' in java_block(source, 'private TextView forwardAction(')
-    assert 'PressMorph.Surface.flat' in java_block(source, 'private final class ForwardOptionRow')
+    assert 'PressMorph.Surface.grouped' in java_block(source, 'private TextView forwardAction(')
+    assert 'connectedActionCorners' in java_block(source, 'private TextView forwardAction(')
+    assert 'PressMorph.Surface.grouped' in java_block(source, 'private final class ForwardOptionRow')
     assert 'icon.setImageResource(iconRes)' in source
     assert 'info.setChecked(toggle.isChecked())' in source
     assert 'if (expressiveForward) return;' in java_block(source, 'private void updatePositions()')
@@ -83,7 +92,7 @@ class ForwardSheetSelectionTest {
   static class ChatObject { static boolean isChannel(Chat c){return c!=null&&c.channel;} }
   static class Label { String text=""; void setText(CharSequence c){text=c.toString();} }
   static class ActionBar { void setTitle(CharSequence s,boolean b){} void setSubtitle(CharSequence s,boolean b){} }
-  static class ForwardOptionRow { boolean checked; int visibility; String label; void setChecked(boolean a,boolean animation){checked=a;} void setVisibility(int a){visibility=a;} void setLabel(String a){label=a;} }
+  static class ForwardOptionRow { boolean checked, first, last; int visibility, margin; String label; void setChecked(boolean a,boolean animation){checked=a;} void setVisibility(int a){visibility=a;} void setLabel(String a){label=a;} void updateGroup(boolean first,boolean last,int margin){this.first=first;this.last=last;this.margin=margin;} }
   static class MessageOwner { Object fwd_from; }
   static class MessageObject { String caption; boolean dice, selected; MessageOwner messageOwner=new MessageOwner(); boolean isDice(){return dice;} MessageObject(String caption,boolean fwd,boolean dice,boolean selected){this.caption=caption;this.dice=dice;this.selected=selected;messageOwner.fwd_from=fwd?new Object():null;} }
   static class Messages {
@@ -97,7 +106,7 @@ class ForwardSheetSelectionTest {
   Params messagePreviewParams=new Params(); Messages messages=new Messages();
   User currentUser=new User(); Chat currentChat;
   Label forwardTitle=new Label(), forwardSubtitle=new Label(); ActionBar actionBar=new ActionBar();
-  ForwardOptionRow forwardSender=new ForwardOptionRow(), forwardCaption=new ForwardOptionRow();
+  ForwardOptionRow forwardSender=new ForwardOptionRow(), forwardCaption=new ForwardOptionRow(), forwardRecipient=new ForwardOptionRow();
   static void check(boolean b){if(!b)throw new AssertionError();}
   METHODS
   public static void main(String[] args){
@@ -109,15 +118,18 @@ class ForwardSheetSelectionTest {
     t.messages.previewMessages.addAll(List.of(text, media, dice));
     t.messagePreviewParams.count=1;t.updateSubtitle(false);
     check(t.forwardCaption.visibility==GONE && t.forwardSender.visibility==VISIBLE);
+    check(t.forwardSender.first && t.forwardSender.last && t.forwardRecipient.margin==8);
     check(t.forwardTitle.text.endsWith("1") && t.forwardSubtitle.text.startsWith("ForwardPreviewSendersNameVisible Bogdan"));
     media.selected=true;t.messagePreviewParams.count=2;t.updateSubtitle(true);
     check(t.forwardCaption.visibility==VISIBLE && t.forwardTitle.text.endsWith("2"));
+    check(t.forwardSender.first && !t.forwardSender.last && !t.forwardCaption.first && t.forwardCaption.last && t.forwardCaption.margin==2);
     t.messagePreviewParams.hideCaption=true;t.messagePreviewParams.hideForwardSendersName=true;t.updateSubtitle(true);
     check(t.forwardCaption.checked && t.forwardSender.checked && t.forwardSubtitle.text.startsWith("ForwardPreviewSendersNameHidden Bogdan"));
     dice.selected=true;t.messagePreviewParams.count=3;t.updateSubtitle(true);
     check(t.forwardSubtitle.text.startsWith("ForwardPreviewSendersNameVisible Bogdan"));
     text.selected=false;media.selected=false;t.messagePreviewParams.count=1;t.updateSubtitle(true);
     check(t.forwardCaption.visibility==GONE && t.forwardSender.visibility==GONE && t.forwardTitle.text.endsWith("1"));
+    check(t.forwardRecipient.first && t.forwardRecipient.last && t.forwardRecipient.margin==14);
     check(t.forwardSubtitle.text.startsWith("ForwardPreviewSendersNameVisible Bogdan"));
   }
 }
@@ -126,3 +138,120 @@ class ForwardSheetSelectionTest {
     path.write_text(shell)
     subprocess.run(['javac','-encoding','UTF-8','-d',str(tmp_path),str(path)],check=True)
     subprocess.run(['java','-cp',str(tmp_path),'ForwardSheetSelectionTest'],check=True)
+
+
+def test_preview_drags_do_not_scroll_forward_options(tmp_path):
+    if not shutil.which('javac'):
+        pytest.skip('JDK required')
+    sheet = java_block(VIEW.read_text(), 'private void buildForwardSheet(')
+    start = sheet.index('NestedScrollView scroll = new NestedScrollView(context) {')
+    end = sheet.index('\n            };', start) + len('\n            };')
+    implementation = sheet[start:end]
+    # Execute the actual touch override with a body already partly scrolled.
+    # The outer scroll view deliberately intercepts whenever it is allowed.
+    shell = '''
+class ForwardPreviewScrollTest {
+  static class MotionEvent {
+    static final int ACTION_DOWN=0, ACTION_MOVE=2, ACTION_UP=1, ACTION_CANCEL=3;
+    int action; float x,y;
+    MotionEvent(int a,float x,float y){action=a;this.x=x;this.y=y;}
+    int getActionMasked(){return action;} float getX(){return x;} float getY(){return y;}
+  }
+  static class Box {
+    int l,t,r,b;
+    Box(int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;}
+    int getLeft(){return l;} int getTop(){return t;}
+    int getRight(){return r;} int getBottom(){return b;}
+  }
+  static class NestedScrollView {
+    int stopped=0;
+    NestedScrollView(Object context){}
+    int getScrollX(){return 0;} int getScrollY(){return 40;}
+    void fling(int velocity){if (velocity==0) stopped++;}
+    public boolean onInterceptTouchEvent(MotionEvent event){return true;}
+  }
+  Object context=null;
+  Box forwardBody=new Box(0,0,320,720), forwardFrame=new Box(12,100,308,450);
+  NestedScrollView scroll(){IMPLEMENTATION return scroll;}
+  static void check(boolean b){if(!b)throw new AssertionError();}
+  public static void main(String[] args){
+    NestedScrollView s=new ForwardPreviewScrollTest().scroll();
+    check(!s.onInterceptTouchEvent(new MotionEvent(0,180,80)));
+    check(!s.onInterceptTouchEvent(new MotionEvent(2,180,430)));
+    check(!s.onInterceptTouchEvent(new MotionEvent(2,180,20)));
+    check(!s.onInterceptTouchEvent(new MotionEvent(1,180,20)));
+    check(s.stopped==1);
+    // Touches on options/title must continue to be scrollable on a small screen.
+    check(s.onInterceptTouchEvent(new MotionEvent(0,180,470)));
+    check(s.onInterceptTouchEvent(new MotionEvent(2,180,200)));
+    check(s.onInterceptTouchEvent(new MotionEvent(0,4,80)));
+    check(!s.onInterceptTouchEvent(new MotionEvent(0,180,80)));
+    check(!s.onInterceptTouchEvent(new MotionEvent(3,180,80)));
+    check(s.onInterceptTouchEvent(new MotionEvent(0,180,20)));
+    check(s.stopped==2);
+  }
+}
+'''.replace('IMPLEMENTATION', implementation)
+    path = tmp_path / 'ForwardPreviewScrollTest.java'
+    path.write_text(shell)
+    subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(tmp_path), str(path)], check=True)
+    subprocess.run(['java', '-cp', str(tmp_path), 'ForwardPreviewScrollTest'], check=True)
+
+
+def test_forward_preview_height_is_stable_and_short_viewports_scroll(tmp_path):
+    if not shutil.which('javac'):
+        pytest.skip('JDK required')
+    measure = java_block(VIEW.read_text(), 'private void measureForwardSheet(')
+    shell = '''
+import java.util.ArrayList;
+class ForwardPreviewMeasureTest {
+  static int dp(int d){return d;}
+  static class MeasureSpec {
+    static int EXACTLY=1, UNSPECIFIED=0;
+    static int makeMeasureSpec(int size,int mode){return size;}
+    static int getSize(int spec){return spec;}
+  }
+  static class Build { static class VERSION {static int SDK_INT=35;} }
+  static class AndroidUtilities {static int navigationBarHeight=24;}
+  static class LP {int width,height=348;}
+  static class View {
+    LP lp=new LP(); int forceCalls,measured;
+    LP getLayoutParams(){return lp;} int getMeasuredHeight(){return measured;}
+    void forceLayout(){forceCalls++;} void setPadding(int l,int t,int r,int b){}
+    void measure(int w,int h){}
+  }
+  static class MessageObject {int parentWidth;boolean forceUpdate;void resetLayout(){}}
+  static class Messages {ArrayList<MessageObject> previewMessages=new ArrayList<>();}
+  static class Adapter {void notifyDataSetChanged(){}}
+  boolean forwardOnly=true,firstLayout; int lastSize,rowsHeight=420;
+  Messages messages=new Messages(); Adapter adapter=new Adapter();
+  View forwardFrame=new View(),forwardFooter=new View(),forwardSheet=new View();
+  View forwardBody=new View(){void measure(int w,int h){
+    forwardFrame.measured=forwardFrame.lp.height; measured=rowsHeight+forwardFrame.measured;
+  }};
+  MEASURE
+  static void check(boolean b){if(!b)throw new AssertionError();}
+  public static void main(String[] args){
+    ForwardPreviewMeasureTest p=new ForwardPreviewMeasureTest();
+    p.measureForwardSheet(360,800);
+    check(p.forwardFrame.lp.height==340 && p.forwardSheet.lp.height==792);
+    int layouts=p.forwardFrame.forceCalls;
+    p.measureForwardSheet(360,800);
+    check(p.forwardFrame.lp.height==340 && p.forwardFrame.forceCalls==layouts);
+    // Landscape or larger text: retain a usable preview and a scrollable body.
+    p.measureForwardSheet(740,340);
+    check(p.forwardFrame.lp.height==132 && p.forwardSheet.lp.height==332);
+    check(p.forwardBody.measured > p.forwardSheet.lp.height);
+    // Restore full preview when space returns; no stale size after rotation.
+    p.measureForwardSheet(360,1000);
+    check(p.forwardFrame.lp.height==348 && p.forwardSheet.lp.height==800);
+    p.rowsHeight=540;
+    p.measureForwardSheet(360,800);
+    check(p.forwardFrame.lp.height==220 && p.forwardSheet.lp.height==792);
+  }
+}
+'''.replace('MEASURE', measure)
+    path = tmp_path / 'ForwardPreviewMeasureTest.java'
+    path.write_text(shell)
+    subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(tmp_path), str(path)], check=True)
+    subprocess.run(['java', '-cp', str(tmp_path), 'ForwardPreviewMeasureTest'], check=True)

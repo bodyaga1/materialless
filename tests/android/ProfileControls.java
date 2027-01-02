@@ -153,7 +153,11 @@ class ChatHeaderUiHelper {
     // GEOMETRY
 }
 class ProfileHeader extends FrameLayout {
-    static class SimpleActionBarMenuItem extends View {SimpleActionBarMenuItem(Context c){super(c);}}
+    static class SimpleActionBarMenuItem extends View {
+        SimpleActionBarMenuItem(Context c){super(c);}
+        float getHeaderPressProgress(){return isPressed() ? 1f : 0f;}
+        View getIconView(){return null;}
+    }
     static class Done extends View {Done(Context c){super(c);}boolean drawsGlass(){return false;}}
     final Paint solidPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
     final RectF solidRect=new RectF();

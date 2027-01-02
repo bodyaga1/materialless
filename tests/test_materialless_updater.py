@@ -292,8 +292,9 @@ public class ProfileGiftOrbitTest {
         background = java_block(source, "public void updateBackground(")
         self.assertIn("getBackground() == appliedSelectorBackground", attach)
         self.assertIn("isExpressivePopup()", attach)
-        self.assertIn("ExpressiveStyle.shape", background)
-        self.assertIn("ColorStateList.valueOf(selectorColor)", background)
+        self.assertIn("PressMorph.Surface.grouped", background)
+        self.assertIn("morph.setStateLayerColor(selectorColor)", background)
+        self.assertIn("morph.setStateLayerColor(selectorColor)", java_block(source, "public void setSelectorColor("))
         self.assertIn("Theme.createRadSelectorDrawable", background)
 
     def test_segmented_popup_keeps_backing_only_for_custom_content(self):

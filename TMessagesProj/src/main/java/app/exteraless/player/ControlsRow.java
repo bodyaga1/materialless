@@ -67,6 +67,10 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
         }
         this.userScale = userScale;
         this.modesVisible = modesVisible;
+        if (!voiceMode && !modesVisible) {
+            shuffle.setPressed(false);
+            repeat.setPressed(false);
+        }
         shuffle.setVisibility(voiceMode || modesVisible ? VISIBLE : GONE);
         repeat.setVisibility(voiceMode || modesVisible ? VISIBLE : GONE);
         requestLayout();
@@ -106,12 +110,21 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
 
     @Override
     public void onPressChanged(MorphButton button, boolean isPressed) {
-        if (isPressed) {
+        MorphButton previous = pressed;
+        if (isPressed && button.isEnabled() && button.getVisibility() == VISIBLE) {
             pressed = button;
         } else if (pressed == button) {
             pressed = null;
+            // Another finger may still be down on a sibling transport button.
+            for (MorphButton sibling : buttons) {
+                if (sibling != button && sibling.isPressed() && sibling.isEnabled()
+                        && sibling.getVisibility() == VISIBLE) {
+                    pressed = sibling;
+                    break;
+                }
+            }
         }
-        updateTargets(true);
+        if (previous != pressed) updateTargets(true);
     }
 
     private void updateTargets(boolean animated) {
@@ -197,11 +210,16 @@ public class ControlsRow extends ViewGroup implements MorphButton.PressListener 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        pressed = null;
+        for (MorphButton b : buttons) {
+            if (b.isPressed()) b.setPressed(false);
+        }
         removeCallbacks(tick);
         ticking = false;
-        for (MorphButton b : buttons) {
-            b.width.snap(b.width.target);
-        }
+        lastFrame = 0;
+        // The last target may itself be the pressed width/radius. Recompute the
+        // rest geometry instead of snapping to that stale target.
+        updateTargets(false);
     }
 
     @Override

@@ -17,6 +17,7 @@ final class ZentibaZoomDial extends View {
     void update(float min,float max,float current,double[] profile,float radius,java.util.function.DoubleConsumer action){
         this.min=Math.max(.1f,min);this.max=Math.max(this.min,max);if(!held)ratio=Math.max(this.min,Math.min(this.max,current));shape=profile;this.radius=radius;this.action=action;invalidate();
     }
+    boolean containsTouch(float x,float y){return x>=0&&x<getWidth()&&y>=0&&y<getHeight();}
     private float z(float v){return (float)(Math.log(v)/Math.log(2));}
     private void select(float value){ratio=Math.max(min,Math.min(max,value));if(action!=null)action.accept(ratio);invalidate();}
     @Override public boolean onTouchEvent(MotionEvent e){
@@ -26,7 +27,7 @@ final class ZentibaZoomDial extends View {
             case MotionEvent.ACTION_UP:if(Math.abs(e.getX()-downX)<org.telegram.messenger.AndroidUtilities.dp(6)){
                     select((float)Math.pow(2,Math.round(z(ratio)+(e.getX()-getWidth()/2)/(getWidth()*.30f))));super.performClick();}
                 held=false;invalidate();return true;
-            case MotionEvent.ACTION_CANCEL:select(heldRatio);held=false;invalidate();return true;
+            case MotionEvent.ACTION_CANCEL:held=false;invalidate();return true;
         }return true;
     }
     @Override public boolean performClick(){select((float)Math.pow(2,Math.round(z(ratio)+1)));return super.performClick();}

@@ -4056,6 +4056,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     public static int settingsRowHeight(View view, int heightDp) {
         if (isMaterialSettingsRow(view)) {
             boolean large = app.exteraless.features.BuiltInFeatures.largeCards();
+            if (view.getParent() instanceof RecyclerListView list && list.hasSettingsGroupStyles()
+                    && (heightDp == 50 || heightDp == 64)) {
+                return app.exteraless.settingslist.SettingsCardLayout.minimumHeight(large, false, heightDp == 64);
+            }
             if (heightDp == 50) return large ? 76 : 60;
             if (heightDp == 64) return large ? 84 : 72;
         }
@@ -4087,6 +4091,10 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                 UniversalAdapter.VIEW_TYPE_TEXT_SETTINGS, UniversalAdapter.VIEW_TYPE_RADIO_2,
                 UniversalAdapter.VIEW_TYPE_CUSTOM, UniversalAdapter.VIEW_TYPE_SLIDE,
                 UniversalAdapter.VIEW_TYPE_INTSLIDE);
+    }
+
+    public boolean hasSettingsGroupStyles() {
+        return materialSettings && settingsGroupRowTypes != null;
     }
 
     public int getSettingsGroupSeed(View child) {

@@ -109,7 +109,12 @@ public final class MaterialRowStyle {
         icon.setPadding(dp(8), dp(8), dp(8), dp(8));
         int accent = colors.settingsAccent(seed);
         icon.setDuplicateParentStateEnabled(true);
-        icon.setBackground(ExpressiveStyle.settingsBadge(seed, accent));
+        // The themed section owns the shape; do not generate a different ornamental
+        // silhouette from every label or touch a separately supplied colorful icon.
+        boolean connectedSettings = icon.getParent() instanceof View row
+                && row.getParent() instanceof RecyclerListView list && list.hasSettingsGroupStyles();
+        icon.setBackground(connectedSettings ? ExpressiveStyle.settingsPreferenceBadge(accent, false)
+                : ExpressiveStyle.settingsBadge(seed, accent));
         icon.setColorFilter(ExpressiveStyle.ink(accent));
     }
 

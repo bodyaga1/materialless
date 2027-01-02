@@ -306,8 +306,32 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     private final Rect tmpRect = new Rect();
     private final RectF tmpRectF = new RectF();
 
+    private float iosRecorderComposerVisibility() {
+        for (int i = 0; i < inputIslandBubbleContainer.getChildCount(); i++) {
+            View child = inputIslandBubbleContainer.getChildAt(i);
+            if (child instanceof org.telegram.ui.Components.ChatActivityEnterView composer)
+                return composer.iosRecorderComposerVisibility();
+        }
+        return 1f;
+    }
+
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        final float visibility = iosRecorderComposerVisibility();
+        if (visibility <= 0f) return;
+        // The input island/frame is drawn by this parent, not by EnterView.
+        // Fade the complete native composer together only during handoff.
+        int layer = visibility < 1f
+                ? canvas.saveLayerAlpha(0, Math.max(0, getMeasuredHeight() - currentBlurredHeight - dp(96)),
+                        getWidth(), getHeight(), Math.round(255*visibility)) : -1;
+        try {
+            drawComposer(canvas);
+        } finally {
+            if (layer >= 0) canvas.restoreToCount(layer);
+        }
+    }
+
+    private void drawComposer(@NonNull Canvas canvas) {
         underKeyboardBackgroundDrawable.setBounds(
             0,
             getMeasuredHeight() - (int) imeBottomInset,

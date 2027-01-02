@@ -190,6 +190,7 @@ def test_voice_reuses_music_press_width_and_radius_springs(tmp_path):
     (tmp_path / "VoiceMusicPhysics.java").write_text("""
 public class VoiceMusicPhysics {
     static boolean motion=true;
+    static final int VISIBLE=0;
     boolean playing,shuffleOn,repeatOn,voiceMode;
     boolean isAttachedToWindow(){return true;}
     static int dp(float v){return Math.round(v);}
@@ -201,13 +202,18 @@ public class VoiceMusicPhysics {
     static class MorphButton {
         Spring width=new Spring(0,700f,1f,.5f);
         Spring radius=new Spring(0,520f,.55f,.3f);
-        boolean alternate;
+        boolean alternate,pressed,enabled=true;
+        boolean isEnabled(){return enabled;}
+        boolean isPressed(){return pressed;}
+        int getVisibility(){return VISIBLE;}
         void setRadius(float value,boolean animated){if(animated)radius.target=value;else radius.snap(value);}
         void setRadius(float left,float right,boolean animated){setRadius(left,animated);}
         void setAlt(boolean value,boolean animated){alternate=value;}
     }
     MorphButton prev=new MorphButton(),next=new MorphButton(),play=new MorphButton(),
         shuffle=new MorphButton(),repeat=new MorphButton(),pressed;
+    MorphButton[] buttons={shuffle,prev,play,next,repeat};
+    void press(MorphButton b,boolean p){b.pressed=p;onPressChanged(b,p);}
 """ + methods + """
     void settle(){
         for(int i=0;i<180;i++) for(MorphButton b:new MorphButton[]{shuffle,prev,play,next,repeat}) {
@@ -219,22 +225,22 @@ public class VoiceMusicPhysics {
     void test(){
         setPlaying(false,false);
         check(play.width.value,88);check(play.radius.value,44);
-        onPressChanged(play,true);settle();
+        press(play,true);settle();
         check(play.width.value,100);check(play.radius.value,20);
         check(prev.width.value,58);check(next.width.value,58);
-        onPressChanged(play,false);setPlaying(true,true);settle();
+        press(play,false);setPlaying(true,true);settle();
         check(play.radius.value,28);if(!play.alternate)throw new AssertionError();
-        onPressChanged(next,true);settle();
+        press(next,true);settle();
         check(next.width.value,76);check(next.radius.value,18);check(play.width.value,80);
-        onPressChanged(next,false);setPlaying(false,true);settle();
+        press(next,false);setPlaying(false,true);settle();
         check(next.width.value,64);check(next.radius.value,32);check(play.radius.value,44);
         voiceMode=true;setPlaying(true,true);settle();
         check(play.width.value,84);check(play.radius.value,27);
         check(shuffle.radius.value,34);check(prev.radius.value,7);
-        onPressChanged(play,true);settle();check(play.width.value,90);check(play.radius.value,40);
-        onPressChanged(play,false);setPlaying(false,true);settle();
+        press(play,true);settle();check(play.width.value,90);check(play.radius.value,40);
+        press(play,false);setPlaying(false,true);settle();
         check(play.width.value,64);check(play.radius.value,40);
-        motion=false;onPressChanged(prev,true);
+        motion=false;press(prev,true);
         check(prev.radius.value,18);check(play.width.value,64);
     }
     public static void main(String[] args){new VoiceMusicPhysics().test();}

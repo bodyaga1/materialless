@@ -18,7 +18,9 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     plate = (ROOT / "app/exteraless/appearance/PlateStyle.java").read_text()
     header = (ROOT / "app/exteraless/appearance/HeaderPlate.java").read_text()
     backup = (ROOT / "tw/nekomimi/nekogram/helpers/SettingsBackupPolicy.java").read_text()
-    assert "topPanelLayout.setPadding(edge + (int) sideMenu, dp(7), edge, dp(7))" in chat
+    width = java_block(chat, "private void checkUi_topPanelLayoutWidth()")
+    assert "final int vertical = nativeHeader ? 0 : dp(7)" in width
+    assert "topPanelLayout.setPadding(edge + (int) sideMenu, vertical, edge, vertical)" in width
     assert "pinnedPlateRect.set(left, inset, right, panel.getHeight() - inset)" in chat
     assert "getItemSpacing()" in stack and "Math.max(0, visible - 1) * spacing" in animated
     assert "updateTranslatePanelGap" not in chat and "setPinnedGap" not in translate
@@ -45,7 +47,7 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     row = java_block(helper,"public static int getTopPanelRowHeightDp()")
     inset = java_block(helper,"public static int getTopPanelPillInset()")
     align = java_block(helper,"public static float getAlignedTopPanelTranslation(")
-    originalY = java_block(helper,"public static float getTopPanelTranslationY(")
+    originalY = java_block(helper,"public static float getTopPanelTranslationY(").replace("app.exteraless.features.BuiltInFeatures.", "")
     pref = java_block(features,"public static boolean chatHeaderStackBlur()")
     const = "CHAT_HEADER_STACK_BLUR"
     spacing = java_block(animated,"public int getSpacingEnd(boolean isLast)")
@@ -54,7 +56,8 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
     import java.util.function.IntSupplier;
     class HeaderProbe{
       static class AndroidUtilities{static int dp(int d){return d;}}
-      static boolean separate=true,redesign=true,m3=true;
+      static boolean separate=true,redesign=true,m3=true,original;
+      static boolean originalTelegramHeaders(){return original;}
       static boolean isSeparateButtonsStyle(){return separate;}
       static boolean isMaterial3ChatHeaderStyle(){return m3;}
       static class ActionBar{static int VISIBLE=0;int visibility=0, height=90, extra=5;float y=0;
@@ -84,6 +87,11 @@ def test_chat_header_capsule_geometry_and_blur(tmp_path):
         float translation=getAlignedTopPanelTranslation(a,panel,getTopPanelTranslationY(0,0,0));
         check(panel.getTop()+panel.getPaddingTop()+1+translation==a.height-a.extra-(56-46)/2+6);
         separate=false;check(getAlignedTopPanelTranslation(a,panel,4)==4);
+        for(boolean m:new boolean[]{false,true}){
+            m3=m;
+            original=false;check(getTopPanelTranslationY(12,4,.5f)==(m ? 9f : 5f));
+            original=true;check(getTopPanelTranslationY(12,4,.5f)==10f);
+        }
         check(chatHeaderStackBlur());values.put(HEADER_PLATE_BLUR,false);check(!chatHeaderStackBlur());
         values.put(CHAT_HEADER_STACK_BLUR,true);check(chatHeaderStackBlur());
         values.put(CHAT_HEADER_STACK_BLUR,false);values.put(HEADER_PLATE_BLUR,true);check(!chatHeaderStackBlur());
@@ -148,7 +156,7 @@ def test_music_player_owns_rounded_row_without_stock_or_shared_backing(tmp_path)
             ctx.updateAudioSurfaceBackground();
             check(ctx.frameLayout.background!=null && ctx.frameLayout.tag!=null);
             check(!p.hasIndependentPlate(ctx.parent));
-            // Music paints its own rounded card even when the stock chat header is used.
+            // Music paints its own rounded card when opted-in outside original mode, with or without row spacing.
             ctx.md3Music=true;
             ctx.updateAudioSurfaceBackground();
             check(ctx.frameLayout.background==null && ctx.frameLayout.tag==null);

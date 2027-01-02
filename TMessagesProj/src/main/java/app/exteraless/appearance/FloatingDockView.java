@@ -247,6 +247,9 @@ public class FloatingDockView extends LinearLayout {
     private FrameLayout barHost;
     private GradientDrawable indicator;
     private LayerDrawable indicatorLayer;
+    private MaterialSpring indicatorPress;
+    private int indicatorRadius;
+    private float appliedIndicatorCorner = Float.NaN;
     private boolean indicatorGeometryReady;
     private int indicatorLeft, indicatorTop, indicatorRight, indicatorBottom, indicatorWidth, indicatorHeight;
 
@@ -381,6 +384,7 @@ public class FloatingDockView extends LinearLayout {
     }
 
     private void cancelAnimators() {
+        if (indicatorPress != null) indicatorPress.snapTo(0f);
         if (anim != null) {
             anim.cancel();
             anim = null;
@@ -792,7 +796,8 @@ public class FloatingDockView extends LinearLayout {
         newHost.setFocusable(false);
         newHost.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
 
-        GradientDrawable newIndicator = FloatingDockStyle.pill(newColors.indicator, dp(FloatingDockConfig.num("indicator_radius")));
+        final int newIndicatorRadius = dp(FloatingDockConfig.num("indicator_radius"));
+        GradientDrawable newIndicator = FloatingDockStyle.pill(newColors.indicator, newIndicatorRadius);
         indicatorStyle = FloatingDockConfig.num("indicator_style");
         indicatorOpacity = FloatingDockConfig.num("indicator_opacity");
         indicatorLength = dp(FloatingDockConfig.num("indicator_length"));
@@ -949,6 +954,8 @@ public class FloatingDockView extends LinearLayout {
         barHost = newHost;
         indicator = newIndicator;
         indicatorLayer = newLayer;
+        indicatorRadius = newIndicatorRadius;
+        appliedIndicatorCorner = Float.NaN;
         indicatorGeometryReady = false;
         search = newSearch;
         searchImage = newSearchImage;
@@ -1041,6 +1048,26 @@ public class FloatingDockView extends LinearLayout {
         if (indicatorStyle == 1) shape.setStroke(indicatorWeight, FloatingDockStyle.opaque(accent));
     }
 
+    /** Default filled indicator becomes a rounded square on press/selection transit.
+     * Custom corner radii and line/outline indicators keep their exact configured geometry. */
+    private void syncIndicatorShape(int height, float total) {
+        if (indicatorStyle != 0 || indicatorRadius != 0 || height <= 0 || total <= 0f) return;
+        float strongest = 0f;
+        for (float progress : prog) strongest = Math.max(strongest, Math.min(1f, progress));
+        final float transit = Math.min(1f, Math.max(0f, (1f - strongest / total) * 2f));
+        final float pressed = indicatorPress == null ? 0f : indicatorPress.value();
+        final float corner = indicatorCorner(height / 2f, dp(14), Math.max(transit, pressed));
+        if (Float.isNaN(appliedIndicatorCorner) || Math.abs(corner - appliedIndicatorCorner) > .05f) {
+            appliedIndicatorCorner = corner;
+            indicator.setCornerRadius(corner);
+            if (barHost != null) barHost.invalidate();
+        }
+    }
+
+    static float indicatorCorner(float full, float pressed, float factor) {
+        return full + (Math.min(full, pressed) - full) * Math.max(0f, Math.min(1f, factor));
+    }
+
     private void syncIndicator() {
         if (barHost == null || indicator == null || bar == null || prog.length != slots.size()) {
             return;
@@ -1070,6 +1097,7 @@ public class FloatingDockView extends LinearLayout {
         int top = Math.max(0, Math.min(height - 1, Math.round(topWeighted)));
         int right = Math.max(left + 1, Math.min(width, Math.round(rightWeighted)));
         int bottom = Math.max(top + 1, Math.min(height, Math.round(bottomWeighted)));
+        syncIndicatorShape(bottom - top, total);
         if (indicatorStyle >= 2) {
             int midX = (left + right) / 2, midY = (top + bottom) / 2;
             if (indicatorStyle == 5) {
@@ -2263,6 +2291,20 @@ public class FloatingDockView extends LinearLayout {
                 // System/power-saving motion may turn off between DOWN and UP.
                 view.setScaleX(restingScale);
                 view.setScaleY(restingScale);
+            }
+        }
+        if (action == MotionEvent.ACTION_DOWN || release) {
+            final boolean ownsIndicator = action == MotionEvent.ACTION_DOWN && sel >= 0 && sel < slots.size()
+                    && view == slots.get(sel).slot && indicatorStyle == 0 && indicatorRadius == 0;
+            if (ownsIndicator && indicatorPress == null) {
+                indicatorPress = new MaterialSpring(this, MaterialSpring.Speed.FAST, false, 0f, ignored -> syncIndicator());
+            }
+            if (indicatorPress != null) {
+                if (MaterialMotion.enabled() && FloatingDockConfig.bool("animations") && FloatingDockConfig.num("animation_ms") > 0) {
+                    indicatorPress.animateTo(ownsIndicator ? 1f : 0f);
+                } else {
+                    indicatorPress.snapTo(0f);
+                }
             }
         }
         if (action == MotionEvent.ACTION_DOWN) pressedDockButton = view;

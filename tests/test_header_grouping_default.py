@@ -84,7 +84,7 @@ def test_bottom_surface_and_blur_are_reachable_in_chat():
     chat=(ROOT/"org/telegram/ui/ChatActivity.java").read_text()
     bottom=(ROOT/"org/telegram/ui/Components/chat/ChatInputViewsContainer.java").read_text()
     assert "BuiltInFeatures.bottomSurface()" in chat[chat.index("final var plateFactory"):chat.index("final var plateFactory")+650]
-    draw=java_block(bottom,"protected void dispatchDraw(@NonNull Canvas canvas)",after="private final Rect tmpRect")
+    draw=java_block(bottom,"private void drawComposer(@NonNull Canvas canvas)")
     assert "final boolean drawSurface = drawInputBackground" in draw
     assert "&& app.exteraless.features.BuiltInFeatures.bottomSurface();" in draw
     assert "if (drawSurface && actionPlate != null)" in draw
@@ -150,3 +150,104 @@ def test_unified_surface_preferences_keep_legacy_values_and_apply_atomically(tmp
     }""")
     subprocess.run(["javac",str(probe)],check=True)
     subprocess.run(["java","-cp",str(tmp_path),"SurfacePreferences"],check=True)
+
+
+def test_connected_surfaces_morph_without_overlap_or_hit_target_changes(tmp_path):
+    """Run the actual connected renderer against lightweight Canvas/glyph probes."""
+    source = (ROOT / "app/exteraless/appearance/HeaderButtonPills.java").read_text()
+    actual = "\n".join(line for line in source.splitlines() if not line.startswith(("package ", "import ")))
+    actual = actual.replace("public final class HeaderButtonPills", "final class HeaderButtonPills")
+    probe = tmp_path / "ConnectedButtons.java"
+    probe.write_text("""import java.util.*;
+    class View {float tx;int writes;void setTranslationX(float x){tx=x;writes++;}}
+    class Paint {static final int ANTI_ALIAS_FLAG=1;Paint(int f){}void setColor(int c){}void setAlpha(int a){}}
+    class Color {static int alpha(int c){return 255;}}
+    class RectF {
+        float l,t,r,b;
+        void set(float l,float t,float r,float b){this.l=l;this.t=t;this.r=r;this.b=b;}
+        RectF copy(){RectF x=new RectF();x.set(l,t,r,b);return x;}
+    }
+    class Path {
+        enum Direction {CW}
+        RectF box;float[] corners;
+        void rewind(){}
+        void addRoundRect(RectF r,float[] corners,Direction dir){box=r.copy();this.corners=corners.clone();}
+    }
+    class Canvas {
+        record Shape(RectF rect,float left,float right){}
+        List<Shape> shapes=new ArrayList<>();
+        void drawRoundRect(RectF r,float x,float y,Paint p){shapes.add(new Shape(r.copy(),x,x));}
+        void drawPath(Path p,Paint fill){shapes.add(new Shape(p.box.copy(),p.corners[0],p.corners[2]));}
+    }
+    class Theme {interface ResourcesProvider{}}
+    class AndroidUtilities {static int dp(int d){return d;}}
+    class ChatHeaderUiHelper {
+        static float cap=23;
+        static int getHeaderButtonFillColor(Theme.ResourcesProvider p){return 0xff222222;}
+        static float localCornerRadius(Theme.ResourcesProvider p,float r){return Math.min(cap,r);}
+        static int getHeaderOutlineColor(Theme.ResourcesProvider p){return 0;}
+        static void drawHeaderOutline(Canvas c,Paint paint,RectF rect,float r,int color,float a){}
+    }
+    """ + actual + """
+    class ConnectedButtons {
+        static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
+        static Canvas frame(HeaderButtonPills group,View[] icons,float[] presses,float[] alphas,boolean rtl,int distance,float radius) {
+            group.reset();
+            for(int j=0;j<icons.length;j++){
+                int i=rtl?icons.length-j-1:j;
+                group.add(i*distance,radius,23,alphas[i],presses[i],icons[i]);
+            }
+            Canvas c=new Canvas();group.draw(c,30,1,null);return c;
+        }
+        public static void main(String[] args) {
+            HeaderButtonPills g=new HeaderButtonPills();View[] icons={new View(),new View(),new View()};
+            Canvas rest=frame(g,icons,new float[]{0,0,0},new float[]{1,1,1},false,52,23);
+            check(rest.shapes.size()==3,"each connected control owns one shape");
+            check(rest.shapes.get(0).left()==23 && rest.shapes.get(0).right()==6,"leading corner contract");
+            check(rest.shapes.get(1).left()==6 && rest.shapes.get(1).right()==6,"middle corner contract");
+            check(rest.shapes.get(2).left()==6 && rest.shapes.get(2).right()==23,"trailing corner contract");
+            float seam=rest.shapes.get(0).rect().r;
+            // Popup takes the middle anchor's paint. Its slot and neighbour seams
+            // remain exactly where they were; the overlay can start at those bounds.
+            g.reset();
+            g.add(0,23,23,1,0,icons[0]);
+            g.add(52,23,23,0,0,icons[1],true);
+            g.add(104,23,23,1,0,icons[2]);
+            Canvas popup=new Canvas();g.draw(popup,30,1,null);
+            RectF anchor=new RectF();
+            check(popup.shapes.size()==2 && g.getBounds(52,anchor),"overlay lost reserved anchor bounds");
+            check(anchor.l==rest.shapes.get(1).rect().l&&anchor.r==rest.shapes.get(1).rect().r,"popup starts at wrong rectangle");
+            check(popup.shapes.get(0).rect().r==seam&&popup.shapes.get(1).rect().l==rest.shapes.get(2).rect().l,
+                "neighbour jumped after popup took anchor");
+            for(int step=0;step<=20;step++){
+                float p=step/20f;Canvas c=frame(g,icons,new float[]{p,0,0},new float[]{1,1,1},false,52,23);
+                check(c.shapes.get(0).rect().r>=seam,"press expanded away from the adjacent button");
+                check(c.shapes.get(0).rect().r<=seam+5.01f,"unbounded press width");
+                check(c.shapes.get(1).rect().l-c.shapes.get(0).rect().r>=1.99f,"seam overlap");
+                for(Canvas.Shape shape:c.shapes)check(shape.rect().b-shape.rect().t==46,"row height changed on press");
+            }
+            check(Math.abs(icons[1].tx)>.5f && Math.abs(icons[1].tx)<=5,"neighbour glyph never followed the morph");
+            Random rng=new Random(9);
+            for(boolean rtl:new boolean[]{false,true})for(int size:new int[]{24,36,52})for(int k=0;k<500;k++){
+                float[] press={rng.nextFloat(),rng.nextFloat(),rng.nextFloat()};
+                float[] alpha={.05f+rng.nextFloat()*.95f,.05f+rng.nextFloat()*.95f,.05f+rng.nextFloat()*.95f};
+                Canvas c=frame(g,icons,press,alpha,rtl,size,Math.min(23,size/2f));
+                check(c.shapes.size()==3,"narrow action mode dropped a button");
+                for(int i=1;i<c.shapes.size();i++)check(c.shapes.get(i).rect().l>=c.shapes.get(i-1).rect().r+1.99f,"reordered/fading seam overlaps");
+                for(Canvas.Shape sh:c.shapes)check(sh.rect().b-sh.rect().t==46&&sh.rect().r>sh.rect().l,"invalid narrow selection shape");
+            }
+            ChatHeaderUiHelper.cap=5;Canvas custom=frame(g,icons,new float[]{1,0,0},new float[]{1,1,1},false,52,23);
+            for(Canvas.Shape shape:custom.shapes)check(shape.left()<=5&&shape.right()<=5,"local radius overriden");
+            g.reset();g.draw(new Canvas(),30,0,null);
+            for(View icon:icons)check(icon.tx==0,"hidden/search mode retained glyph shift");
+            frame(g,icons,new float[]{1,0,0},new float[]{1,1,1},false,52,23);g.clear();
+            for(View icon:icons)check(icon.tx==0,"detached mode retained glyph shift");
+        }
+    }""")
+    subprocess.run(["javac", str(probe)], check=True)
+    subprocess.run(["java", "-cp", str(tmp_path), "ConnectedButtons"], check=True)
+    item=(ROOT/"org/telegram/ui/ActionBar/ActionBarMenuItem.java").read_text()
+    press=java_block(item, "public void setPressed(boolean pressed)")
+    assert "MaterialSpring.Speed.FAST" in press and "animateTo(pressed ? 1f : 0f)" in press
+    assert "super.setPressed(pressed)" in press
+    assert "usesConnectedHeaderPress()" in press

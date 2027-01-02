@@ -11,8 +11,19 @@ public final class ZentibaRoundGeometry {
         {1,0,.0019,0,0,0,.0469,0,0,0,0,0,.0066},
         {.9986,0,.0021,0,-.0736,0,0,0,.0053}
     };
-    public static final double[] ROW={61.3,141.3,221,301};
-    private static final double[] PAUSE_WAIT={.100,.075,.030,0}, RESUME_WAIT={.170,.137,.103,.070};
+    private static final double[] ROW={61.3,141.3,221,301};
+    public static final float CONTROL_ROW_BOTTOM=151f, PAUSE_CENTER=381f;
+    public static float selectorRoom(float opening){return 141.3f * (float)clamp(opening,0,1);}
+    /** Keep the selector's right edge anchored; its left neighbors slide together
+     * as the rail expands (including past the screen edge), never stack or fade. */
+    public static float controlCenter(int index,float opening,boolean hasOnce){
+        float room=selectorRoom(opening);
+        // Saved Messages lacks view-once, so use that free slot instead of
+        // needlessly pushing both camera controls completely outside the screen.
+        if(index<2&&!hasOnce)room*= (141.3f-79.7f)/141.3f;
+        return (float)ROW[index]-(index<3?room:room/2f);
+    }
+    private static final double[] PAUSE_WAIT={.045,.030,.015,0}, RESUME_WAIT={.045,.030,.015,0};
     private static final double[][] WAVES=new double[POINTS+1][LONG];
     static {
         for(int i=0;i<=POINTS;i++){double a=Math.PI+i*2*Math.PI/POINTS;for(int n=0;n<LONG;n++)WAVES[i][n]=Math.cos(n*a);}
@@ -48,9 +59,9 @@ public final class ZentibaRoundGeometry {
         public void reset(int shape,double time){selected=shape;x=coefficients(shape);v=new double[LONG];goal=x.clone();since=time;}
         public boolean moving(double time){return time-since<.95;}
     }
-    public static double selector(double elapsed,boolean opening){return opening?spring(0,0,1,elapsed-.034,.375,.833)[0]:spring(1,0,0,elapsed,.38,.8)[0];}
+    public static double selector(double elapsed,boolean opening){return opening?spring(0,0,1,elapsed,.375,.833)[0]:spring(1,0,0,elapsed,.38,.8)[0];}
     public static double rowCollapse(int index,double elapsed,boolean paused){return paused?spring(0,0,1,elapsed-PAUSE_WAIT[index],.295,.99)[0]:spring(1,0,0,elapsed-RESUME_WAIT[index],.361,.72)[0];}
-    public static double drop(double elapsed,boolean paused){return paused?spring(0,0,1,elapsed-.125,.29,.99)[0]:spring(1,0,0,elapsed,.3,.8)[0];}
+    public static double drop(double elapsed,boolean paused){return paused?spring(0,0,1,elapsed,.29,.99)[0]:spring(1,0,0,elapsed,.3,.8)[0];}
     public static double pourProgress(double t,double v,boolean reverse){
         v=clamp(v,0,1);if(reverse)return 1-Math.pow(clamp(t/.3*1.5-.5*(1-v),0,1),2);
         double w=25*Math.max(0,t-.055*Math.pow(v,1.35));return 1-Math.exp(-w)*(1+.91*w);

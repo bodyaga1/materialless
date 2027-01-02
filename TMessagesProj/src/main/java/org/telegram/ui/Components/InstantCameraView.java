@@ -446,7 +446,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             flipAnimationInProgress = true;
             ValueAnimator valueAnimator = ValueAnimator.ofFloat(0, 1f);
             cameraFlipAnimator = valueAnimator;
-            valueAnimator.setDuration(580);
+            valueAnimator.setDuration(usesIosRecorderStyle() ? 280 : 580);
             valueAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
             final boolean[] didSwap = new boolean[1];
             Runnable doSwap = () -> {
@@ -1008,14 +1008,10 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         }
     }
 
-    @Override protected boolean isZentibaPreviewChild(View child) {
-        return super.isZentibaPreviewChild(child) || child == textureOverlayView;
-    }
-
     @Override
     protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
-        if (!usesIosRecorderStyle() || hasZentibaPour() || cameraContainer.getAlpha() <= 0f) return;
+        if (!usesIosRecorderStyle() || cameraContainer.getAlpha() <= 0f) return;
         // Draw over the actual preview's clipped circle, not behind its texture.
         float inset = dp(4);
         float x = cameraContainer.getX(), y = cameraContainer.getY();
@@ -1306,7 +1302,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
             @Override
             public void onSurfaceTextureUpdated(SurfaceTexture surface) {
-                if (cameraReady) prepareZentibaPour(false);
             }
         });
         cameraContainer.addView(textureView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -1349,17 +1344,21 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
 
     public void startAnimation(boolean open, boolean fromPaused) {
         dispatchAnimationState(open, fromPaused);
+        final boolean ios = usesIosRecorderStyle();
+        final boolean reversing = ios && animatorSet != null && animatorSet.isRunning();
         if (animatorSet != null) {
             animatorSet.removeAllListeners();
             animatorSet.cancel();
         }
         MediaController.getInstance().setRoundPipHidden(open);
-        if (open && !opened) {
-            cameraContainer.setTranslationX(0);
-            textureOverlayView.setTranslationX(0);
+        final boolean firstOpen = open && !opened && !reversing;
+        if (firstOpen) {
+            final float fromX = usesIosRecorderStyle() && !fromPaused ? zentibaOriginTranslationX() : 0f;
+            cameraContainer.setTranslationX(fromX);
+            textureOverlayView.setTranslationX(fromX);
             zoomControlView.setTranslationX(0);
 
-            animationTranslationY = fromPaused ? 0 : getMeasuredHeight() / 2f;
+            animationTranslationY = fromPaused ? 0 : usesIosRecorderStyle() ? zentibaOriginTranslationY() : getMeasuredHeight() / 2f;
             updateTranslationY();
         }
         opened = open;
@@ -1369,14 +1368,28 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
         animatorSet = new AnimatorSet();
         float toX = 0;
         if (!open) {
-            toX = recordedTime > 300 ? dp(24) - getMeasuredWidth() / 2f : 0;
+            toX = usesIosRecorderStyle() ? zentibaOriginTranslationX() : recordedTime > 300 ? dp(24) - getMeasuredWidth() / 2f : 0;
         }
-        ValueAnimator translationYAnimator = ValueAnimator.ofFloat(open ? 1f : 0f, open ? 0 : 1f);
+        final float originY = usesIosRecorderStyle() ? zentibaOriginTranslationY() : getMeasuredHeight()/2f;
+        final boolean fresh = ios && firstOpen && !fromPaused;
+        final float currentY = animationTranslationY;
+        final float currentX = cameraContainer.getTranslationX();
+        ValueAnimator translationYAnimator = ValueAnimator.ofFloat(ios ? 0f : open ? 1f : 0f, ios ? 1f : open ? 0f : 1f);
         translationYAnimator.addUpdateListener(animation -> {
-            animationTranslationY = fromPaused ? 0 : (getMeasuredHeight() / 2f) * (float) animation.getAnimatedValue();
+            float t = (float)animation.getAnimatedValue();
+            if (ios) {
+                float startY = fresh ? zentibaOriginTranslationY() : currentY;
+                float endY = open ? 0 : zentibaOriginTranslationY();
+                animationTranslationY = fromPaused ? 0 : startY + (endY - startY)*t;
+                float startX = fresh ? zentibaOriginTranslationX() : currentX;
+                float endX = open ? 0f : zentibaOriginTranslationX();
+                float x = startX + (endX-startX)*t;
+                cameraContainer.setTranslationX(x);
+                textureOverlayView.setTranslationX(x);
+            } else animationTranslationY = fromPaused ? 0 : originY*t;
             updateTranslationY();
         });
-        animatorSet.playTogether(
+        ArrayList<Animator> transitions = new ArrayList<>(java.util.Arrays.asList(
                 ObjectAnimator.ofFloat(buttonsLayout, View.ALPHA, open ? 1.0f : 0.0f),
                 ObjectAnimator.ofFloat(zoomControlView, View.ALPHA, open ? 1.0f : 0.0f),
                 ObjectAnimator.ofFloat(zoomSlider, app.exteraless.camera.InstantCameraZoomSlider.OPEN_ALPHA, open ? 1.0f : 0.0f),
@@ -1385,14 +1398,17 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
                 ObjectAnimator.ofFloat(cameraContainer, View.ALPHA, open ? 1.0f : 0.0f),
                 ObjectAnimator.ofFloat(cameraContainer, View.SCALE_X, open ? 1.0f : 0.1f),
                 ObjectAnimator.ofFloat(cameraContainer, View.SCALE_Y, open ? 1.0f : 0.1f),
-                ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, toX),
                 ObjectAnimator.ofFloat(textureOverlayView, View.ALPHA, open ? 1.0f : 0.0f),
                 ObjectAnimator.ofFloat(textureOverlayView, View.SCALE_X, open ? 1.0f : 0.1f),
                 ObjectAnimator.ofFloat(textureOverlayView, View.SCALE_Y, open ? 1.0f : 0.1f),
-                ObjectAnimator.ofFloat(textureOverlayView, View.TRANSLATION_X, toX),
                 ObjectAnimator.ofFloat(zoomControlView, View.TRANSLATION_X, toX),
                 translationYAnimator
-        );
+        ));
+        if (!ios) {
+            transitions.add(ObjectAnimator.ofFloat(cameraContainer, View.TRANSLATION_X, toX));
+            transitions.add(ObjectAnimator.ofFloat(textureOverlayView, View.TRANSLATION_X, toX));
+        }
+        animatorSet.playTogether(transitions);
         if (!open) {
             animatorSet.addListener(new AnimatorListenerAdapter() {
                 @Override
@@ -1408,7 +1424,7 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
             setTranslationX(0);
         }
         final boolean expressiveMotion = app.exteraless.appearance.MaterialMotion.enabled();
-        animatorSet.setDuration(usesIosRecorderStyle() && hasZentibaPour() && !open ? 300 : expressiveMotion ? 260 : 180);
+        animatorSet.setDuration(usesIosRecorderStyle() && expressiveMotion ? 220 : expressiveMotion ? 260 : 180);
         animatorSet.setInterpolator(expressiveMotion ? CubicBezierInterpolator.EASE_OUT_QUINT : new DecelerateInterpolator());
         animatorSet.start();
     }
@@ -1568,7 +1584,6 @@ public class InstantCameraView extends InstantCameraViewBase implements Notifica
     }
 
     public void cancel(boolean byGesture) {
-        prepareZentibaPour(true);
         clearInitialCameraTimeout();
         cancelCameraFlip();
         cancelZoomGestures();

@@ -49,7 +49,7 @@ def generate(out):
 
     icons = set()
     player_config = set()
-    for path in ('settingslist/ExpressiveStyle', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ProfileStudioStyle', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
+    for path in ('settingslist/ExpressiveStyle', 'settingslist/SettingsCardLayout', 'settingslist/ProfileActionGroup', 'settingslist/MaterialSvgShapes', 'settingslist/MorphingBadgeView', 'settingslist/ExpressiveProfile', 'settingslist/ProfileStudioStyle', 'settingslist/ExpressiveAbout', 'settingslist/AvatarPositionDrag',
                  'settingslist/ExpressivePreference', 'components/ProfileAudioBadge', 'components/ProfileMusicCard', 'pillstack/AppTime', 'ActionBar/BackDrawable', 'ActionBar/MenuDrawable', 'features/MessageMotion',
                  'settingslist/ExpressiveSettings', 'settingslist/AccountsMorphMenu', 'settingslist/AccountsMenuGeometry', 'settingslist/ProfileAvatarShape', 'settingslist/MaterialAvatarContours', 'features/AvatarShapeIds', 'settingslist/ProfileShapeAvatarView',
                  'settingslist/AvatarFrameStyle', 'settingslist/AvatarFrameValues', 'settingslist/AvatarPhotoCrop', 'settingslist/AvatarPhotoCropValues', 'settingslist/AvatarPalette', 'appearance/InterfaceFonts', 'appearance/SelectionGarland',

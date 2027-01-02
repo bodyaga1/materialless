@@ -35,13 +35,18 @@ public final class ExpressiveChoiceSheet {
             button.setFocusable(true);
             button.setPaddingRelative(dp(20), dp(12), dp(20), dp(12));
             button.setSelected(active);
-            button.setBackground(PressMorph.Surface.flat(button, fill, ink, 13, 28));
+            boolean first = i == 0 || i - 1 == selected;
+            boolean last = i == names.length - 1 || i + 1 == selected;
+            int top = first ? 28 : 4;
+            int bottom = last ? 28 : 4;
+            button.setBackground(active ? PressMorph.Surface.flat(button, fill, ink, 13, 28)
+                    : PressMorph.Surface.grouped(button, fill, ink, 13, top, top, bottom, bottom));
             button.setOnClickListener(v -> {
                 if (sheet.isDismissed()) return;
                 sheet.dismiss();
                 onChoice.accept(choice);
             });
-            sheet.addContentView(button);
+            sheet.addContentView(button, active || last ? 8 : 2);
         }
         TextView cancel = ExpressiveStyle.label(context, LocaleController.getString(R.string.Cancel), 16, colors.primary, true);
         cancel.setGravity(Gravity.CENTER);

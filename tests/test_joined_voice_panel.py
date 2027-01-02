@@ -223,9 +223,9 @@ def test_speech_bar_uses_selected_chat_header_not_stale_actionbar_state(tmp_path
     voice = (ROOT / "org/telegram/ui/Components/FragmentContextView.java").read_text()
     chat = (ROOT / "org/telegram/ui/ChatActivity.java").read_text()
     methods = "\n".join(java_block(voice, signature) for signature in (
-        "public boolean hasMaterialVoiceBar()", "public boolean hasDialogSpeechBar()",
-        "private boolean hasChatVoicePill()", "public boolean hasChatSpeechBar()"))
-    methods = methods.replace("app.exteraless.features.BuiltInFeatures.", "")
+        "private boolean usesRedesignedTopPlayer()", "public boolean hasMaterialVoiceBar()", "public boolean hasDialogSpeechBar()",
+        "private boolean hasChatVoicePill()", "public boolean hasChatSpeechBar()", "private boolean computeMd3Music()"))
+    methods = methods.replace("app.exteraless.features.BuiltInFeatures.", "").replace("app.exteraless.player.", "")
     predicate = java_block(chat, "public boolean pinnedPlateStyle()").replace(
         "app.exteraless.appearance.ChatHeaderUiHelper.", "").replace("app.exteraless.features.BuiltInFeatures.", "")
     probe = tmp_path / "SpeechRoutingProbe.java"
@@ -243,6 +243,14 @@ class SpeechRoutingProbe {
     static class ChatActivity {ActionBar actionBar=new ActionBar(); """ + predicate + """}
     static class DialogsActivity {}
     static class ProfileActivity {}
+    static class Md3Player {static boolean enabled=true;static boolean miniEnabled(){return enabled;}}
+    static class MessageObject {boolean music=true;boolean isMusic(){return music;}}
+    static class MediaController {
+        static MediaController instance=new MediaController();
+        MessageObject message=new MessageObject();
+        static MediaController getInstance(){return instance;}
+        MessageObject getPlayingMessageObject(){return message;}
+    }
     """ + methods + """
     static void check(boolean b){if(!b)throw new AssertionError();}
     public static void main(String[] args) {
@@ -254,13 +262,17 @@ class SpeechRoutingProbe {
         for(boolean actual:new boolean[]{false,true}) {
             original=o; global=g; chat.actionBar.separate=actual;
             check(p.hasChatSpeechBar()==(!o&&g));
+            check(p.computeMd3Music()==!o);
         }
         original=true;
         p.fragment=new DialogsActivity();
-        check(!p.hasDialogSpeechBar());
-        original=false; check(p.hasDialogSpeechBar()); original=true;
+        check(!p.hasDialogSpeechBar() && !p.computeMd3Music());
+        original=false; check(p.hasDialogSpeechBar() && p.computeMd3Music()); original=true;
         p.fragment=new ProfileActivity();
-        check(p.hasChatSpeechBar());
+        check(p.hasChatSpeechBar() && p.computeMd3Music());
+        Md3Player.enabled=false; check(!p.computeMd3Music()); Md3Player.enabled=true;
+        MediaController.instance.message.music=false; check(!p.computeMd3Music());
+        MediaController.instance.message=null; check(!p.computeMd3Music());
         p.md3Music=true;
         check(!p.hasChatSpeechBar());
         p.md3Music=false; p.chatSpeech=false;

@@ -2123,7 +2123,6 @@ public class ChatActivityEnterView extends FrameLayout implements
             float reveal = roundRecorderPanelActive ? iosRoundPreviewReveal : 1f;
             int layer = canvas.saveLayerAlpha(cx - dp(32), bottom - dp(106), cx + dp(32), bottom + dp(12),
                     Math.round(255f * reveal));
-            canvas.scale(.88f + .12f * reveal, .88f + .12f * reveal, cx, bottom - dp(48));
             onceVisible = delegate != null && delegate.onceVoiceAvailable();
             if (more) {
                 pauseRect.set(cx - dp(20), bottom - dp(40), cx + dp(20), bottom);
@@ -8003,6 +8002,28 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public boolean shouldDrawBackground = true;
+
+    public float iosRecorderComposerVisibility() {
+        if (!roundRecorderIosSession || !roundRecorderPanelActive) return 1f;
+        return isRoundRecorderPreviewReady() ? iosRoundPreviewReveal : 0f;
+    }
+
+    private boolean hidesNativeIosRecordingComposer() {
+        return iosRecorderComposerVisibility() <= 0f;
+    }
+
+    private void invalidateIosRecorderComposer() {
+        invalidate();
+        org.telegram.ui.Components.chat.ChatInputViewsContainer parent = findInputViewsContainer();
+        if (parent != null) parent.invalidate();
+    }
+
+    @Override public void draw(Canvas canvas) {
+        if (hidesNativeIosRecordingComposer()) return;
+        // The parent ChatInputViewsContainer owns the single reveal alpha
+        // for its native background AND all nested composer content.
+        super.draw(canvas);
+    }
     public boolean shouldDrawRecordedAudioPanelInParent;
     public boolean isStories;
 
@@ -8010,14 +8031,14 @@ public class ChatActivityEnterView extends FrameLayout implements
     private float composeShadowAlpha = 1f;
     @Override
     protected void onDraw(Canvas canvas) {
-        if (app.exteraless.appearance.InputPlate.skipNativeBackground(this)) {
+        if (hidesNativeIosRecordingComposer() || app.exteraless.appearance.InputPlate.skipNativeBackground(this)) {
             return;
         }
         drawBackground(canvas, true);
     }
 
     public void drawBackground(Canvas canvas, boolean withComposeShadowDrawable) {
-        if (!shouldDrawBackground) {
+        if (!shouldDrawBackground || hidesNativeIosRecordingComposer()) {
             return;
         }
         int top = animatedTop;
@@ -10733,7 +10754,10 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     public void setIosRoundPreviewReveal(float reveal) {
-        iosRoundPreviewReveal = Math.max(0f, Math.min(1f, reveal));
+        float value = Math.max(0f, Math.min(1f, reveal));
+        if (iosRoundPreviewReveal == value) return;
+        iosRoundPreviewReveal = value;
+        invalidateIosRecorderComposer();
         if (controlsView != null) controlsView.invalidate();
     }
 
@@ -10751,12 +10775,15 @@ public class ChatActivityEnterView extends FrameLayout implements
     public boolean canDisplayRoundRecorderPanel() {
         return !destroyed && !isStories && recordingAudioVideo && isInVideoMode() && !dictHold()
                 && recordCircle != null && recordPanel != null && recordPanel.getVisibility() == VISIBLE
-                && (recordedAudioPanel == null || recordedAudioPanel.getVisibility() != VISIBLE);
+                // A resumed native editor remains VISIBLE while its exit
+                // animation runs; that must not postpone iOS ownership.
+                && (roundRecorderIosSession || recordedAudioPanel == null || recordedAudioPanel.getVisibility() != VISIBLE);
     }
 
     public void setRoundRecorderPanelActive(boolean active) {
         if (roundRecorderPanelActive == active) return;
         roundRecorderPanelActive = active;
+        invalidateIosRecorderComposer();
         if (controlsView != null) {
             if (active) roundRecorderOldControlsAccess = controlsView.getImportantForAccessibility();
             controlsView.setImportantForAccessibility(active ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : roundRecorderOldControlsAccess);
@@ -10790,6 +10817,12 @@ public class ChatActivityEnterView extends FrameLayout implements
         return Math.max(0L, recordTimerView.isRunning
                 ? recordTimerView.externalFrameClock ? recordTimerView.externalElapsedMs : System.currentTimeMillis() - recordTimerView.startTime
                 : recordTimerView.stopTime - recordTimerView.startTime);
+    }
+
+    void tickIosRoundRecorderClock() {
+        if (hidesNativeIosRecordingComposer() && recordTimerView != null && recordTimerView.isRunning) {
+            recordTimerView.updateRecordingClock(System.currentTimeMillis(), roundRecorderElapsed());
+        }
     }
 
     public String roundRecorderTimerText(long ms) {
@@ -16705,6 +16738,21 @@ public class ChatActivityEnterView extends FrameLayout implements
         recordPanel.addView(recordTimeContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL));
     }
 
+    private boolean iosRecorderComposerTouchBlocked;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            iosRecorderComposerTouchBlocked = roundRecorderIosSession && roundRecorderPanelActive;
+        }
+        if (iosRecorderComposerTouchBlocked) {
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+                iosRecorderComposerTouchBlocked = false;
+            return true;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (recordingAudioVideo) {
@@ -22106,6 +22154,24 @@ public class ChatActivityEnterView extends FrameLayout implements
             return stableLayout;
         }
 
+        private void updateRecordingClock(long currentTimeMillis, long t) {
+            if (isInVideoMode()) {
+                long roundLimit = parentFragment == null ? 60_000L : parentFragment.roundRecordingPolicy().limitMs;
+                if (t >= roundLimit - 500L && !stoppedInternal) {
+                    startedDraggingX = -1;
+                    delegate.needStartRecordVideo(3, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
+                    sendButton.setEffect(effectId = 0);
+                    stoppedInternal = true;
+                }
+            }
+
+            if (isRunning && currentTimeMillis > lastSendTypingTime + 5000) {
+                lastSendTypingTime = currentTimeMillis;
+                MessagesController.getInstance(currentAccount).sendTyping(dialog_id, getThreadMessageId(), isInVideoMode() ? 7 : 1, 0);
+            }
+
+        }
+
         @SuppressLint("DrawAllocation")
         @Override
         protected void onDraw(Canvas canvas) {
@@ -22123,20 +22189,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             long time = t / 1000;
             int ms = (int) (t % 1000L) / 10;
 
-            if (isInVideoMode()) {
-                long roundLimit = parentFragment == null ? 60_000L : parentFragment.roundRecordingPolicy().limitMs;
-                if (t >= roundLimit - 500L && !stoppedInternal) {
-                    startedDraggingX = -1;
-                    delegate.needStartRecordVideo(3, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
-                    sendButton.setEffect(effectId = 0);
-                    stoppedInternal = true;
-                }
-            }
-
-            if (isRunning && currentTimeMillis > lastSendTypingTime + 5000) {
-                lastSendTypingTime = currentTimeMillis;
-                MessagesController.getInstance(currentAccount).sendTyping(dialog_id, getThreadMessageId(), isInVideoMode() ? 7 : 1, 0);
-            }
+            updateRecordingClock(currentTimeMillis, t);
 
             String newString = AndroidUtilities.formatTimerDurationFast((int) time, ms);
             if (isInVideoMode() && parentFragment != null && parentFragment.roundRecordingPolicy().enabled
@@ -22600,6 +22653,12 @@ public class ChatActivityEnterView extends FrameLayout implements
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
+        if (hidesNativeIosRecordingComposer()) {
+            // Keep the native view and held-mic gesture in the hierarchy. Only
+            // the new recorder draws the live composer; its update drives the
+            // same native recording-limit/typing clock without an offscreen layer.
+            return;
+        }
         app.exteraless.appearance.InputPlate.drawPlate(this, canvas); // materialless: подложка с блюром
         if (emojiView == null || emojiView.getVisibility() != View.VISIBLE || emojiView.getStickersExpandOffset() == 0) {
             super.dispatchDraw(canvas);

@@ -58,6 +58,7 @@ final class RoundRecorderPanel extends FrameLayout {
     private ViewGroup oldZoomParent;
     private int oldZoomIndex;
     private boolean bound;
+    private int oldButtonsVisibility;
     private int bottomInset = -1;
     private int lastPauseRadius = -1;
     private int lastHintRadius = -1;
@@ -344,6 +345,10 @@ final class RoundRecorderPanel extends FrameLayout {
         panelSurface.setLayoutParams(surfaceLp);
     }
 
+    float zentibaZoomBottomLimit() {
+        return zentiba == null ? 0f : zentiba.zoomBottomLimit();
+    }
+
     /** Only the actual visible panel surface or floating controls own a new gesture. */
     boolean hitRecorderControl(float x, float y) {
         if (!bound || getVisibility() != VISIBLE) return false;
@@ -364,6 +369,10 @@ final class RoundRecorderPanel extends FrameLayout {
         return view.getVisibility() == VISIBLE && view.getAlpha() > .02f
                 && x >= view.getX() && x < view.getX() + view.getWidth()
                 && y >= view.getY() && y < view.getY() + view.getHeight();
+    }
+
+    void resumeZentibaIfFrozen() {
+        if (zentiba != null) zentiba.resumeIfFrozen();
     }
 
     void freezeInteractions() {
@@ -390,6 +399,7 @@ final class RoundRecorderPanel extends FrameLayout {
             refreshIosGlass();
         }
         oldButtons = controls;
+        oldButtonsVisibility = controls.getVisibility();
         switchCamera = camera;
         this.flash = flash;
         this.shape = shape;
@@ -442,6 +452,9 @@ final class RoundRecorderPanel extends FrameLayout {
         if (zentiba != null) {
             releaseGlassSubscriptions();
             hideLegacyIosControls();
+            oldButtons.setVisibility(INVISIBLE);
+            cameraRow.removeView(camera);
+            cameraRow.removeView(flash);
             zentiba.bind(flash, camera, (view, radius) -> glassFor(view, tonal, radius), resumeZentiba);
         }
     }
@@ -454,6 +467,7 @@ final class RoundRecorderPanel extends FrameLayout {
         setVisibility(GONE);
         cameraRow.removeView(switchCamera);
         cameraRow.removeView(flash);
+        oldButtons.setVisibility(oldButtonsVisibility);
         cameraRow.removeView(zoomSlot);
         oldButtons.addView(switchCamera, 0, switchParams);
         oldButtons.addView(flash, 1, flashParams);

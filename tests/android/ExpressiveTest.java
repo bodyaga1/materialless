@@ -606,13 +606,20 @@ public class ExpressiveTest extends Instrumentation {
         shortcut.setLeadingShortcut(R.drawable.msg_gift_premium, "Gift", v -> shortcutClicks.add("gift"), v -> {
             shortcutClicks.add("manage");
             return true;
-        });
+        }, false);
         check(shortcut.primary.getChildCount() == 3, "missing leading profile shortcut");
         shortcut.primary.getChildAt(0).performClick();
         shortcut.primary.getChildAt(0).performLongClick();
         check(shortcutClicks.equals(List.of("gift", "manage")), "profile shortcut actions");
-        shortcut.setLeadingShortcut(0, null, null, null);
+        View originalMain = shortcut.primary.getChildAt(1);
+        View originalCall = shortcut.primary.getChildAt(2);
+        shortcut.bind(1 << KEY_MESSAGE | 1 << KEY_CALL, true, true);
+        check(shortcut.primary.getChildAt(1) == originalMain && shortcut.primary.getChildAt(2) == originalCall,
+                "notification/palette refresh replaced live profile controls");
+        shortcut.setLeadingShortcut(0, null, null, null, false);
         check(shortcut.primary.getChildCount() == 2, "profile shortcut remains after hiding");
+        check(shortcut.primary.getChildAt(0) == originalMain && shortcut.primary.getChildAt(1) == originalCall,
+                "removing leading shortcut must not replace neighbors");
 
         int[][] cases = {
                 {KEY_JOIN, KEY_DISCUSS, KEY_REPORT, KEY_SHARE},

@@ -33,7 +33,8 @@ def test_explicit_opt_in_and_native_ui_fallback():
     assert sync.index("if (!recorderPanelActive)") < sync.index("new RoundRecorderPanel")
     assert "recorderPanelSession && visible && fits && !recorderCameraClosing" in sync
     assert "recorderHost.canDisplayRoundRecorderPanel()" in sync
-    assert "dp(320)" in sync and "dp(510)" in sync
+    fits=java_block(BASE,"private boolean recorderPanelFits()")
+    assert "dp(320)" in fits and "dp(510)" in fits
     eligibility = java_block(HOST, "public boolean canDisplayRoundRecorderPanel()")
     assert "recordingAudioVideo && isInVideoMode()" in eligibility
     assert "!isStories" in eligibility and "!dictHold()" in eligibility
@@ -80,7 +81,7 @@ def test_same_native_camera_controls_are_restored_and_fade_is_lifecycle_safe():
     assert "setClipChildren(recorderOldClipChildren)" in BASE
     sync = java_block(BASE, "private boolean syncRecorderPanel()")
     assert "recorderPanelExit != exit || recorderCameraClosing" in sync
-    assert "MaterialMotion.enabled()" in sync and "MaterialMotion.duration(160)" in sync
+    assert "MaterialMotion.enabled()" in sync and "MaterialMotion.duration(recorderIosStyle ? 180 : 160)" in sync
     assert "finishRecorderPanelPresentation()" in java_block(BASE, "protected void onDetachedFromWindow()")
     assert "cancelRecorderPanelExit()" in java_block(BASE, "private void finishRecorderPanelPresentation()")
     # Retain exactly one anchored send slot through the full native lock morph.
@@ -98,14 +99,14 @@ def test_preview_geometry_and_lock_morph_probe(tmp_path):
     javac, java = shutil.which("javac"), shutil.which("java")
     if not javac or not java:
         pytest.skip("JDK required")
-    geometry = java_block(BASE, "protected final int recorderPanelPreviewSize(") + java_block(BASE, "protected final float recorderPanelPreviewOffset(")
+    geometry = java_block(BASE, "private static int zentibaBottomReserve(") + java_block(BASE, "protected final int recorderPanelPreviewSize(") + java_block(BASE, "protected final float recorderPanelPreviewOffset(")
     geometry = geometry.replace("org.telegram.messenger.AndroidUtilities.", "AndroidUtilities.").replace("app.exteraless.camera.RoundRecorderStyle.IOS_PREVIEW_MAX_DP", "369")
     lock = java_block(HOST, "public float roundRecorderLockProgress()")
     src = tmp_path / "RecorderPanelProbe.java"
     src.write_text("""
 class RecorderPanelProbe {
     static float density=1;
-    static class AndroidUtilities { static int dp(float v) { return (int)Math.ceil(v*density); } }
+    static class AndroidUtilities { static int dp(float v) { return (int)Math.ceil(v*density); } static float dpf2(float v){return v*density;} }
     static class RoundRecorderPanel { static final int HEIGHT=140; }
     int recorderBottomInset, width, height, padding;
     boolean bound, locked, recorderIosStyle, recorderIosPanelPresented;
@@ -115,6 +116,7 @@ class RecorderPanelProbe {
     boolean isRecordLocked(){return locked;}
     boolean hasRecorderPanelControls(){return bound;}
     int getMeasuredHeight(){return height;}
+    int getMeasuredWidth(){return width;}
     int getPaddingBottom(){return padding;}
 """ + geometry + lock + """
     public static void main(String[] args) {
@@ -130,13 +132,17 @@ class RecorderPanelProbe {
                     int nativeSize=AndroidUtilities.dp(w);
                     if(p.recorderPanelPreviewSize(nativeSize,p.width,p.height)!=nativeSize || p.recorderPanelPreviewOffset(nativeSize)!=0) throw new Error("old layout changed");
                     p.bound=true;
-                    int size=p.recorderPanelPreviewSize(nativeSize,p.width,p.height);
-                    for(int extra:new int[]{0,AndroidUtilities.dp(28)}) {
-                        float cameraSize=size+extra;
-                        float cy=(p.height-p.padding)/2f+p.recorderPanelPreviewOffset((int)cameraSize);
-                        float bottom=cy+cameraSize/2f;
-                        float panelTop=p.height-p.recorderBottomInset-AndroidUtilities.dp(140);
-                        if(cameraSize>p.width+1 || bottom>panelTop-AndroidUtilities.dp(14)+1 || cy-cameraSize/2f<0) throw new Error("overlap");
+                    for(boolean ios:new boolean[]{false,true}){
+                        p.recorderIosStyle=ios;
+                        int size=p.recorderPanelPreviewSize(nativeSize,p.width,p.height);
+                        for(int extra:new int[]{0,AndroidUtilities.dp(28)}) {
+                            float cameraSize=size+extra;
+                            float cy=(p.height-p.padding)/2f+p.recorderPanelPreviewOffset((int)cameraSize);
+                            float bottom=cy+cameraSize/2f;
+                            float panelTop=p.height-p.recorderBottomInset-AndroidUtilities.dp(140);
+                            if(ios) panelTop=p.height-p.recorderBottomInset-zentibaBottomReserve(p.width)+AndroidUtilities.dp(14);
+                            if(cameraSize>p.width+1 || bottom>panelTop-AndroidUtilities.dp(14)+1 || cy-cameraSize/2f<0) throw new Error("overlap "+ios+" "+w+" "+h+" "+inset+" "+extra);
+                        }
                     }
                 }
             }
@@ -190,6 +196,8 @@ def test_touch_geometry_and_capture_probe(tmp_path):
     route = java_block(BASE,"public final boolean dispatchRecorderPanelTouch(")
     cancel = java_block(BASE,"private void cancelRecorderPanelTouch()").replace("android.os.SystemClock.uptimeMillis()", "0L")
     accepts = java_block(BASE,"private boolean recorderPanelAcceptsTouch()")
+    zoom_route = java_block(BASE,"private boolean dispatchZentibaZoomTouch(")
+    zoom_cancel = java_block(BASE,"private void cancelZentibaZoomTouch()").replace("android.os.SystemClock.uptimeMillis()", "0L")
     hit = java_block(PANEL,"boolean hitRecorderControl(") + java_block(PANEL,"private static boolean hitVisibleControl(")
     src = tmp_path / "RecorderTouchProbe.java"
     src.write_text("""
@@ -232,12 +240,23 @@ class RecorderTouchProbe {
 """ + hit + """
     }
     static class Host { boolean enabled=true; boolean canDisplayRoundRecorderPanel(){return enabled;} }
+    static class Zoom extends View {
+        int downs,ups,cancels,moves;
+        Zoom(){super(50,340,190,64);}
+        boolean containsTouch(float x,float y){return x>=0&&x<w&&y>=0&&y<h;}
+        boolean dispatchTouchEvent(MotionEvent ev){
+            switch(ev.a){case 0:downs++;break;case 1:ups++;break;case 2:moves++;break;case 3:cancels++;break;}
+            return true;
+        }
+    }
+    boolean recorderIosStyle,zentibaZoomTouchActive;
+    Zoom zentibaZoomDial=new Zoom();
     Host recorderHost=new Host(); Panel recorderPanel=new Panel();
     boolean recorderPanelActive=true, recorderPanelTouchActive, recorderCameraClosing;
     Object recorderPanelExit;
     int getVisibility(){return VISIBLE;}
     float getX(){return 4;} float getY(){return 6;}
-""" + route + cancel + accepts + """
+""" + route + cancel + accepts + zoom_route + zoom_cancel + """
     boolean event(int a,int x,int y,boolean fresh){return dispatchRecorderPanelTouch(new MotionEvent(a,x+4,y+486),fresh);}
     static void require(boolean v){if(!v)throw new Error("touch routing");}
     public static void main(String[] args){
@@ -260,6 +279,17 @@ class RecorderTouchProbe {
             require(r.event(0,150,120,true)); require(r.event(1,150,120,false));
         }
         require(p.downs==1002&&p.ups==1001&&p.cancels==1);
+        r.recorderIosStyle=true;
+        require(r.dispatchRecorderPanelTouch(new MotionEvent(0,100,360),true));
+        require(r.dispatchRecorderPanelTouch(new MotionEvent(2,170,361),false));
+        require(r.dispatchRecorderPanelTouch(new MotionEvent(1,170,361),false));
+        require(r.zentibaZoomDial.downs==1&&r.zentibaZoomDial.moves==1&&r.zentibaZoomDial.ups==1);
+        require(!r.dispatchRecorderPanelTouch(new MotionEvent(0,249,360),true)); // outside zoom and panel
+        require(r.dispatchRecorderPanelTouch(new MotionEvent(0,100,360),true));
+        r.recorderHost.enabled=false;
+        require(r.dispatchRecorderPanelTouch(new MotionEvent(1,100,360),false));
+        require(r.zentibaZoomDial.cancels==1&&r.zentibaZoomDial.ups==1);
+        r.recorderHost.enabled=true;
         r.recorderCameraClosing=true;
         require(r.event(0,150,120,true)); require(r.event(1,150,120,false));
         require(p.downs==1002&&p.ups==1001); // no phantom send

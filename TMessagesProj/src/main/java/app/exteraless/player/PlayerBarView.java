@@ -74,7 +74,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         barBg.setColor(colors.primaryContainer | 0xff000000);
         setBackground(barBg);
         setClipToOutline(true);
-        setOnClickListener(v -> onOpen.run());
+        setOnClickListener(v -> { if (hasCurrentMusic()) onOpen.run(); });
         setContentDescription(getString(R.string.OEPlayerOpen));
 
         cover = new CoverImage(context, 18);
@@ -102,14 +102,14 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         prevButton.setScaleType(ImageView.ScaleType.CENTER);
         prevButton.setImageDrawable(prevIcon);
         prevButton.setContentDescription(getString(R.string.AccDescrPrevious));
-        prevButton.setOnClickListener(v -> MediaController.getInstance().playPreviousMessage());
+        prevButton.setOnClickListener(v -> { if (hasCurrentMusic()) MediaController.getInstance().playPreviousMessage(); });
         buttons.addView(prevButton, LayoutHelper.createLinear(40, 40));
 
         playButton = new RingPlayButton(context, 15, 2.5f, 16, 1.1f, 10);
         playButton.setOnClickListener(v -> {
             MediaController mc = MediaController.getInstance();
             MessageObject mo = mc.getPlayingMessageObject();
-            if (mo == null || mc.isDownloadingCurrentMessage()) {
+            if (!hasCurrentMusic() || mc.isDownloadingCurrentMessage()) {
                 return;
             }
             if (mc.isMessagePaused()) {
@@ -123,18 +123,23 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         nextButton.setScaleType(ImageView.ScaleType.CENTER);
         nextButton.setImageDrawable(nextIcon);
         nextButton.setContentDescription(getString(R.string.Next));
-        nextButton.setOnClickListener(v -> MediaController.getInstance().playNextMessage());
+        nextButton.setOnClickListener(v -> { if (hasCurrentMusic()) MediaController.getInstance().playNextMessage(); });
         buttons.addView(nextButton, LayoutHelper.createLinear(40, 40));
         closeButton = new ImageView(context);
         closeButton.setScaleType(ImageView.ScaleType.CENTER);
         closeButton.setImageDrawable(closeIcon);
         closeButton.setContentDescription(getString(R.string.AccDescrClosePlayer));
-        closeButton.setOnClickListener(v -> onClose.run());
+        closeButton.setOnClickListener(v -> { if (hasCurrentMusic()) onClose.run(); });
         buttons.addView(closeButton, LayoutHelper.createLinear(40, 40));
         addView(buttons, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 40, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 6, 0));
 
         applyColors(colors);
         applyStyle(false);
+    }
+
+    private boolean hasCurrentMusic() {
+        MessageObject actual = MediaController.getInstance().getPlayingMessageObject();
+        return getVisibility() == VISIBLE && actual != null && actual == current && actual.isMusic();
     }
 
     /** The chat stack paints one outer contour, including the album-colored band. */

@@ -38,7 +38,9 @@ class GalleryPosition {
  static class ActionBarMenuItem extends View{}
  static class RectF{float left,top,right,bottom;void set(float l,float t,float r,float b){left=l;top=t;right=r;bottom=b;}}
  int statusBarInset=-1,rowHeight=-1;boolean occupyStatusBar=true,solidButtons=true;
- View menu=new View();
+ static class HeaderButtonPills{boolean getBounds(float center,RectF r){return false;}}
+ HeaderButtonPills headerButtonPills=new HeaderButtonPills(),selectionButtonPills=new HeaderButtonPills();
+ View menu=new View(),actionMode;
  float getSearchFactor(){return 0;}float getActionModeFactor(){return 0;}
  float getTitlePillLeft(){return 72;}float getTitlePillRight(){return 300;}
  void computeMenuPill(RectF r){r.set(1,2,3,4);}

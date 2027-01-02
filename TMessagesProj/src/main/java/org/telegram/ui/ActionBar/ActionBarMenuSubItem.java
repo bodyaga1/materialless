@@ -229,8 +229,8 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         }
         setTextColor(ink);
         setIconColor(ink);
-        setBackground(app.exteraless.settingslist.ExpressiveStyle.ripple(
-                app.exteraless.settingslist.ExpressiveStyle.shape(fill, primary || destructive ? 40 : 22, primary || destructive ? 40 : 22), ink));
+        setBackground(app.exteraless.appearance.PressMorph.Surface.flat(this, fill, ink, 13,
+                primary || destructive ? 40 : 22));
         setStateListAnimator(null);
         setMinimumWidth(0);
         textView.setTypeface(AndroidUtilities.bold());
@@ -583,7 +583,11 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
         if (this.selectorColor != selectorColor) {
             this.selectorColor = selectorColor;
             if (appliedSelectorBackground != null && getBackground() == appliedSelectorBackground) {
-                Theme.setSelectorDrawableColor(appliedSelectorBackground, selectorColor, true);
+                if (appliedSelectorBackground instanceof app.exteraless.appearance.PressMorph.Surface morph) {
+                    morph.setStateLayerColor(selectorColor);
+                } else {
+                    Theme.setSelectorDrawableColor(appliedSelectorBackground, selectorColor, true);
+                }
             } else {
                 updateBackground();
             }
@@ -657,10 +661,11 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
             expressiveSurfaceColor = color;
             int topRadius = top ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
             int bottomRadius = bottom ? ActionBarPopupWindow.MENU_CORNER_DP : 0;
-            Drawable surface = app.exteraless.settingslist.ExpressiveStyle.shape(color, topRadius, bottomRadius);
             int left = getPaddingLeft(), topPadding = getPaddingTop(), right = getPaddingRight(), bottomPadding = getPaddingBottom();
-            setBackground(appliedSelectorBackground = new android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(selectorColor), surface, null));
+            app.exteraless.appearance.PressMorph.Surface morph = app.exteraless.appearance.PressMorph.Surface.grouped(
+                    this, color, textColor, 13, topRadius, topRadius, bottomRadius, bottomRadius);
+            morph.setStateLayerColor(selectorColor);
+            setBackground(appliedSelectorBackground = morph);
             setPadding(left, topPadding, right, bottomPadding);
         } else {
             setBackground(appliedSelectorBackground = Theme.createRadSelectorDrawable(
@@ -714,8 +719,12 @@ public class ActionBarMenuSubItem extends FrameLayout implements Theme.Colorable
                 if (color != selectorColor) {
                     selectorColor = color;
                     final Drawable background = getBackground();
-                    if (background == appliedSelectorBackground && background instanceof android.graphics.drawable.RippleDrawable) {
-                        ((android.graphics.drawable.RippleDrawable) background).setColor(android.content.res.ColorStateList.valueOf(color));
+                    if (background == appliedSelectorBackground) {
+                        if (background instanceof app.exteraless.appearance.PressMorph.Surface morph) {
+                            morph.setStateLayerColor(color);
+                        } else if (background instanceof android.graphics.drawable.RippleDrawable) {
+                            ((android.graphics.drawable.RippleDrawable) background).setColor(android.content.res.ColorStateList.valueOf(color));
+                        }
                     }
                 }
                 themedSelectorColor = color;

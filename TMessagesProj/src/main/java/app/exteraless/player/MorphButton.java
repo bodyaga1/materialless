@@ -13,7 +13,6 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.HapticFeedbackConstants;
-import android.view.SoundEffectConstants;
 
 import androidx.annotation.NonNull;
 import androidx.core.graphics.ColorUtils;
@@ -51,6 +50,7 @@ public class MorphButton extends android.view.View {
     private int badgeFg;
     private long lastFrame;
     private PressListener pressListener;
+    private boolean pressStateLayerEnabled;
     float baseHeight;
     float scale = 1f;
 
@@ -69,6 +69,11 @@ public class MorphButton extends android.view.View {
 
     public void setPressListener(PressListener listener) {
         pressListener = listener;
+    }
+
+    public void setPressStateLayerEnabled(boolean enabled) {
+        pressStateLayerEnabled = enabled;
+        invalidate();
     }
 
     public void setIcon(Drawable icon) {
@@ -155,15 +160,31 @@ public class MorphButton extends android.view.View {
     public void setPressed(boolean pressed) {
         boolean changed = pressed != isPressed();
         super.setPressed(pressed);
-        if (changed && pressListener != null) {
-            pressListener.onPressChanged(this, pressed);
+        if (changed) {
+            if (pressStateLayerEnabled) invalidate();
+            if (pressListener != null) pressListener.onPressChanged(this, pressed);
         }
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        if (!enabled && isPressed()) setPressed(false);
+        super.setEnabled(enabled);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        // A view can be removed between DOWN and UP (sheet dismissal, track
+        // change). Do not carry its pressed shape into the next binding.
+        if (isPressed()) setPressed(false);
+        lastFrame = 0;
+        super.onDetachedFromWindow();
     }
 
     @Override
     public boolean performClick() {
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-        playSoundEffect(SoundEffectConstants.CLICK);
+        // View.performClick() already plays the click sound for its listener.
         return super.performClick();
     }
 
@@ -186,15 +207,7 @@ public class MorphButton extends android.view.View {
         float half = Math.min(w, h) / 2f;
         float rl = Math.max(0f, Math.min(half, radiusLeft.value * scale));
         float rr = Math.max(0f, Math.min(half, radiusRight.value * scale));
-        if ((bg >>> 24) != 0) {
-            bgPaint.setColor(bg);
-            rect.set(0, 0, w, h);
-            radii[0] = radii[1] = radii[6] = radii[7] = rl;
-            radii[2] = radii[3] = radii[4] = radii[5] = rr;
-            path.rewind();
-            path.addRoundRect(rect, radii, Path.Direction.CW);
-            canvas.drawPath(path, bgPaint);
-        }
+        drawButtonBackground(canvas, w, h, rl, rr, bg, fg);
 
         float contentWidth = 0;
         int iconSize = icon != null ? icon.getIntrinsicWidth() : 0;
@@ -234,6 +247,28 @@ public class MorphButton extends android.view.View {
             postInvalidateOnAnimation();
         } else {
             lastFrame = 0;
+        }
+    }
+
+    private void drawButtonBackground(Canvas canvas, float w, float h, float rl, float rr, int bg, int fg) {
+        // The music actions have no separate ripple. Reuse the current shape
+        // and interpolated ink, including transparent island/mode buttons.
+        boolean stateLayer = pressStateLayerEnabled && isPressed() && isEnabled()
+                && getBackground() == null && getForeground() == null;
+        if ((bg >>> 24) != 0 || stateLayer) {
+            rect.set(0, 0, w, h);
+            radii[0] = radii[1] = radii[6] = radii[7] = rl;
+            radii[2] = radii[3] = radii[4] = radii[5] = rr;
+            path.rewind();
+            path.addRoundRect(rect, radii, Path.Direction.CW);
+            if ((bg >>> 24) != 0) {
+                bgPaint.setColor(bg);
+                canvas.drawPath(path, bgPaint);
+            }
+            if (stateLayer) {
+                bgPaint.setColor(ColorUtils.setAlphaComponent(fg, 26));
+                canvas.drawPath(path, bgPaint);
+            }
         }
     }
 

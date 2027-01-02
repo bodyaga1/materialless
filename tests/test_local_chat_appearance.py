@@ -51,7 +51,7 @@ def test_local_appearance_entry_and_rendering_paths():
     bar = (JAVA / "org/telegram/ui/ActionBar/ActionBar.java").read_text()
     assert "localCornerRadius(" in java_block(bar, "private void drawSolidShape(")
     grouped = (JAVA / "app/exteraless/appearance/HeaderButtonPills.java").read_text()
-    assert "localCornerRadius(provider, radius)" in grouped
+    assert "localCornerRadius(provider, halfHeight)" in grouped
     assert "localCornerRadius(themeDelegate, dp(23))" in java_block(chat, "private void drawPinnedTextPlate(")
     sheet = (SRC / "LocalChatAppearanceSheet.java").read_text()
     assert "LocalChatAppearanceStore.write" in java_block(sheet, "public static ExpressiveActionSheet create(")

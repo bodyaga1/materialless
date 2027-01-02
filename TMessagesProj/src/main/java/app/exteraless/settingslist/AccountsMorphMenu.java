@@ -208,9 +208,10 @@ public final class AccountsMorphMenu extends FrameLayout {
         source.set(x, y, x + anchor.getWidth(), y + anchor.getHeight());
         target.set(placement.left, placement.top, placement.left + placement.width, placement.top + placement.height);
         findSideButtons(centered);
-        final float r = anchor.getHeight() / 2f, seam = dp(7);
-        boolean rtl = anchor.getLayoutDirection() == LAYOUT_DIRECTION_RTL;
-        for (int i = 0; i < 8; i++) sourceCorners[i] = centered || ((i < 2 || i >= 6) != rtl) ? r : seam;
+        final float outer = anchor.getHeight() / 2f / org.telegram.messenger.AndroidUtilities.density;
+        final float[] sourceShape = ProfileActionGroup.corners(!centered, false,
+                anchor.getLayoutDirection() == LAYOUT_DIRECTION_RTL, outer);
+        for (int i = 0; i < 8; i++) sourceCorners[i] = org.telegram.messenger.AndroidUtilities.dpf2(sourceShape[i / 2]);
         setWillNotDraw(false);
         setFocusableInTouchMode(true);
         setClickable(true);

@@ -169,6 +169,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
 
     private boolean solidButtons;
     private final app.exteraless.appearance.HeaderButtonPills headerButtonPills = new app.exteraless.appearance.HeaderButtonPills();
+    private final app.exteraless.appearance.HeaderButtonPills selectionButtonPills = new app.exteraless.appearance.HeaderButtonPills();
     private final android.graphics.Paint solidPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private final RectF solidRect = new RectF();
 
@@ -182,6 +183,10 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             return;
         }
         solidButtons = value;
+        if (!value) {
+            headerButtonPills.clear();
+            selectionButtonPills.clear();
+        }
         if (value && doneButton != null && app.exteraless.appearance.ChatHeaderUiHelper.getHeaderStyle() == 1) {
             doneButton.useIconShape();
         }
@@ -234,17 +239,19 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (menu != null && menu.getVisibility() != GONE && s < 1f) {
             for (int i = 0, n = menu.getChildCount(); i < n; i++) {
                 final View item = menu.getChildAt(i);
-                if (!(item instanceof SimpleActionBarMenuItem) || item == openMenuItem || item.getVisibility() != VISIBLE || item.getWidth() <= 0 || item.getAlpha() <= 0f) {
-                    continue;
-                }
+                if (!(item instanceof SimpleActionBarMenuItem menuItem) || item.getVisibility() != VISIBLE || item.getWidth() <= 0) continue;
+                final boolean reserved = item == openMenuItem;
+                if (reserved && !group || !reserved && item.getAlpha() <= 0f) continue;
                 if (mergeTitleAndSearch && settingsTitlePlate && item == searchItem && a == 0f) continue;
                 final float cx = menu.getX() + item.getX() + item.getWidth() / 2f;
                 final float sc = Math.min(1f, item.getScaleX());
-                if (group) headerButtonPills.add(cx, half * sc, item.getAlpha());
+                if (group) headerButtonPills.add(cx, half * sc, half * sc, item.getAlpha(),
+                        menuItem.getHeaderPressProgress(), s == 0f && a == 0f ? menuItem.getIconView() : null, reserved);
                 else drawSolidCircle(canvas, cx, rowCy, half * sc, half * sc, item.getAlpha() * (1f - s) * (1f - a));
             }
         }
         if (group) headerButtonPills.draw(canvas, rowCy, (1f - s) * (1f - a), resourcesProvider);
+        else headerButtonPills.clear();
         if (s > 0f && a == 0f) {
             // поиск: сплошная плашка от круга «назад» до правого отступа
             final float left = getSearchPillLeft();
@@ -600,6 +607,10 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             if (itemMenu == null) return false;
             final float cx = itemMenu.getX() + item.getX() + item.getWidth() / 2f;
             final float cy = getRowTop() + getRowHeight() / 2f;
+            if (solidButtons && app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) {
+                final boolean selection = itemMenu == actionMode;
+                if ((selection ? selectionButtonPills : headerButtonPills).getBounds(cx, out)) return false;
+            }
             out.set(cx - dp(23), cy - dp(23), cx + dp(23), cy + dp(23));
             return false;
         }
@@ -698,18 +709,24 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 && app.exteraless.features.BuiltInFeatures.groupHeaderButtons();
         boolean grouped = false;
         if (groupActions || individualActions) {
-            headerButtonPills.reset();
+            selectionButtonPills.reset();
             float cy = getRowTop() + getRowHeight() / 2f;
             for (int i = 0; i < actionMode.getChildCount(); i++) {
                 View item = actionMode.getChildAt(i);
-                if (!(item instanceof ActionBarMenuItem) || item.getVisibility() != VISIBLE || item.getWidth() <= 0) continue;
+                if (!(item instanceof ActionBarMenuItem menuItem) || item.getVisibility() != VISIBLE || item.getWidth() <= 0) continue;
+                final boolean reserved = groupActions && item == openMenuItem;
+                if (!reserved && item.getAlpha() <= 0f) continue;
                 float radius = Math.min(dp(23), item.getWidth() / 2f - dp(2));
                 float cx = actionMode.getX() + item.getX() + item.getWidth() / 2f;
-                if (groupActions) headerButtonPills.add(cx, radius, item.getAlpha());
+                if (groupActions) selectionButtonPills.add(cx, radius, dp(23), item.getAlpha(),
+                        menuItem.getHeaderPressProgress(), menuItem.getIconView(), reserved);
                 else drawSolidCircle(canvas, cx, cy, radius, radius, item.getAlpha() * getActionModeFactor());
             }
-            grouped = groupActions && headerButtonPills.size() > 1;
-            if (grouped) headerButtonPills.draw(canvas, cy, getActionModeFactor(), resourcesProvider);
+            grouped = groupActions && selectionButtonPills.size() > 0;
+            if (grouped) selectionButtonPills.draw(canvas, cy, getActionModeFactor(), resourcesProvider);
+            else selectionButtonPills.clear();
+        } else {
+            selectionButtonPills.clear();
         }
         if (!grouped && !individualActions && glassMenu != null && !(solidButtons && getActionModeFactor() == 0)) {
             final float alpha = computeMenuPill(menuPillRect);
@@ -1252,6 +1269,8 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        headerButtonPills.clear();
+        selectionButtonPills.clear();
         attached = false;
         animationsAllowed = false;
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.didSetNewTheme);

@@ -322,6 +322,7 @@ public final class ExpressiveSettings {
 
         buttons = new LinearLayout(context);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         buttons.setClipChildren(false);
         column.setClipChildren(false);
         column.addView(buttons, ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(largeCards ? 52 : 48), 0, 0, 0, 0, 0));
@@ -335,6 +336,7 @@ public final class ExpressiveSettings {
         accountsButton.addView(accountsIcon, ll(dp(20), dp(20), 0, 0, 0, dp(4), 0));
         accountsText = text(14, true, 1);
         accountsText.setText(tr("Аккаунты", "Accounts"));
+        accountsButton.setContentDescription(accountsText.getText());
         if (android.os.Build.VERSION.SDK_INT >= 26) accountsText.setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP);
         accountsButton.addView(accountsText, ll(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0, 0));
         buttons.addView(accountsButton, ll(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f, 0, 0, 0, 0));
@@ -500,12 +502,12 @@ public final class ExpressiveSettings {
         nameView.requestLayout();
         subView.setGravity(centered ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
         actionsGap.setLayoutParams(ll(ViewGroup.LayoutParams.MATCH_PARENT, dp(centered ? 14 : 8), 0, 0, 0, 0, 0));
-        editButton.setLayoutParams(ll(dp(centered && largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT,
-                0, dp(centered ? 8 : 4), 0, 0, 0));
+        editButton.setLayoutParams(ll(dp(largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT,
+                0, dp(ProfileActionGroup.GAP_DP), 0, 0, 0));
         ViewGroup cameraParent = centered ? buttons : cardSurface;
         final int cameraInset = size - dp(18);
         ViewGroup.LayoutParams cameraParams = centered
-                ? ll(dp(largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT, 0, 0, 0, dp(8), 0)
+                ? ll(dp(largeCards ? 52 : 48), ViewGroup.LayoutParams.MATCH_PARENT, 0, 0, 0, dp(ProfileActionGroup.GAP_DP), 0)
                 : physicalFrame(dp(44), dp(44), side | Gravity.BOTTOM,
                         left ? cameraInset : 0, 0, left ? 0 : cameraInset, dp(6));
         if (cameraButton.getParent() == cameraParent) {
@@ -990,26 +992,26 @@ public final class ExpressiveSettings {
         // Same dark surface and icon contrast as ExpressiveProfile's icon-only pills.
         final int buttonBg = actionColors.surface;
         final int onButton = actionColors.text;
-        // For a split button, the outside corners are rounded and the seam stays small.
+        // A centered card retains its accent primary; side-aligned layouts still
+        // use their compact neutral actions. Both have a single connected silhouette.
         final int accountsFill = centered ? primary | 0xff000000 : buttonBg;
         final int accountsInk = centered ? ExpressiveStyle.ink(accountsFill) : onButton;
         accountsMenuFill = accountsFill;
         accountsMenuInk = accountsInk;
-        accountsButton.setBackground(profileActionSurface(accountsButton, accountsFill, accountsInk, centered, true));
+        final float outer = largeCards ? 26f : 24f;
+        applyProfileActionSurface(accountsButton, accountsFill, accountsInk, !centered, false, outer);
         accountsText.setTextColor(accountsInk);
         tint(accountsIcon, accountsInk);
-        editButton.setBackground(profileActionSurface(editButton, buttonBg, onButton, centered, false));
+        applyProfileActionSurface(editButton, buttonBg, onButton, false, true, outer);
         tint(editIcon, onButton);
-        cameraButton.setBackground(app.exteraless.appearance.PressMorph.Surface.flat(cameraButton,
-                buttonBg, onButton, 13, centered ? 26 : 22));
+        // A side camera lives on the portrait instead of in the connected row.
+        applyProfileActionSurface(cameraButton, buttonBg, onButton, true, !centered, centered ? outer : 22f);
         tint(cameraIcon, onButton);
     }
 
-    private static Drawable profileActionSurface(View view, int fill, int ink, boolean centered, boolean leading) {
-        if (centered) return app.exteraless.appearance.PressMorph.Surface.flat(view, fill, ink, 13, 26);
-        boolean left = leading != LocaleController.isRTL;
-        return app.exteraless.appearance.PressMorph.Surface.flat(view, fill, ink, 13,
-                left ? 26 : 7, left ? 7 : 26, left ? 7 : 26, left ? 26 : 7);
+    private static void applyProfileActionSurface(View view, int fill, int ink, boolean first, boolean last, float outer) {
+        Drawable surface = ProfileActionGroup.surface(view, fill, ink, first, last, outer);
+        if (view.getBackground() != surface) view.setBackground(surface);
     }
 
     /** Строка «Обновления»: обычная плашка, а при новом релизе яркая, с версией. */

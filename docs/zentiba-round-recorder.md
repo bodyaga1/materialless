@@ -9,16 +9,18 @@ Telegram-iOS 13.5 Swift sources or exteraGram's implementation.
 The port uses the prototype's four arrays of polar harmonics, 180 outline
 samples, analytical damped spring with velocity continuity on a retarget,
 selector expand/collapse, 440-point control geometry, staggered pause/resume
-timing, lower-contour progress rule, logarithmic zoom, diagonal genie delay
-and position exponents, and 0.6-second send-to-bubble spring flight.
+timing, lower-contour progress rule, logarithmic zoom, and 0.6-second
+send-to-bubble spring flight.
 
 No HTML/JS, browser camera APIs, base64 media, wallpaper, sample recordings or
 face-detection models from the attachment are included or executed. The Android
 implementation uses the client's actual TextureViews and camera/MP4 writers.
-The short genie opening uses real camera frames refreshed at a bounded cadence
-and a warped bitmap mesh. Reverse cancel freezes the actual current frame.
-On unavailable frames, reduced motion or unsupported compact geometry, existing
-native safe controls/transitions remain available.
+The former bitmap genie opening caused a late restart and GPU readback stalls on
+physical devices. Entry and cancel instead animate the real preview from/to the
+actual recording button using native transforms; no repeated texture readback or
+late first-frame animation restart. The camera controls remain live native views.
+On reduced motion or unsupported compact geometry, existing native safe
+controls/transitions remain available.
 
 The opt-in preference is the existing Settings → materialless → Chats and
 messages → Video message recorder style → Telegram iOS. M3 Expressive and the

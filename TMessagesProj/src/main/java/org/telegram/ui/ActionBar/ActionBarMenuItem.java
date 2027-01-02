@@ -285,6 +285,49 @@ public class ActionBarMenuItem extends FrameLayout {
         }
     }
 
+    private app.exteraless.appearance.MaterialSpring headerPressSpring;
+
+    public float getHeaderPressProgress() {
+        return headerPressSpring == null ? 0f : headerPressSpring.value();
+    }
+
+    private boolean usesConnectedHeaderPress() {
+        if (!app.exteraless.features.BuiltInFeatures.groupHeaderButtons()) return false;
+        return parentMenu != null && parentMenu.parentActionBar != null && parentMenu.parentActionBar.hasSeparateGlassButtons()
+                || getParent() instanceof SimpleActionBarMenu simple && simple.parentBar.isSolidButtons();
+    }
+
+    private void invalidateHeaderGroup() {
+        if (getParent() instanceof View menu) {
+            menu.invalidate();
+            if (menu.getParent() instanceof View bar) bar.invalidate();
+        }
+    }
+
+    @Override
+    public void setPressed(boolean pressed) {
+        final boolean changed = isPressed() != pressed;
+        super.setPressed(pressed);
+        if (!changed) return;
+        if (usesConnectedHeaderPress()) {
+            if (headerPressSpring == null) {
+                headerPressSpring = new app.exteraless.appearance.MaterialSpring(this,
+                        app.exteraless.appearance.MaterialSpring.Speed.FAST, false, 0f, ignored -> invalidateHeaderGroup());
+            }
+            headerPressSpring.animateTo(pressed ? 1f : 0f);
+            invalidateHeaderGroup();
+        } else if (headerPressSpring != null) {
+            headerPressSpring.snapTo(0f);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (headerPressSpring != null) headerPressSpring.snapTo(0f);
+        if (iconView != null) iconView.setTranslationX(0f);
+    }
+
     @Override
     public void setTranslationX(float translationX) {
         super.setTranslationX(translationX + transitionOffset);

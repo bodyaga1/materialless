@@ -25,6 +25,8 @@ def test_linked_outline_uses_current_setting_key_and_actual_row_transform(tmp_pa
     pref_methods += "\n" + java_block(preference, "public void drawLinkHighlight(").replace("android.graphics.drawable.", "").replace("android.graphics.", "")
     pref_methods += "\n" + java_block(preference, "public void bind(int icon, String label, String description, boolean first, boolean last, boolean checked, int style)")
     pref_methods += "\n" + java_block(preference, "public void setChecked(boolean checked)")
+    layout_source = (JAVA / "app/exteraless/settingslist/SettingsCardLayout.java").read_text()
+    layout = "class SettingsCardLayout { static final int INNER_RADIUS=6;\n" + java_block(layout_source, "public static int radius(") + "\n}"
     switch_source = (JAVA / "org/telegram/ui/Components/Switch.java").read_text()
     snap_method = java_block(switch_source, "public void setCheckedImmediately(")
     harness = r'''
@@ -97,11 +99,13 @@ class Switch {
     void setProgress(float p){progress=p;}
     // SNAP_METHOD
 }
+class AppearanceConfig {static int sectionRadius(){return 26;}}
+// CARD_LAYOUT
 class ExpressivePreference extends View {
     String settingKey,lastBoundSettingKey; int top=26,bottom=6,style;
     static final int GONE=8,VISIBLE=0;
     Label title=new Label(), detail=new Label(), badge=new Label(); Switch toggle=new Switch();
-    boolean attached=true; boolean isAttachedToWindow(){return attached;} void setContentDescription(String c){} void updateColors(){} void refreshPressMotion(){}
+    boolean attached=true; boolean isAttachedToWindow(){return attached;} void setContentDescription(String c){} void updateColors(){} void refreshPressMotion(){} void applyGeometry(boolean description,boolean first){}
     View body=new View(){ @Override int getLeft(){return 0;} @Override int getTop(){return 2;} @Override int getRight(){return 300;} @Override int getBottom(){return 60;} };
     static int dp(int v){return v;}
     // PREF_METHODS
@@ -229,7 +233,7 @@ class RecyclerListView extends RecyclerView {
 }
 '''
     path = tmp_path / "RecyclerListView.java"
-    path.write_text(harness.replace("// LIST_METHODS", methods).replace("// PREF_METHODS", pref_methods).replace("// SNAP_METHOD", snap_method))
+    path.write_text(harness.replace("// LIST_METHODS", methods).replace("// CARD_LAYOUT", layout).replace("// PREF_METHODS", pref_methods).replace("// SNAP_METHOD", snap_method))
     subprocess.run(["javac", str(path)], check=True)
     subprocess.run(["java", "-cp", str(tmp_path), "RecyclerListView"], check=True)
 
@@ -242,7 +246,7 @@ def test_outline_replaces_dispatch_overlay_without_touching_tap_or_accessibility
     assert "invalidateTapBindings(child)" in java_block(source, "public void onChildDetachedFromWindow(")
     screen = (JAVA / "app/exteraless/settings/MateriallessSettingsActivity.java").read_text()
     bind = java_block(screen, "public void onBindViewHolder(")
-    assert bind.index("cell.setSettingKey(row.key)") < bind.index("cell.bind(row.icon")
+    assert bind.index("cell.setSettingKey(row.key == null ?") < bind.index("cell.bind(row.icon")
     click = java_block(screen, "protected void onItemClick(")
     assert click.index("row.action.run()") < click.index("row.key.equals(cell.getSettingKey())") < click.index("cell.setChecked(row.checked.getAsBoolean())")
     assert "highlightedSettingKey = null" in java_block(source, "private void positionSelector(int position, View sel, boolean")

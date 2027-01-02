@@ -20,6 +20,7 @@ import android.widget.ImageView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.telegram.messenger.LocaleController;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -241,12 +242,17 @@ public final class ExpressiveActionSheet extends BottomSheet {
 
     /** Custom editors and non-dismissing controls share the same insets and scroll container. */
     public void addContentView(View view) {
-        card.addView(view, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+        addContentView(view, 8);
+    }
+
+    public void addContentView(View view, int bottomMargin) {
+        card.addView(view, LayoutHelper.createLinear(-1, -2, 0, 0, 0, bottomMargin));
     }
 
     /** Reuse the native checkbox rows and listeners created by the original dialog. */
     public void addConfirmationOptions(ViewGroup options) {
         if (options == null) return;
+        boolean first = true;
         while (options.getChildCount() != 0) {
             View child = options.getChildAt(0);
             options.removeViewAt(0);
@@ -259,15 +265,25 @@ public final class ExpressiveActionSheet extends BottomSheet {
                 cell.setPadding(0, dp(12), 0, dp(12));
                 cell.setMinimumHeight(dp(56));
             }
-            child.setBackground(PressMorph.Surface.flat(child,
-                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.text, 13, 20));
-            card.addView(child, LayoutHelper.createLinear(-1, -2, 0, 0, 0, 8));
+            boolean last = true;
+            for (int i = 0; i < options.getChildCount(); i++) {
+                if (options.getChildAt(i).getVisibility() != View.GONE) {
+                    last = false;
+                    break;
+                }
+            }
+            int top = first ? 24 : 4;
+            int bottom = last ? 24 : 4;
+            child.setBackground(PressMorph.Surface.grouped(child,
+                    ExpressiveStyle.mix(colors.surface, colors.primary, .09f), colors.text, 13, top, top, bottom, bottom));
+            card.addView(child, LayoutHelper.createLinear(-1, -2, 0, first ? 0 : 2, 0, last ? 8 : 0));
+            first = false;
         }
     }
 
     private boolean confirmationHandled;
 
-    private TextView confirmationButton(CharSequence title, int style, Runnable action) {
+    private TextView confirmationButton(CharSequence title, int style, Runnable action, float... connectedCorners) {
         // style: 0 = tonal, 1 = accent, 2 = error, 3 = text, 4 = tonal error
         int fill = style == 1 ? colors.primary
                 : style == 2 ? getThemedColor(Theme.key_text_RedRegular) | 0xff000000
@@ -278,8 +294,9 @@ public final class ExpressiveActionSheet extends BottomSheet {
         button.setGravity(Gravity.CENTER);
         button.setMinHeight(dp(56));
         button.setPadding(dp(12), dp(12), dp(12), dp(12));
-        button.setBackground(PressMorph.Surface.flat(button, fill, ink, 13,
-                style == 1 || style == 2 || style == 4 ? 40 : 20));
+        button.setBackground(connectedCorners.length != 0
+                ? PressMorph.Surface.grouped(button, fill, ink, 13, connectedCorners)
+                : PressMorph.Surface.flat(button, fill, ink, 13, style == 1 || style == 2 || style == 4 ? 40 : 20));
         button.setOnClickListener(v -> {
             if (isDismissed() || confirmationHandled) return;
             confirmationHandled = true;
@@ -302,10 +319,13 @@ public final class ExpressiveActionSheet extends BottomSheet {
     public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action) {
         LinearLayout row = new LinearLayout(getContext());
         row.setOrientation(LinearLayout.HORIZONTAL);
-        TextView cancelButton = confirmationButton(cancel, 0, cancelAction);
-        TextView confirmButton = confirmationButton(confirm, destructive ? 2 : 1, action);
+        row.setLayoutDirection(LocaleController.isRTL ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+        TextView cancelButton = confirmationButton(cancel, 0, cancelAction,
+                ExpressiveStyle.connectedActionCorners(true, LocaleController.isRTL));
+        TextView confirmButton = confirmationButton(confirm, destructive ? 2 : 1, action,
+                ExpressiveStyle.connectedActionCorners(false, LocaleController.isRTL));
         LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, -1, 1f);
-        left.setMarginEnd(dp(8));
+        left.setMarginEnd(dp(4));
         row.addView(cancelButton, left);
         row.addView(confirmButton, new LinearLayout.LayoutParams(0, -1, 1f));
         card.addView(row, LayoutHelper.createLinear(-1, -2, 0, 8, 0, 0));

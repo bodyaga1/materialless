@@ -17,7 +17,7 @@ def test_saved_header_uses_native_actions_and_paired_surface():
     assert "showSearchAsIcon = useSavedHeaderActions() || showSearchAsIcon && !isTitleCentered();" in CHAT
     assert "headerItem.setForceHidden(isTitleCentered() && avatarContainer.hasVisibleAvatar());" in CHAT
     assert "groupChatHeaderActions || app.exteraless.features.BuiltInFeatures.groupHeaderButtons()" in BAR
-    assert "headerButtonPills.add(cx, radius, alpha)" in BAR
+    assert "headerButtonPills.add(cx, radius, dp(23), alpha, separatePress[i], separateGlyphs[i], separateReserved[i])" in BAR
     assert "headerButtonPills.draw(canvas, (t + b) / 2f, 1f, resourcesProvider);" in BAR
     assert "setAlignChatMenuToEdge(getDialogId() == getUserConfig().getClientUserId());" in CHAT
     assert "pillRight" in java_block(BAR, "protected void onLayout(boolean changed, int left, int top, int right, int bottom)")

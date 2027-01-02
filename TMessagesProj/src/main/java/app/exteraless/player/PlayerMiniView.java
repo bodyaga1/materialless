@@ -171,7 +171,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         card.setClipToOutline(true);
         card.setElevation(dp(6));
         if (!preview) {
-            card.setOnClickListener(v -> Md3Player.open(fragment, this));
+            card.setOnClickListener(v -> { if (hasCurrentMusic()) Md3Player.open(fragment, this); });
             card.setOnLongClickListener(v -> startDrag());
             card.setOnTouchListener(this::onCardTouch);
             card.setContentDescription(getString(R.string.OEPlayerOpen));
@@ -207,7 +207,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
             playButton.setOnClickListener(v -> {
                 MediaController mc = MediaController.getInstance();
                 MessageObject mo = mc.getPlayingMessageObject();
-                if (mo == null || mc.isDownloadingCurrentMessage()) {
+                if (!hasCurrentMusic() || mc.isDownloadingCurrentMessage()) {
                     return;
                 }
                 if (mc.isMessagePaused()) {
@@ -231,13 +231,19 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         setVisibility(GONE);
     }
 
+    /** The exit animation may still be visible after playback changed to a voice note. */
+    private boolean hasCurrentMusic() {
+        MessageObject actual = MediaController.getInstance().getPlayingMessageObject();
+        return !preview && shown && actual != null && actual == current && actual.isMusic();
+    }
+
     private ImageView addButton(Context context, PlayerIcon icon, int descriptionRes, Runnable action) {
         ImageView button = new ImageView(context);
         button.setScaleType(ImageView.ScaleType.CENTER);
         button.setImageDrawable(icon);
         button.setContentDescription(getString(descriptionRes));
         if (!preview) {
-            button.setOnClickListener(v -> action.run());
+            button.setOnClickListener(v -> { if (hasCurrentMusic()) action.run(); });
         }
         card.addView(button, LayoutHelper.createLinear(44, 48));
         return button;
@@ -259,15 +265,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
             dockAnimator = null;
         }
         if (value) {
-            if (dragging) {
-                dragging = false;
-                dragOffset = 0f;
-                if (liftAnimator != null) {
-                    liftAnimator.cancel();
-                    liftAnimator = null;
-                }
-                setLift(0f);
-            }
+            cancelActiveDrag();
             dockTop = false;
             dockProgress = 0f;
         } else if (!preview) {
@@ -665,7 +663,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
     }
 
     private boolean startDrag() {
-        if (bottomOnly || dragging || !shown || showProgress < 1f || hostFactor < 0.99f || topVisibility < 0.99f || topZone < 0.99f || !hasTopTranslation) {
+        if (!hasCurrentMusic() || bottomOnly || dragging || !shown || showProgress < 1f || hostFactor < 0.99f || topVisibility < 0.99f || topZone < 0.99f || !hasTopTranslation) {
             return false;
         }
         if (dockAnimator != null) {
@@ -688,6 +686,20 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         float max = Math.max(baseTranslation, topTranslation) + dp(16);
         dragOffset = Math.max(min, Math.min(max, base + offset)) - base;
         applyTransform();
+    }
+
+    /** Do not leave an intercepted gesture or the lifted card alive after hiding. */
+    private void cancelActiveDrag() {
+        if (!dragging) return;
+        dragging = false;
+        dragOffset = 0f;
+        card.setPressed(false);
+        if (card.getParent() != null) card.getParent().requestDisallowInterceptTouchEvent(false);
+        if (liftAnimator != null) {
+            liftAnimator.cancel();
+            liftAnimator = null;
+        }
+        setLift(0f);
     }
 
     private void endDrag(float velocity, boolean commit) {
@@ -810,6 +822,8 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelActiveDrag();
+        card.setPressed(false);
         super.onDetachedFromWindow();
         titleView.animate().cancel();
         titleView.setAlpha(1f);
@@ -830,10 +844,6 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         if (liftAnimator != null) {
             liftAnimator.cancel();
             liftAnimator = null;
-        }
-        if (dragging) {
-            dragging = false;
-            dragOffset = 0f;
         }
         setLift(0f);
         if (velocityTracker != null) {
@@ -940,6 +950,10 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
             return;
         }
         shown = value;
+        if (!value) {
+            cancelActiveDrag();
+            card.setPressed(false);
+        }
         if (showAnimator != null) {
             showAnimator.cancel();
             showAnimator = null;

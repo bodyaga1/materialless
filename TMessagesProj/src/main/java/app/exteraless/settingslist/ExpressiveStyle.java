@@ -138,6 +138,12 @@ public final class ExpressiveStyle {
         return target;
     }
 
+    /** Connected button pair: generous outer corners and a tight shared seam. */
+    public static float[] connectedActionCorners(boolean leading, boolean rtl) {
+        final boolean left = leading != rtl;
+        return left ? new float[]{28, 8, 8, 28} : new float[]{8, 28, 28, 8};
+    }
+
     public static GradientDrawable shape(int color, int top, int bottom) {
         GradientDrawable d = new GradientDrawable();
         float a = dp(top), b = dp(bottom);
@@ -194,6 +200,14 @@ public final class ExpressiveStyle {
     public static Drawable settingsBadge(int seed, int color) {
         int outline = Math.floorMod(seed ^ (seed >>> 17), ExpressiveSettings.SECTION_ICON_SHAPE_COUNT);
         ExpressiveSettings.SectionShapeDrawable shape = new ExpressiveSettings.SectionShapeDrawable(outline);
+        shape.setColor(color);
+        return shape;
+    }
+
+    /** Preference glyphs stay intact; connected category rows use only two deliberate containers. */
+    public static Drawable settingsPreferenceBadge(int color, boolean emphasized) {
+        ExpressiveSettings.SectionShapeDrawable shape = new ExpressiveSettings.SectionShapeDrawable(
+                SettingsCardLayout.iconShape(emphasized));
         shape.setColor(color);
         return shape;
     }

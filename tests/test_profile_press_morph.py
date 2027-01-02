@@ -39,6 +39,16 @@ class PressProbe {
   boolean isAttachedToWindow(){return attached;}boolean isShown(){return shown;}
   Drawable background; Drawable getBackground(){return background;}void invalidateOutline(){}
  }
+ static class MaterialSpring {
+  enum Speed {FAST,DEFAULT,SLOW}
+  static MaterialSpring latest;float value,target;boolean running;int retargets;java.util.function.Consumer<Float> onFrame;Runnable detached;
+  MaterialSpring(View owner,Speed speed,boolean effects,float initial,java.util.function.Consumer<Float> frame){latest=this;value=target=initial;onFrame=frame;}
+  void setDetachedAction(Runnable a){detached=a;}
+  void animateTo(float to){if(running)retargets++;target=to;running=true;}
+  void snapTo(float to){running=false;target=to;if(value!=to){value=to;onFrame.accept(to);}}
+  void cancel(){snapTo(value);}
+  void tick(float v){if(running){value=v;onFrame.accept(v);}}
+ }
  static class ValueAnimator {
   static ValueAnimator latest;boolean running;float[] frames;float value;Listener listener;long duration;
   interface Listener {void update(ValueAnimator a);}
@@ -95,10 +105,16 @@ class PressProbe {
   View menu=new View();
   Surface middle=Surface.grouped(menu,0xff121212,0xffffffff,13,4,4,4,4);menu.background=middle;
   check(middle.body.corners[0]==4);
-  middle.onStateChange(new int[]{1,2});down=ValueAnimator.latest;down.tick(.5f);
+  middle.onStateChange(new int[]{1,2});MaterialSpring connected=MaterialSpring.latest;connected.tick(.5f);
   check(middle.body.corners[0]==8.5f&&middle.stateLayer.corners[0]==8.5f);
-  down.tick(1);check(middle.body.corners[0]==13);
-  middle.onStateChange(new int[]{1});up=ValueAnimator.latest;up.tick(0);check(middle.body.corners[0]==4);
+  middle.onStateChange(new int[]{1});check(connected.target==0&&connected.retargets==1&&middle.value()==.5f);
+  connected.tick(0);check(middle.body.corners[0]==4);
+  middle.onStateChange(new int[]{1,2});connected.tick(1);check(middle.body.corners[0]==13);
+  connected.detached.run();check(middle.value()==0&&middle.body.corners[0]==4);
+  middle.onStateChange(new int[]{1,2});check(connected.target==1);middle.onStateChange(new int[]{1});up=ValueAnimator.latest;
+  check(up.frames.length==3&&up.frames[1]==.35f);up.tick(.35f);
+  middle.onStateChange(new int[]{1,2});check(!up.running&&connected.value==.35f&&connected.target==1);
+  connected.tick(1);middle.setVisible(false,false);check(middle.value()==0&&middle.body.corners[0]==4);
   View text=new View();Surface cancel=Surface.flat(text,0,0xffaabbcc,13,20);text.background=cancel;
   check(Color.alpha(cancel.stateLayer.color)==0);
   cancel.onStateChange(new int[]{1,3});
@@ -125,9 +141,11 @@ def test_native_state_layer_and_custom_pills_share_the_press_morph():
     activity = (JAVA / 'org/telegram/ui/ProfileActivity.java').read_text()
     helper = (base / 'appearance/PressMorph.java').read_text()
     actions = java_block(settings, 'private void applyProfileActionColors()')
-    assert 'profileActionSurface(accountsButton' in actions and 'profileActionSurface(editButton' in actions
-    assert 'PressMorph.Surface.flat(cameraButton' in actions
-    assert 'PressMorph.Surface.flat(button, bg, ink' in java_block(profile, 'private LinearLayout pill(')
+    assert 'applyProfileActionSurface(accountsButton' in actions and 'applyProfileActionSurface(editButton' in actions
+    assert 'applyProfileActionSurface(cameraButton' in actions
+    assert 'ProfileActionGroup.surface(button, bg, ink' in java_block(profile, 'private void syncPrimaryActions()')
+    group = (base / 'settingslist/ProfileActionGroup.java').read_text()
+    assert 'PressMorph.Surface.grouped(button' in group and 'PressMorph.Surface.flat(button' in group
     assert 'new ProfileMusicView(context, resourcesProvider, R.drawable.msg_emoji_gem)' in activity
     assert 'class ProfileBalanceView extends ProfileMusicView' in balance
     touch = java_block(pill, 'public boolean dispatchTouchEvent(')

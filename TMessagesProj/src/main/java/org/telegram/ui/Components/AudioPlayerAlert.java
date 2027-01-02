@@ -1763,6 +1763,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         voiceTransport.prev.setOnClickListener(v -> seekVoiceBy(-5000));
         voiceTransport.next.setOnClickListener(v -> seekVoiceBy(5000));
         voiceTransport.play.setOnClickListener(v -> {
+            MessageObject playing = MediaController.getInstance().getPlayingMessageObject();
+            if (isDismissed() || playing == null || !playing.isVoice()
+                    || playing.currentAccount != currentAccount || playing != lastMessageObject) return;
             if (playButton.isEnabled()) playButton.callOnClick();
         });
         playerLayout.addView(voiceTransport, LayoutHelper.createFrame(-1, 64, Gravity.TOP | Gravity.START, 12, 132, 12, 0));

@@ -26,9 +26,9 @@ def test_shared_sheet_uses_m3e_destructive_buttons_and_pack_icon():
     assert 'backgroundPaddingLeft = backgroundPaddingTop = 0;' in SHEET
     assert 'setCanDismissWithSwipe(false)' in java_block(SHEET, 'public void prioritizeContentScrolling()')
     buttons = java_block(SHEET, 'public TextView addConfirmationButtons(CharSequence cancel, CharSequence confirm, boolean destructive, Runnable cancelAction, Runnable action)')
-    assert 'confirmationButton(cancel, 0, cancelAction)' in buttons
+    assert 'confirmationButton(cancel, 0, cancelAction,' in buttons
     assert 'return addConfirmationButtons(cancel, confirm, destructive, null, action);' in SHEET
-    assert 'confirmationButton(confirm, destructive ? 2 : 1, action)' in buttons
+    assert 'confirmationButton(confirm, destructive ? 2 : 1, action,' in buttons
     assert buttons.count('new LinearLayout.LayoutParams(0, -1, 1f)') == 2
     click = java_block(SHEET, 'private TextView confirmationButton(')
     assert 'isDismissed() || confirmationHandled' in click

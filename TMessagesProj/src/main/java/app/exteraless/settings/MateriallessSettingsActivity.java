@@ -56,6 +56,7 @@ import app.exteraless.settingslist.ProfileStudioSettings;
 import app.exteraless.settingslist.ProfileStudioStyle;
 import app.exteraless.settingslist.ExpressivePreference;
 import app.exteraless.settingslist.ExpressiveStyle;
+import app.exteraless.settingslist.SettingsCardLayout;
 import app.exteraless.settingslist.ExpressiveActionSheet;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.AppRestartHelper;
@@ -1025,7 +1026,7 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
     }
 
     @Override protected int getSettingsSideInset() {
-        return material ? AndroidUtilities.dp(14) : 0;
+        return material ? AndroidUtilities.dp(SettingsCardLayout.SIDE_INSET) : 0;
     }
 
     @Override
@@ -1243,12 +1244,13 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             View view;
             if (type == TYPE_HEADER) {
                 TextView label = ExpressiveStyle.label(mContext, null, 14, 0, true);
-                label.setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(14), AndroidUtilities.dp(14), AndroidUtilities.dp(8));
+                label.setPadding(AndroidUtilities.dp(SettingsCardLayout.SIDE_INSET), AndroidUtilities.dp(10),
+                        AndroidUtilities.dp(SettingsCardLayout.SIDE_INSET), AndroidUtilities.dp(8));
                 if (android.os.Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
                 view = label;
             } else if (type == TYPE_SHADOW) {
                 view = new View(mContext);
-                view.setMinimumHeight(AndroidUtilities.dp(8));
+                view.setMinimumHeight(AndroidUtilities.dp(10));
             } else {
                 view = new ExpressivePreference(mContext, getResourceProvider(), type == TYPE_CHECK, BuiltInFeatures.largeCards());
             }
@@ -1265,7 +1267,9 @@ public class MateriallessSettingsActivity extends BaseNekoSettingsActivity {
             Row row = rows.get(position);
             boolean divider = position + 1 < rows.size() && rows.get(position + 1).action != null;
             if (holder.itemView instanceof ExpressivePreference cell) {
-                cell.setSettingKey(row.key);
+                // Disclosure rows have no persisted key, but recycled holders still need a distinct identity.
+                cell.setSettingKey(row.key == null ? "disclosure:" + row.title : row.key);
+                cell.setEmphasis(row.expanded != null || SettingsCardLayout.primaryCategory(row.key));
                 cell.setDisclosureState(row.expanded);
                 boolean first = position == 0 || rows.get(position - 1).action == null;
                 cell.bind(row.icon, row.title, row.subtitle, first, !divider,
